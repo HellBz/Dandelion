@@ -38,6 +38,16 @@ function clearProfileLocks(profileDir: string): void {
   } catch { /* ignore */ }
 }
 
+/** Ein noch nicht benutzter Tab: about:blank oder Chromes Neuer-Tab-Seite */
+function isBlankPage(page: Page): boolean {
+  try {
+    const url = page.url();
+    return url === 'about:blank' || url.startsWith('chrome://newtab') || url.startsWith('chrome://new-tab-page');
+  } catch {
+    return false;
+  }
+}
+
 /** Hook: wird für jeden neuen Browser-Kontext aufgerufen (für exposeBindings etc.) */
 let contextInitHook: ((context: BrowserContext, siteId: string) => Promise<void>) | null = null;
 
@@ -116,10 +126,16 @@ class SessionManager {
     const session: SiteSession = { siteId, context, pages: new Set() };
     this.sessions.set(siteId, session);
 
-    context.on('page', (page) => {
+    const trackPage = (page: Page) => {
       session.pages.add(page);
       page.on('close', () => session.pages.delete(page));
-    });
+    };
+    // WICHTIG: Chrome startet persistente Kontexte mit einem ersten leeren Tab.
+    // Der 'page'-Event feuert nur fuer spaeter erstellte Pages — die beim Launch
+    // bereits existierenden muessen explizit uebernommen werden, sonst denkt
+    // getPage(), es gaebe keinen Tab, und erstellt unnoetig einen zweiten.
+    for (const page of context.pages()) trackPage(page);
+    context.on('page', trackPage);
     context.on('close', () => {
       this.sessions.delete(siteId);
     });
@@ -127,13 +143,16 @@ class SessionManager {
     return session;
   }
 
-  /** Gibt eine nutzbare Page zurück: erste offene oder neue */
+  /** Gibt eine nutzbare Page zurück: bevorzugt einen leeren Tab, sonst die zuletzt offene */
   async getPage(siteId: string): Promise<Page> {
     const context = await this.getContext(siteId);
     const session = this.sessions.get(siteId)!;
     const open = [...session.pages].filter((p) => !p.isClosed());
     if (open.length > 0) {
-      const page = open[open.length - 1];
+      // Leere Tabs (about:blank / Neuer-Tab) zuerst wiederverwenden, statt
+      // eine vom Nutzer geoeffnete Seite umzunavigieren.
+      const blank = open.find((p) => isBlankPage(p));
+      const page = blank ?? open[open.length - 1];
       await page.bringToFront().catch(() => undefined);
       return page;
     }
@@ -143,6 +162,16 @@ class SessionManager {
   /** Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht */
   async newPage(siteId: string): Promise<Page> {
     const context = await this.getContext(siteId);
+    const session = this.sessions.get(siteId);
+    // Sonderfall frisch gestarteter Browser: Der einzige offene Tab ist der
+    // leere Start-Tab — den wiederverwenden, statt ihn verwaist neben dem
+    // Run-Tab liegen zu lassen.
+    if (session) {
+      const open = [...session.pages].filter((p) => !p.isClosed());
+      if (open.length === 1 && isBlankPage(open[0])) {
+        return open[0];
+      }
+    }
     return context.newPage();
   }
 
