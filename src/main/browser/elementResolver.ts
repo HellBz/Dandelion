@@ -40,6 +40,7 @@ function locatorForStrategy(frame: Frame, s: ElementStrategy): Locator | null {
         return frame.getByRole(parsed.role as never, { name: parsed.name, exact: true });
       }
       case 'css':
+      case 'cssClasses':
         return frame.locator(`css=${s.value}`);
       case 'xpath':
         return frame.locator(`xpath=${s.value}`);

@@ -19,6 +19,7 @@ export type StrategyKind =
   | 'name'        // name-Attribut
   | 'placeholder' // placeholder-Text (Inputs)
   | 'label'       // verknüpftes <label>- oder aria-label-Text
+  | 'cssClasses'  // tag + stabile Klassen (sprachunabhängig, ohne Positionen)
   | 'text'        // sichtbarer Text (Buttons, Links)
   | 'role'        // ARIA-Rolle + Name
   | 'css'         // struktureller CSS-Pfad

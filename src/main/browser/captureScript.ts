@@ -172,6 +172,22 @@ export const CAPTURE_SCRIPT_SOURCE = `
     var nm = el.getAttribute && el.getAttribute('name');
     if (nm) strategies.push({ kind: 'name', value: nm, score: 82 });
 
+    // cssClasses: tag + stabile Klassen — sprachunabhängig (keine sichtbaren
+    // Texte!) und robust gegenüber Layout-Verschiebungen (keine Positionen).
+    if (el.classList) {
+      var cls = [];
+      for (var ci = 0; ci < el.classList.length; ci++) {
+        var cn = el.classList[ci];
+        if (!isDynamicish(cn) && cn.length < 40) cls.push(cn);
+        if (cls.length >= 3) break;
+      }
+      if (cls.length > 0) {
+        var sel = tag.toLowerCase();
+        for (var cj = 0; cj < cls.length; cj++) sel += '.' + cssEscapeIdent(cls[cj]);
+        strategies.push({ kind: 'cssClasses', value: sel, score: 75 });
+      }
+    }
+
     // placeholder
     var ph = el.getAttribute && el.getAttribute('placeholder');
     if (ph) strategies.push({ kind: 'placeholder', value: ph, score: 72 });

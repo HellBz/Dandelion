@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, Menu, shell } from 'electron';
 import * as path from 'path';
 import { registerIpc } from './api';
 import { sessionManager } from './browser/sessionManager';
@@ -6,6 +6,10 @@ import { sessionManager } from './browser/sessionManager';
 const isDev = !!process.env.ELECTRON_RENDERER_URL;
 
 function createWindow(): void {
+  // Kein Standard-Menü (File/Edit/View/…) — die App führt sich selbst.
+  // Tastenkürzel wie Kopieren/Einfügen in Textfeldern bleiben nativ erhalten.
+  Menu.setApplicationMenu(null);
+
   const win = new BrowserWindow({
     width: 1280,
     height: 840,
