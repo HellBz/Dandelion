@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from 'playwright-core';
 import type { ElementRef, RecorderEvent } from '@shared/types';
 import { sessionManager } from './sessionManager';
+import { storage } from '../storage';
 import { RECORDER_SCRIPT_SOURCE, PICKER_SCRIPT_SOURCE } from './recorderScript';
 import { CAPTURE_SCRIPT_SOURCE } from './captureScript';
 
@@ -45,6 +46,26 @@ function parsePayload(raw: unknown): RawCapturePayload | null {
   return null;
 }
 
+/** Prüft, ob ein Frame zur konfigurierten Site gehört (Schutz gegen gefälschte Events) */
+function isExpectedOrigin(siteId: string, frameUrl: string | undefined): boolean {
+  if (!frameUrl) return true; // ohne URL-Info nicht blockieren
+  try {
+    const site = storage.getSite(siteId);
+    if (!site) return true;
+    const baseHost = new URL(site.baseUrl).hostname.replace(/^www\./, '');
+    const frameHost = new URL(frameUrl).hostname.replace(/^www\./, '');
+    // exakte Domain oder Subdomain der Site erlaubt; about:/data:-Testseiten ebenfalls
+    return (
+      frameHost === baseHost ||
+      frameHost.endsWith('.' + baseHost) ||
+      frameUrl.startsWith('about:') ||
+      frameUrl.startsWith('data:')
+    );
+  } catch {
+    return true;
+  }
+}
+
 /** Wird vom sessionManager für jeden neuen Kontext aufgerufen */
 export async function registerBindings(context: BrowserContext, siteId: string): Promise<void> {
   if (bindingsRegistered.has(context)) return;
@@ -53,6 +74,7 @@ export async function registerBindings(context: BrowserContext, siteId: string):
   await context.exposeBinding('__mfSend', (source, raw: unknown) => {
     const session = recorderSessions.get(siteId);
     if (!session) return;
+    if (!isExpectedOrigin(siteId, source.frame?.url())) return;
     const payload = parsePayload(raw);
     if (!payload || !payload.kind) return;
 
@@ -66,7 +88,7 @@ export async function registerBindings(context: BrowserContext, siteId: string):
     };
     session.events.push(ev);
     session.onEvent?.(ev);
-  }).catch(() => undefined);
+  }).catch((err) => console.error('exposeBinding __mfSend fehlgeschlagen:', err));
 
   await context.exposeBinding('__mfPick', (_source, raw: unknown) => {
     const session = pickerSessions.get(siteId);
@@ -79,7 +101,7 @@ export async function registerBindings(context: BrowserContext, siteId: string):
       return;
     }
     session.resolve((payload as unknown as { ref: ElementRef }).ref ?? null);
-  }).catch(() => undefined);
+  }).catch((err) => console.error('exposeBinding __mfPick fehlgeschlagen:', err));
 }
 
 // ---------------------------------------------------------------------------
@@ -98,24 +120,34 @@ export async function startRecording(
   const session: RecorderSession = { siteId, events: [], listeners: [], onEvent };
   recorderSessions.set(siteId, session);
 
-  // Navigationen der Hauptseite als Events aufzeichnen
+  // Navigationen der Hauptseite als Events aufzeichnen — Handler bleiben
+  // benannt referenziert, damit sie beim Stoppen sauber abgemeldet werden
+  const navHandlers = new Map<Page, (frame: unknown) => void>();
   const trackNav = (p: Page) => {
-    const handler = () => {
+    const frameHandler = (frame: unknown) => {
+      if (frame !== p.mainFrame()) return;
       const s = recorderSessions.get(siteId);
       if (!s || p.isClosed()) return;
       const ev: RecorderEvent = { kind: 'navigate', url: p.url(), at: new Date().toISOString() };
       s.events.push(ev);
       s.onEvent?.(ev);
     };
-    p.on('framenavigated', (frame) => {
-      if (frame === p.mainFrame()) handler();
-    });
+    navHandlers.set(p, frameHandler);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    p.on('framenavigated', frameHandler as any);
   };
 
   const context = page.context();
   trackNav(page);
   context.on('page', trackNav);
   session.listeners.push(() => context.off('page', trackNav));
+  session.listeners.push(() => {
+    for (const [p, handler] of navHandlers) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      p.off('framenavigated', handler as any);
+    }
+    navHandlers.clear();
+  });
 
   // Recorder-Skript in die aktuelle Seite injizieren (Init-Skript greift erst nach Navigation)
   await context.addInitScript(RECORDER_SCRIPT_SOURCE).catch(() => undefined);
@@ -137,6 +169,9 @@ async function stopRecordingInternal(siteId: string, cleanup: boolean): Promise<
   const session = recorderSessions.get(siteId);
   if (!session) return [];
   recorderSessions.delete(siteId);
+  for (const off of session.listeners) {
+    try { off(); } catch { /* ignore */ }
+  }
   if (cleanup) {
     // Marker im Browser entfernen (beim nächsten Laden ohnehin weg)
     const pages = sessionManager.isOpen(siteId) ? [await sessionManager.getPage(siteId)] : [];
@@ -218,10 +253,20 @@ export async function pickElement(siteId: string, url?: string): Promise<Element
 
     pickerSessions.set(siteId, { siteId, resolve, timer });
 
-    page.evaluate(PICKER_SCRIPT_SOURCE).catch(() => {
-      clearTimeout(timer);
+    const cancel = () => {
+      const sess = pickerSessions.get(siteId);
+      if (!sess) return;
+      clearTimeout(sess.timer);
       pickerSessions.delete(siteId);
-      resolve(null);
+      sess.resolve(null);
+    };
+    page.once('close', cancel);
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) cancel();
+    });
+
+    page.evaluate(PICKER_SCRIPT_SOURCE).catch(() => {
+      cancel();
     });
   });
 }

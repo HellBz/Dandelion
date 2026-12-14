@@ -113,6 +113,44 @@ async function tryStrategyInFrame(
   return { locator: chosen, strategy: s, frame, matchCount: count };
 }
 
+/** Ordnet Frames so, dass der per frameChain aufgezeichnete Zielframe zuerst kommt */
+function orderFramesByChain(page: Page, ref: ElementRef): Frame[] {
+  const frames = page.frames();
+  const main = page.mainFrame();
+  const rest = frames.filter((f) => f !== main);
+
+  const chain = ref.frameChain;
+  if (!chain || chain.length === 0) {
+    return [main, ...rest];
+  }
+
+  // Index-Kette vom Hauptframe abwärts verfolgen
+  let target: Frame | null = null;
+  try {
+    let current: Frame | null = main;
+    for (const hop of chain) {
+      if (!current) break;
+      const kids: Frame[] = current.childFrames();
+      if (hop.index < 0 || hop.index >= kids.length) {
+        current = null;
+        break;
+      }
+      current = kids[hop.index];
+    }
+    target = current;
+  } catch {
+    target = null;
+  }
+
+  const ordered: Frame[] = [];
+  if (target && target !== main) ordered.push(target);
+  ordered.push(main);
+  for (const f of rest) {
+    if (f !== target) ordered.push(f);
+  }
+  return ordered;
+}
+
 /**
  * Findet ein Element anhand seines Fingerabdrucks. Versucht alle Strategien
  * in Score-Reihenfolge, zuerst im Hauptframe, dann in iframes.
@@ -129,11 +167,9 @@ export async function resolveElement(
 
   const deadline = Date.now() + timeoutMs;
 
-  // Erst alle Strategien im Hauptframe, dann in anderen Frames
-  const orderedFrames = [
-    page.mainFrame(),
-    ...frames.filter((f) => f !== page.mainFrame()),
-  ];
+  // Frame-Reihenfolge: wenn beim Aufnehmen eine frameChain gespeichert wurde,
+  // den Zielframe zuerst versuchen (typisch: Formulare in iframes)
+  const orderedFrames = orderFramesByChain(page, ref);
 
   for (const frame of orderedFrames) {
     for (const s of sorted) {
@@ -153,10 +189,16 @@ export async function resolveElement(
   throw new ElementNotFoundError(ref, tried);
 }
 
-/** Koordinaten-Fallback: klickt an die aufgezeichnete Position (skaliert auf aktuelle Viewport-Größe) */
+/** Koordinaten-Fallback: klickt an die aufgezeichnete Position (skaliert auf aktuelle Fenstergröße) */
 export async function clickByCoords(page: Page, coordsValue: string): Promise<void> {
   const c = JSON.parse(coordsValue) as { x: number; y: number; vw: number; vh: number };
-  const vp = page.viewportSize() ?? { width: c.vw, height: c.vh };
+  // viewport:null-Modus liefert oft keine viewportSize — echte Fenstergröße aus der Seite lesen
+  let vp = page.viewportSize();
+  if (!vp) {
+    vp = await page
+      .evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+      .catch(() => ({ width: c.vw, height: c.vh }));
+  }
   const scaleX = vp.width / c.vw;
   const scaleY = vp.height / c.vh;
   await page.mouse.click(Math.round(c.x * scaleX), Math.round(c.y * scaleY));

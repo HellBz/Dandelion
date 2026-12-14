@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, shell } from 'electron';
 import * as path from 'path';
 import { registerIpc } from './api';
 import { sessionManager } from './browser/sessionManager';
@@ -17,9 +17,17 @@ function createWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
+
+  // Keine neuen Fenster aus dem Renderer — externe Links ins System-Browserfenster
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  // Das App-Fenster darf nicht wegnavigieren
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
 
   if (isDev) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL!);

@@ -274,6 +274,9 @@ function validateStep(step: Step): string | null {
     return 'Der Ergebnis-Schlüssel darf nicht leer sein.';
   }
   if (step.type === 'press' && !step.key.trim()) return 'Bitte wähle eine Taste aus.';
+  if (step.type === 'assertText' && step.source.kind === 'prompt') {
+    return 'Nutzereingaben werden für Textprüfungen nicht unterstützt. Bitte wähle ein Datensatz-Feld oder einen festen Text.';
+  }
   return null;
 }
 
@@ -285,7 +288,7 @@ function formatTime(iso: string): string {
 
 function targetName(target: ElementRef | undefined): string {
   if (!target) return '';
-  return target.label ?? target.textSnippet ?? target.strategies[0]?.value ?? target.tagName ?? '';
+  return target.label || target.textSnippet || target.strategies[0]?.value || target.tagName || '';
 }
 
 function describeRecorderEvent(ev: RecorderEvent): string {
@@ -411,10 +414,10 @@ function DatasetFieldSourceEditor(props: {
           value={source.field}
           onChange={(e) => props.onChange({ ...source, field: e.target.value as DatasetFieldKey })}
         >
-          <option value="title">Titel</option>
-          <option value="description">Beschreibung</option>
-          <option value="shortDescription">Kurzbeschreibung</option>
-          <option value="tags">Tags</option>
+          <option value="title">{DATASET_FIELD_LABELS.title}</option>
+          <option value="description">{DATASET_FIELD_LABELS.description}</option>
+          <option value="shortDescription">{DATASET_FIELD_LABELS.shortDescription}</option>
+          <option value="tags">{DATASET_FIELD_LABELS.tags}</option>
           {extraField && <option value={extraField}>{extraField.replace(/^custom:/, 'Eigenes Feld: ')}</option>}
         </select>
       </Field>
@@ -447,8 +450,10 @@ function DatasetFieldSourceEditor(props: {
 function ValueSourceEditor(props: {
   source: ValueSource;
   onChange: (source: ValueSource) => void;
+  allowPrompt?: boolean;
 }) {
   const { source } = props;
+  const allowPrompt = props.allowPrompt ?? true;
 
   const switchKind = (kind: ValueSource['kind']) => {
     if (kind === source.kind) return;
@@ -478,13 +483,15 @@ function ValueSourceEditor(props: {
           label="Fester Text"
           hint="Dieser Text wird bei jedem Lauf unverändert eingetragen."
         />
-        <RadioRow
-          name="value-source"
-          checked={source.kind === 'prompt'}
-          onChange={() => switchKind('prompt')}
-          label="Nutzereingabe"
-          hint="Während des Laufs erscheint eine Eingabeaufforderung."
-        />
+        {allowPrompt && (
+          <RadioRow
+            name="value-source"
+            checked={source.kind === 'prompt'}
+            onChange={() => switchKind('prompt')}
+            label="Nutzereingabe"
+            hint="Während des Laufs erscheint eine Eingabeaufforderung."
+          />
+        )}
       </div>
 
       {source.kind === 'datasetField' && <DatasetFieldSourceEditor source={source} onChange={props.onChange} />}
@@ -598,7 +605,11 @@ function StepEditModal(props: {
     setLocalError(null);
     try {
       const ok = await props.onSave(draft);
-      if (ok) props.onClose();
+      if (ok) {
+        props.onClose();
+      } else {
+        setLocalError('Der Schritt konnte nicht gespeichert werden. Bitte versuche es erneut.');
+      }
     } finally {
       setSaving(false);
     }
@@ -639,7 +650,7 @@ function StepEditModal(props: {
                 <div className="flex-between gap-8 wrap">
                   <div className="grow">
                     <div style={{ fontWeight: 600 }}>
-                      {target.label ?? target.textSnippet ?? 'Element ohne Beschriftung'}
+                      {target.label || target.textSnippet || 'Element ohne Beschriftung'}
                     </div>
                     <div className="faint mono mt-8">
                       {(target.tagName ?? 'element').toLowerCase()} · {target.strategies.length} Strategie
@@ -706,7 +717,11 @@ function StepEditModal(props: {
           label={draft.type === 'assertText' ? 'Erwarteter Text' : 'Wertquelle'}
           hint={draft.type === 'select' ? 'Der Wert wird zuerst als sichtbare Option und dann als technischer Wert versucht.' : undefined}
         >
-          <ValueSourceEditor source={draft.source} onChange={(source) => patchDraft({ source })} />
+          <ValueSourceEditor
+            source={draft.source}
+            onChange={(source) => patchDraft({ source })}
+            allowPrompt={draft.type !== 'assertText'}
+          />
         </Field>
       )}
 
@@ -720,7 +735,7 @@ function StepEditModal(props: {
       )}
 
       {draft.type === 'press' && (
-        <Field label="Taste">
+        <Field label="Taste" hint="Ohne Zielelement wird die Taste global auf der aktuellen Seite gedrückt.">
           <select className="select" value={draft.key} onChange={(e) => patchDraft({ key: e.target.value })}>
             {PRESS_KEYS.map((key) => (
               <option key={key} value={key}>
@@ -1041,6 +1056,7 @@ function TestRunSection(props: {
   siteId: string;
   flowId: string;
   flowAutoSubmit: boolean;
+  flowSaving: boolean;
   onOpenDatasets: () => void;
 }) {
   const [selectedDatasetId, setSelectedDatasetId] = useState('');
@@ -1103,7 +1119,7 @@ function TestRunSection(props: {
   const active = isActiveRun(run);
 
   const startRun = async () => {
-    if (!selectedDatasetId || starting || active) return;
+    if (!selectedDatasetId || starting || active || props.flowSaving) return;
 
     runFilter.current = {
       datasetId: selectedDatasetId,
@@ -1220,11 +1236,16 @@ function TestRunSection(props: {
                 <button
                   className="btn primary"
                   onClick={() => void startRun()}
-                  disabled={!selectedDatasetId || starting || active}
+                  disabled={!selectedDatasetId || starting || active || props.flowSaving}
+                  title={props.flowSaving ? 'Flow-Änderungen werden noch gespeichert' : undefined}
                 >
                   {starting && !run ? (
                     <>
                       <Spinner /> Starte Testlauf…
+                    </>
+                  ) : active ? (
+                    <>
+                      <Spinner /> Testlauf läuft…
                     </>
                   ) : (
                     'Testlauf starten'
@@ -1242,6 +1263,10 @@ function TestRunSection(props: {
                   </button>
                 )}
               </div>
+
+              {props.flowSaving && (
+                <div className="faint mb-8">Flow-Änderungen werden noch gespeichert; der Testlauf ist gleich verfügbar.</div>
+              )}
 
               {runError && <ErrorBox message={runError} onClose={() => setRunError(null)} />}
 
@@ -1263,12 +1288,12 @@ function TestRunSection(props: {
                     ) : (
                       run.log.map((entry, index) => {
                         const stepLabel = entry.stepIndex >= 0 ? `Schritt ${entry.stepIndex + 1}` : 'Start';
-                        const fallback = `${stepLabel}: ${STEP_TYPE_LABELS[entry.stepType]}`;
                         return (
                           <div className={`log-line ${entry.status}`} key={`${entry.at}-${entry.stepId}-${index}`}>
                             <span className="time">{formatTime(entry.at)}</span>
+                            <span className="fe-log-meta">{stepLabel}</span>
                             <span className="msg">
-                              {entry.message ?? fallback}
+                              {entry.message ?? STEP_TYPE_LABELS[entry.stepType]}
                               {entry.durationMs !== undefined && <span className="faint"> · {entry.durationMs} ms</span>}
                             </span>
                           </div>
@@ -1330,6 +1355,9 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
   const testSectionRef = useRef<HTMLDivElement | null>(null);
 
   const flowRef = useRef<Flow | null>(null);
+  const persistedFlowRef = useRef<Flow | null>(null);
+  const flowRevisionRef = useRef(0);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const recordingRef = useRef(false);
 
   useEffect(() => {
@@ -1363,6 +1391,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
 
         setSite(foundSite);
         setFlow(foundFlow);
+        persistedFlowRef.current = foundFlow;
         setSettings({ name: foundFlow.name, startUrl: foundFlow.startUrl, autoSubmit: foundFlow.autoSubmit });
       } catch (err) {
         if (!cancelled) setError(errorText(err));
@@ -1389,6 +1418,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     async (nextFlow: Flow): Promise<boolean> => {
       const previous = flowRef.current;
       const payload: Flow = { ...nextFlow, updatedAt: new Date().toISOString() };
+      const revision = ++flowRevisionRef.current;
 
       // Optimistisch anzeigen, damit schnelle Bedienung und Sortierung flüssig bleiben.
       flowRef.current = payload;
@@ -1396,22 +1426,43 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       setSavingFlow(true);
       setError(null);
 
+      // Speicherungen streng in Reihenfolge der Nutzeraktionen ausführen. Das ist
+      // wichtig, weil jeder saveFlow-Aufruf einen kompletten Flow-Snapshot ersetzt.
+      const enqueueSave = () => window.multifile.saveFlow(siteId, payload);
+      const savePromise = saveQueueRef.current.then(enqueueSave, enqueueSave);
+      saveQueueRef.current = savePromise.then(
+        () => undefined,
+        () => undefined,
+      );
+
       try {
-        const updatedSite = await window.multifile.saveFlow(siteId, payload);
-        setSite(updatedSite);
+        const updatedSite = await savePromise;
         const savedFlow = updatedSite.flows.find((f) => f.id === payload.id) ?? payload;
-        flowRef.current = savedFlow;
-        setFlow(savedFlow);
+        persistedFlowRef.current = savedFlow;
+
+        // Eine neuere optimistische Änderung darf durch die Antwort einer älteren
+        // Speicherung nicht überschrieben werden.
+        if (revision === flowRevisionRef.current) {
+          setSite(updatedSite);
+          flowRef.current = savedFlow;
+          setFlow(savedFlow);
+        }
         return true;
       } catch (err) {
-        if (previous) {
-          flowRef.current = previous;
-          setFlow(previous);
+        // Wenn bereits eine neuere Änderung existiert, enthält deren Snapshot diese
+        // Änderung ebenfalls. Der nächste Speicherversuch kann sie daher noch
+        // persistieren; ein Rollback würde sonst fälschlich auch die neuere Änderung entfernen.
+        if (revision !== flowRevisionRef.current) return true;
+
+        const rollback = persistedFlowRef.current ?? previous;
+        if (rollback) {
+          flowRef.current = rollback;
+          setFlow(rollback);
         }
         setError(`Speichern fehlgeschlagen: ${errorText(err)}`);
         return false;
       } finally {
-        setSavingFlow(false);
+        if (revision === flowRevisionRef.current) setSavingFlow(false);
       }
     },
     [siteId],
@@ -1440,7 +1491,13 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       ...cleaned,
     });
     if (ok) {
-      setSettings(cleaned);
+      // Wenn der Nutzer während des Speicherns bereits weitergetippt hat,
+      // diese neueren Eingaben nicht wieder überschreiben.
+      setSettings((current) =>
+        current.name === settings.name && current.startUrl === settings.startUrl && current.autoSubmit === settings.autoSubmit
+          ? cleaned
+          : current,
+      );
       setSettingsSavedMessage('Flow-Einstellungen gespeichert.');
       window.setTimeout(() => setSettingsSavedMessage(null), 2500);
     }
@@ -1478,7 +1535,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       recordingRef.current = false;
       setRecording(false);
 
-      // Das Main-Backend liefert die bereits nachbearbeitete, authoritative
+      // Das Main-Backend liefert die bereits nachbearbeitete, maßgebliche
       // Event-Liste (z. B. ohne Doppelklick-Noise). Nur diese wird umgewandelt.
       const events = returnedEvents;
       setRecordedEvents(events);
@@ -1501,7 +1558,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           kind: 'success',
           text: `Aufnahme beendet: ${newSteps.length} Schritt${newSteps.length === 1 ? '' : 'e'} ${
             current.steps.length === 0 ? 'übernommen' : 'angehängt'
-          }. Weise nun bei Text- und Upload-Schritten die passenden Datensatz-Felder zu.`,
+          }. Weise nun bei Text- und Upload-Schritten die passenden Datensatz-Felder und Dateiquellen zu.`,
         });
       }
     } catch (err) {
@@ -1742,6 +1799,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           siteId={siteId}
           flowId={flowId}
           flowAutoSubmit={flow.autoSubmit}
+          flowSaving={savingFlow}
           onOpenDatasets={() => nav.go({ view: 'datasets' })}
         />
       </div>

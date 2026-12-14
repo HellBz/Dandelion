@@ -61,7 +61,7 @@ export const RECORDER_SCRIPT_SOURCE = `
     var el = ev.target;
     if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
     var type = (el.getAttribute('type') || 'text').toLowerCase();
-    if (el.tagName === 'INPUT' && ['checkbox', 'radio', 'file', 'button', 'submit', 'hidden'].indexOf(type) >= 0) return;
+    if (el.tagName === 'INPUT' && ['checkbox', 'radio', 'file', 'button', 'submit', 'hidden', 'password'].indexOf(type) >= 0) return;
     var existing = inputTimers.get(el);
     if (existing) clearTimeout(existing);
     inputTimers.set(el, setTimeout(function () {

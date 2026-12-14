@@ -36,15 +36,26 @@ export function InteractionHost() {
             setInputReq(null);
           }}
           footer={
-            <button
-              className="btn primary"
-              onClick={() => {
-                window.mfInteractions.provideInput(inputReq.runId, inputValue);
-                setInputReq(null);
-              }}
-            >
-              Übernehmen
-            </button>
+            <>
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  window.mfInteractions.provideInput(inputReq.runId, '');
+                  setInputReq(null);
+                }}
+              >
+                Leer lassen
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  window.mfInteractions.provideInput(inputReq.runId, inputValue);
+                  setInputReq(null);
+                }}
+              >
+                Übernehmen
+              </button>
+            </>
           }
         >
           <Field label={inputReq.promptLabel}>
@@ -66,25 +77,44 @@ export function InteractionHost() {
       {confirmReq && (
         <Modal
           title="Bestätigung benötigt"
-          onClose={() => {
-            window.mfInteractions.confirm(confirmReq.runId);
-            setConfirmReq(null);
-          }}
+          closable={false}
+          onClose={() => { /* Pflichtwahl: nur über die Buttons */ }}
           footer={
-            <button
-              className="btn primary"
-              onClick={() => {
-                window.mfInteractions.confirm(confirmReq.runId);
-                setConfirmReq(null);
-              }}
-            >
-              Jetzt klicken / Fortfahren
-            </button>
+            <>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  void window.multifile.abortRun(confirmReq.runId).catch(() => undefined);
+                  setConfirmReq(null);
+                }}
+              >
+                Lauf abbrechen
+              </button>
+              <button
+                className="btn"
+                onClick={() => {
+                  window.mfInteractions.confirm(confirmReq.runId, 'skip');
+                  setConfirmReq(null);
+                }}
+              >
+                Habe selbst abgesendet
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  window.mfInteractions.confirm(confirmReq.runId, 'click');
+                  setConfirmReq(null);
+                }}
+              >
+                Jetzt automatisch absenden
+              </button>
+            </>
           }
         >
           <p>{confirmReq.message}</p>
           <p className="muted mt-8" style={{ fontSize: 13 }}>
-            Das Browser-Fenster bleibt offen – du kannst dort auch selbst weiterarbeiten.
+            „Habe selbst abgesendet“ wählen, wenn du im Browser bereits auf Veröffentlichen
+            geklickt hast — sonst würde doppelt abgesendet.
           </p>
         </Modal>
       )}

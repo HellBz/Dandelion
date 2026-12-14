@@ -99,11 +99,28 @@ export class Storage {
 
   deleteDataset(id: string): void {
     this.writeJson(this.datasetsFile, this.listDatasets().filter((d) => d.id !== id));
-    const dir = this.datasetDir(id);
-    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+    const dir = this.datasetDirSafe(id);
+    if (dir && fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  /** IDs müssen UUID-artig sein — sonst wird nichts angelegt (Traversal-Schutz) */
+  private assertValidId(id: string): void {
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+      throw new Error('Ungültige ID');
+    }
+  }
+
+  private datasetDirSafe(id: string): string | null {
+    try {
+      this.assertValidId(id);
+      return path.join(this.datasetsDir, id);
+    } catch {
+      return null;
+    }
   }
 
   datasetDir(id: string): string {
+    this.assertValidId(id);
     const dir = path.join(this.datasetsDir, id);
     fs.mkdirSync(dir, { recursive: true });
     return dir;
@@ -123,12 +140,21 @@ export class Storage {
     return target;
   }
 
+  /** Dateinamen werden flach im Dataset-Ordner gespeichert — keine Pfadbestandteile erlaubt */
+  private assertPlainFileName(file: string): void {
+    if (!file || file !== path.basename(file) || file.startsWith('.')) {
+      throw new Error('Ungültiger Dateiname');
+    }
+  }
+
   removeFileFromDataset(datasetId: string, file: string): void {
+    this.assertPlainFileName(file);
     const p = path.join(this.datasetDir(datasetId), file);
     if (fs.existsSync(p)) fs.rmSync(p, { force: true });
   }
 
   datasetFilePath(datasetId: string, file: string): string {
+    this.assertPlainFileName(file);
     return path.join(this.datasetDir(datasetId), file);
   }
 

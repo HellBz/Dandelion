@@ -39,6 +39,8 @@ export interface ElementRef {
   textSnippet?: string;
   /** menschenlesbare Beschreibung, z. B. 'Button "Create Model"' */
   label?: string;
+  /** Bei Elementen in iframes: Index/URL-Kette vom Hauptframe zum Zielframe */
+  frameChain?: { index: number; url: string }[];
 }
 
 // ---------------------------------------------------------------------------

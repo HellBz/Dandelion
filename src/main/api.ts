@@ -22,7 +22,7 @@ import { runFlow as executeFlow, abortRun } from './browser/flowRunner';
 
 // Pending Interaktionen für laufende Runs
 const pendingInputs = new Map<string, (value: string) => void>();
-const pendingConfirms = new Map<string, () => void>();
+const pendingConfirms = new Map<string, (mode: 'click' | 'skip') => void>();
 
 function broadcast(channel: string, ...args: unknown[]): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -231,13 +231,16 @@ export const apiImpl = {
       },
       waitForUserConfirm: (runId, message) => {
         broadcast('run:confirmRequest', { runId, message });
-        return new Promise<void>((resolve) => {
+        return new Promise<'click' | 'skip'>((resolve) => {
           pendingConfirms.set(runId, resolve);
         });
       },
     });
     run.siteName = site.name;
     storage.saveRun(run);
+    // ausstehende Interaktionen dieses Laufs aufräumen (keine hängenden Promises)
+    pendingInputs.delete(run.id);
+    pendingConfirms.delete(run.id);
     broadcast('run:update', run);
     return run;
   },
@@ -245,7 +248,7 @@ export const apiImpl = {
   async abortRun(runId: string): Promise<void> {
     abortRun(runId);
     pendingInputs.get(runId)?.('');
-    pendingConfirms.get(runId)?.();
+    pendingConfirms.get(runId)?.('skip');
     pendingInputs.delete(runId);
     pendingConfirms.delete(runId);
   },
@@ -291,8 +294,8 @@ export function registerIpc(): void {
     pendingInputs.delete(runId);
   });
 
-  ipcMain.handle('run:confirm', (_e, runId: string) => {
-    pendingConfirms.get(runId)?.();
+  ipcMain.handle('run:confirm', (_e, runId: string, mode: 'click' | 'skip' = 'click') => {
+    pendingConfirms.get(runId)?.(mode);
     pendingConfirms.delete(runId);
   });
 }

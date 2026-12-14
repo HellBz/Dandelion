@@ -8,23 +8,33 @@ export function Modal(props: {
   children: React.ReactNode;
   footer?: React.ReactNode;
   wide?: boolean;
+  /** false = kein Schließen über ESC/Backdrop/X (für Dialoge mit Pflichtwahl) */
+  closable?: boolean;
 }) {
+  const closable = props.closable ?? true;
+  const { onClose } = props;
   useEffect(() => {
+    if (!closable) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') props.onClose();
+      if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [props]);
+  }, [onClose, closable]);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => closable && e.target === e.currentTarget && onClose()}
+    >
       <div className={`modal${props.wide ? ' wide' : ''}`}>
         <div className="modal-header">
           <div className="modal-title">{props.title}</div>
-          <button className="modal-close" onClick={props.onClose} aria-label="Schließen">
-            ×
-          </button>
+          {closable && (
+            <button className="modal-close" onClick={onClose} aria-label="Schließen">
+              ×
+            </button>
+          )}
         </div>
         <div className="modal-body">{props.children}</div>
         {props.footer && <div className="modal-footer">{props.footer}</div>}

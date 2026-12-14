@@ -22,6 +22,22 @@ const STEALTH_ARGS = [
   '--start-maximized',
 ];
 
+/** Entfernt Chromes Singleton-Sperrdateien aus einem Profil (nach Absturz) */
+function clearProfileLocks(profileDir: string): void {
+  try {
+    const fs = require('fs') as typeof import('fs');
+    const path = require('path') as typeof import('path');
+    for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+      for (const base of [profileDir, path.join(profileDir, 'Default')]) {
+        const p = path.join(base, name);
+        try {
+          if (fs.existsSync(p)) fs.rmSync(p, { force: true });
+        } catch { /* ignore */ }
+      }
+    }
+  } catch { /* ignore */ }
+}
+
 /** Hook: wird für jeden neuen Browser-Kontext aufgerufen (für exposeBindings etc.) */
 let contextInitHook: ((context: BrowserContext, siteId: string) => Promise<void>) | null = null;
 
@@ -61,14 +77,31 @@ class SessionManager {
   private async launch(siteId: string): Promise<SiteSession> {
     const profileDir = storage.profileDir(siteId);
 
-    const context = await chromium.launchPersistentContext(profileDir, {
-      channel: 'chrome', // echtes installiertes Chrome verwenden
-      headless: false,
-      viewport: null, // Fenstergröße statt festem Viewport
-      ignoreDefaultArgs: ['--enable-automation'],
-      args: STEALTH_ARGS,
-      acceptDownloads: true,
-    });
+    const doLaunch = () =>
+      chromium.launchPersistentContext(profileDir, {
+        channel: 'chrome', // echtes installiertes Chrome verwenden
+        headless: false,
+        viewport: null, // Fenstergröße statt festem Viewport
+        ignoreDefaultArgs: ['--enable-automation'],
+        args: STEALTH_ARGS,
+        acceptDownloads: true,
+        timeout: 20_000,
+      });
+
+    let context;
+    try {
+      context = await doLaunch();
+    } catch (err) {
+      // Nach abgestürzten Läufen können Chrome-Singleton-Sperren zurückbleiben.
+      // Einmalig entfernen und erneut versuchen.
+      const message = err instanceof Error ? err.message : String(err);
+      if (/singleton|lock|in use|timeout/i.test(message)) {
+        clearProfileLocks(profileDir);
+        context = await doLaunch();
+      } else {
+        throw err;
+      }
+    }
 
     // Capture-Helpers in jede Seite/jeden Frame injizieren
     await context.addInitScript(CAPTURE_SCRIPT_SOURCE);
@@ -129,15 +162,32 @@ class SessionManager {
 
   /**
    * Heuristik: gilt die Session als eingeloggt?
-   * Pragmatischer Test: es gibt dauerhafte Cookies für die Basis-Domain.
-   * Das ist keine Garantie, aber ein guter Indikator – die UI zeigt
-   * den Status daher als "unbekannt/vermutlich" an.
+   * WICHTIG: Darf niemals den Browser starten (Seiteneffekt!) — wenn der
+   * Kontext nicht läuft, wird nur das Profil-Verzeichnis auf eine
+   * Cookie-Datenbank geprüft. Das ist keine Garantie, aber ein Indikator.
    */
   async hasSessionCookies(siteId: string, baseUrl: string): Promise<boolean> {
     try {
-      const context = await this.getContext(siteId);
-      const cookies = await context.cookies(baseUrl);
-      return cookies.length > 0;
+      const session = this.sessions.get(siteId);
+      if (session) {
+        const cookies = await session.context.cookies(baseUrl);
+        return cookies.length > 0;
+      }
+      // Browser geschlossen: Dateisystem-Heuristik auf dem Profil
+      const fs = await import('fs');
+      const path = await import('path');
+      const profile = storage.profileDir(siteId);
+      const candidates = [
+        path.join(profile, 'Default', 'Network', 'Cookies'),
+        path.join(profile, 'Default', 'Cookies'),
+      ];
+      return candidates.some((p) => {
+        try {
+          return fs.existsSync(p) && fs.statSync(p).size > 4096;
+        } catch {
+          return false;
+        }
+      });
     } catch {
       return false;
     }

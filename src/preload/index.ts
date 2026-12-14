@@ -63,7 +63,7 @@ const api: MultiFileApi = {
 const interactions = {
   provideInput: (runId: string, value: string) =>
     ipcRenderer.invoke('run:provideInput', runId, value),
-  confirm: (runId: string) => ipcRenderer.invoke('run:confirm', runId),
+  confirm: (runId: string, mode?: 'click' | 'skip') => ipcRenderer.invoke('run:confirm', runId, mode),
   onInputRequest: (cb: (data: { runId: string; promptLabel: string }) => void) => {
     const handler = (_e: unknown, data: { runId: string; promptLabel: string }) => cb(data);
     ipcRenderer.on('run:inputRequest', handler);

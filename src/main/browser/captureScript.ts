@@ -220,7 +220,8 @@ export const CAPTURE_SCRIPT_SOURCE = `
       strategies: strategies,
       tagName: tag,
       textSnippet: text.slice(0, 60),
-      label: (tag === 'BUTTON' ? 'Button' : tag === 'INPUT' ? 'Eingabefeld' : tag === 'SELECT' ? 'Dropdown' : tag === 'TEXTAREA' ? 'Textfeld' : tag) + (text ? ' "' + text.slice(0, 40) + '"' : '')
+      label: (tag === 'BUTTON' ? 'Button' : tag === 'INPUT' ? 'Eingabefeld' : tag === 'SELECT' ? 'Dropdown' : tag === 'TEXTAREA' ? 'Textfeld' : tag) + (text ? ' "' + text.slice(0, 40) + '"' : ''),
+      frameChain: describeFrameChain()
     };
   }
 

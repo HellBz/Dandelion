@@ -13,12 +13,19 @@ import { clickByCoords, coordsStrategy, ElementNotFoundError, resolveElement } f
 import { sessionManager } from './sessionManager';
 import { storage, newId } from '../storage';
 
+export class RunAbortedError extends Error {
+  constructor() {
+    super('aborted');
+    this.name = 'RunAbortedError';
+  }
+}
+
 export interface RunCallbacks {
   onUpdate(run: PublishRun): void;
   /** Nutzereingabe anfordern; Promise resolved mit dem Wert */
   requestInput(runId: string, promptLabel: string): Promise<string>;
-  /** Warten auf Nutzerbestätigung (z. B. manueller Submit); resolved wenn Nutzer fortfährt */
-  waitForUserConfirm(runId: string, message: string): Promise<void>;
+  /** Warten auf Nutzerbestätigung; resolved mit 'click' (automatisch klicken) oder 'skip' (Nutzer hat selbst geklickt) */
+  waitForUserConfirm(runId: string, message: string): Promise<'click' | 'skip'>;
 }
 
 interface ActiveRun {
@@ -255,15 +262,24 @@ export async function runFlow(
           waitForUserConfirm: (msg) => {
             run.status = 'waiting_user';
             update();
-            return cb.waitForUserConfirm(run.id, msg).then(() => {
+            return cb.waitForUserConfirm(run.id, msg).then((mode) => {
+              if (state.aborted) throw new RunAbortedError();
               if (run.status === 'waiting_user') run.status = 'running';
               update();
+              return mode;
             });
           },
+          isAborted: () => state.aborted,
         });
         logStep(run, step, i, 'ok', stepStart);
         update();
       } catch (err) {
+        if (err instanceof RunAbortedError) {
+          run.status = 'aborted';
+          run.finishedAt = new Date().toISOString();
+          update();
+          return run;
+        }
         // Koordinaten-Fallback bei Klicks
         if (step.type === 'click' && err instanceof ElementNotFoundError) {
           const coords = coordsStrategy(step.target);
@@ -318,7 +334,8 @@ interface StepContext {
   autoSubmit: boolean;
   stepTimeout: number;
   requestInput(promptLabel: string): Promise<string>;
-  waitForUserConfirm(message: string): Promise<void>;
+  waitForUserConfirm(message: string): Promise<'click' | 'skip'>;
+  isAborted(): boolean;
 }
 
 async function executeStep(
@@ -337,10 +354,12 @@ async function executeStep(
 
     case 'click': {
       if (step.isSubmit && !ctx.autoSubmit) {
-        await ctx.waitForUserConfirm(
-          'Letzter Schritt: Bitte im Browser prüfen und selbst absenden – oder hier bestätigen, um automatisch zu klicken.',
+        const mode = await ctx.waitForUserConfirm(
+          'Letzter Schritt: Prüfe im Browser, ob alles stimmt. Dann automatisch absenden lassen – oder selbst im Browser absenden.',
         );
+        if (mode === 'skip') return; // Nutzer hat selbst im Browser abgesendet
       }
+      if (ctx.isAborted()) throw new RunAbortedError();
       const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
       await resolved.locator.scrollIntoViewIfNeeded().catch(() => undefined);
       await page.waitForTimeout(150);

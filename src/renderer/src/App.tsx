@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import type { Route, Nav } from './nav';
+import { confirmNavigationIfDirty } from './dirtyGuard';
 import { InteractionHost } from './InteractionHost';
 import { Dashboard } from './views/Dashboard';
 import { SitesView } from './views/SitesView';
@@ -23,11 +24,15 @@ export function App() {
   const [history, setHistory] = useState<Route[]>([]);
 
   const go = useCallback((r: Route) => {
+    // keine Selbst-Navigation auf dieselbe View
+    if (r.view === route.view && JSON.stringify(r) === JSON.stringify(route)) return;
+    if (!confirmNavigationIfDirty()) return;
     setHistory((h) => [...h, route]);
     setRoute(r);
   }, [route]);
 
   const goBack = useCallback(() => {
+    if (!confirmNavigationIfDirty()) return;
     setHistory((h) => {
       const copy = [...h];
       const prev = copy.pop();

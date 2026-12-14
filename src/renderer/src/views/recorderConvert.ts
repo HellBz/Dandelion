@@ -11,14 +11,15 @@ import type { RecorderEvent, Step } from '@shared/types';
 export function recorderEventsToSteps(events: RecorderEvent[]): Step[] {
   const steps: Step[] = [];
 
-  for (const ev of events) {
+  for (let index = 0; index < events.length; index++) {
+    const ev = events[index];
     if (ev.kind === 'navigate') {
       if (!ev.url) continue;
 
       // Aufeinanderfolgende Navigations-Events auf dieselbe URL sind meist
       // Reloads/SPA-Noise und würden den Flow nur unnötig verlängern.
-      const previous = steps[steps.length - 1];
-      if (previous?.type === 'navigate' && previous.url === ev.url) continue;
+      const previousEvent = events[index - 1];
+      if (previousEvent?.kind === 'navigate' && previousEvent.url === ev.url) continue;
 
       steps.push({
         id: crypto.randomUUID(),
