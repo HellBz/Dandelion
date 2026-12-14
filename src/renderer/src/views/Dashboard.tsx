@@ -113,10 +113,10 @@ export function Dashboard({ nav }: ViewProps) {
     },
     {
       done: datasets.length > 0,
-      title: 'Datensatz erstellt',
+      title: 'Formular ausgefüllt',
       description: 'Lege Inhalte, Tags und Dateien für die Veröffentlichung fest.',
-      actionLabel: 'Datensatz erstellen',
-      action: () => nav.go({ view: 'datasets' }),
+      actionLabel: 'Formular öffnen',
+      action: () => nav.go({ view: 'forms' }),
     },
     {
       done: runs.length > 0,
@@ -198,7 +198,7 @@ export function Dashboard({ nav }: ViewProps) {
 
           <div className="grid-3">
             <StatCard label="Seiten" value={sites.length.toLocaleString('de-DE')} />
-            <StatCard label="Datensätze" value={datasets.length.toLocaleString('de-DE')} />
+            <StatCard label="Gespeicherte Einträge" value={datasets.length.toLocaleString('de-DE')} />
             <StatCard
               label="Erfolgsquote der letzten 20 Läufe"
               value={successRate === null ? '—' : `${successRate} %`}
@@ -215,7 +215,7 @@ export function Dashboard({ nav }: ViewProps) {
               <div>
                 <div className="card-title">Schnellstart</div>
                 <div className="card-meta">
-                  Wähle einen Datensatz und mehrere Ziel-Flows — MultiFile arbeitet sie nacheinander ab.
+                  Wähle einen gespeicherten Eintrag und mehrere Ziel-Flows — MultiFile arbeitet sie nacheinander ab.
                 </div>
               </div>
               <button className="btn primary" onClick={() => nav.go({ view: 'publish' })}>

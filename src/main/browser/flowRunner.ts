@@ -401,7 +401,7 @@ async function executeStep(
 
     case 'upload': {
       const files = resolveFiles(step.source, dataset);
-      if (files.length === 0) throw new Error('Keine Dateien im Datensatz für diesen Upload');
+      if (files.length === 0) throw new Error('Keine Dateien im Eintrag für diesen Upload');
       const input = await resolveFileInput(page, step.target, ctx.stepTimeout);
       await input.setInputFiles(files);
       await page.waitForTimeout(800);

@@ -23,6 +23,11 @@ const api: MultiFileApi = {
   saveFlow: (siteId, flow) => invoke('saveFlow', siteId, flow),
   deleteFlow: (siteId, flowId) => invoke('deleteFlow', siteId, flowId),
 
+  listForms: () => invoke('listForms'),
+  createForm: (input) => invoke('createForm', input),
+  updateForm: (form) => invoke('updateForm', form),
+  deleteForm: (formId) => invoke('deleteForm', formId),
+
   listDatasets: () => invoke('listDatasets'),
   createDataset: (input) => invoke('createDataset', input),
   updateDataset: (dataset) => invoke('updateDataset', dataset),

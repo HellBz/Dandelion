@@ -381,7 +381,7 @@ function validateStep(step: Step): string | null {
   }
   if (step.type === 'press' && !step.key.trim()) return 'Bitte wähle eine Taste aus.';
   if (step.type === 'assertText' && step.source.kind === 'prompt') {
-    return 'Nutzereingaben werden für Textprüfungen nicht unterstützt. Bitte wähle ein Datensatz-Feld oder einen festen Text.';
+    return 'Nutzereingaben werden für Textprüfungen nicht unterstützt. Bitte wähle ein Formularfeld oder einen festen Text.';
   }
   if ((step.type === 'type' || step.type === 'select') && step.source.kind === 'prompt' && !step.source.promptLabel.trim()) {
     return 'Die Beschriftung der Eingabeaufforderung darf nicht leer sein.';
@@ -576,7 +576,7 @@ function DatasetFieldSourceEditor(props: {
 
   return (
     <div className="mt-8">
-      <Field label="Datensatz-Feld">
+      <Field label="Formularfeld">
         <select
           className="select"
           value={source.field}
@@ -588,6 +588,11 @@ function DatasetFieldSourceEditor(props: {
           <option value="tags">{DATASET_FIELD_LABELS.tags}</option>
           {extraField && <option value={extraField}>{extraField.replace(/^custom:/, 'Eigenes Feld: ')}</option>}
         </select>
+        {extraField && extraField.startsWith('custom:') && (
+          <div className="fe-inline-note">
+            Eigenes Feld, z. B. custom:Material — muss zum Feld im Formular passen.
+          </div>
+        )}
       </Field>
 
       {source.field === 'tags' && (
@@ -643,8 +648,8 @@ function ValueSourceEditor(props: {
           name="value-source"
           checked={source.kind === 'datasetField'}
           onChange={() => switchKind('datasetField')}
-          label="Datensatz-Feld"
-          hint="Der Wert kommt beim Ausführen aus dem gewählten Datensatz."
+          label="Formularfeld"
+          hint="Der Wert kommt beim Ausführen aus dem gewählten Eintrag."
         />
         <RadioRow
           name="value-source"
@@ -720,14 +725,14 @@ function FileSourceEditor(props: {
         name="file-source"
         checked={props.source.kind === 'datasetImages'}
         onChange={() => props.onChange({ kind: 'datasetImages' })}
-        label="Bilder des Datensatzes"
+        label="Bilder des Eintrags"
         hint="Alle Dateien mit der Art „Bild“ werden hochgeladen."
       />
       <RadioRow
         name="file-source"
         checked={props.source.kind === 'datasetFiles'}
         onChange={() => props.onChange({ kind: 'datasetFiles' })}
-        label="Dateien des Datensatzes"
+        label="Dateien des Eintrags"
         hint="Alle Nicht-Bild-Dateien wie Modelle, G-Code oder sonstige Dateien werden hochgeladen."
       />
       {props.source.kind === 'fixedFiles' && (
@@ -1048,6 +1053,16 @@ function StepEditModal(props: {
 // Schrittliste
 // ---------------------------------------------------------------------------
 
+function describeStepForDisplay(step: Step): string {
+  // Upload-Schritte in dieser Ansicht mit Eintrags-Begriffen anzeigen. Die
+  // zugrunde liegenden FileSource-Werte bleiben unverändert.
+  if (step.type === 'upload') {
+    if (step.source.kind === 'datasetImages') return '[Bilder des Eintrags] hochladen';
+    if (step.source.kind === 'datasetFiles') return '[Dateien des Eintrags] hochladen';
+  }
+  return describeStep(step);
+}
+
 function StepList(props: {
   steps: Step[];
   busy: boolean;
@@ -1076,13 +1091,13 @@ function StepList(props: {
   return (
     <div className="step-list">
       {props.steps.map((step, index) => {
-        const desc = describeStep(step);
+        const desc = describeStepForDisplay(step);
         const reviewNote = splitRecorderReviewNote(step.note);
         const visibleNote = reviewNote.visibleNote;
         const reviewTitle =
           step.type === 'upload'
             ? 'Aus der Aufnahme übernommen — prüfe, ob die Dateiquelle passt.'
-            : 'Fester Text — soll hier ein Datensatz-Feld rein?';
+            : 'Fester Text — soll hier stattdessen ein Formularfeld verwendet werden?';
         return (
           <div key={step.id} className={`step-item${step.disabled ? ' disabled' : ''}`}>
             <div className="step-num">{index + 1}</div>
@@ -1186,7 +1201,7 @@ function RecorderPanel(props: {
             <div className="card-title">Browser-Ablauf aufzeichnen</div>
             <div className="card-meta">
               Klicke den Upload-Prozess im Browser einmal komplett durch. Du kannst die Schritte danach hier
-              bearbeiten und Datensatz-Felder zuweisen.
+              bearbeiten und Formularfelder zuweisen.
             </div>
           </div>
           {props.recording ? (
@@ -1414,7 +1429,7 @@ function TestRunSection(props: {
       <div className="card-header fe-test-header" onClick={props.onToggle}>
         <div>
           <div className="card-title">Testlauf</div>
-          <div className="card-meta">Führe den gespeicherten Flow mit einem Datensatz probehalber aus.</div>
+          <div className="card-meta">Führe den gespeicherten Flow mit einem Eintrag probehalber aus.</div>
         </div>
         <div className="card-actions">
           {status && <Badge color={status.color}>{status.label}</Badge>}
@@ -1435,18 +1450,18 @@ function TestRunSection(props: {
           {props.datasets.length === 0 ? (
             <EmptyState
               icon="□"
-              title="Keine Datensätze vorhanden"
-              text="Für einen Testlauf brauchst du mindestens einen Datensatz mit Titel, Beschreibung und Dateien."
+              title="Keine Einträge vorhanden"
+              text="Für einen Testlauf brauchst du mindestens einen Eintrag mit Titel, Beschreibung und Dateien."
               action={
                 <button className="btn primary" onClick={props.onOpenDatasets}>
-                  Datensätze öffnen
+                  Formulare öffnen
                 </button>
               }
             />
           ) : (
             <>
               <div className="form-row">
-                <Field label="Datensatz">
+                <Field label="Eintrag wählen">
                   <select
                     className="select"
                     value={selectedDatasetId}
@@ -1643,7 +1658,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     if ((flow?.steps.length ?? 0) > 0) setTestOpen(true);
   }, [flow?.steps.length]);
 
-  // Site, Flow und Datensätze laden
+  // Site, Flow und Einträge laden
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -1876,7 +1891,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           kind: 'success',
           text: `Aufnahme beendet: ${newSteps.length} Schritt${newSteps.length === 1 ? '' : 'e'} ${
             current.steps.length === 0 ? 'übernommen' : 'angehängt'
-          }. Weise nun bei Text- und Upload-Schritten die passenden Datensatz-Felder und Dateiquellen zu.${submitHint}`,
+          }. Weise nun bei Text- und Upload-Schritten die passenden Formularfelder und Dateiquellen zu.${submitHint}`,
         });
       }
     } catch (err) {
@@ -2120,7 +2135,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           flowAutoSubmit={flow.autoSubmit}
           flowSaving={savingFlow}
           recording={recording}
-          onOpenDatasets={() => nav.go({ view: 'datasets' })}
+          onOpenDatasets={() => nav.go({ view: 'forms' })}
           onBusyChange={setTestRunBusy}
         />
       </div>
@@ -2141,7 +2156,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       {deleteStep && deleteStepIndex >= 0 && (
         <ConfirmDialog
           title="Schritt löschen"
-          message={`Schritt ${deleteStepIndex + 1} „${describeStep(deleteStep)}“ wirklich löschen? Das kann nicht rückgängig gemacht werden.`}
+          message={`Schritt ${deleteStepIndex + 1} „${describeStepForDisplay(deleteStep)}“ wirklich löschen? Das kann nicht rückgängig gemacht werden.`}
           confirmLabel="Löschen"
           danger
           onCancel={() => setDeleteStepId(null)}

@@ -2,7 +2,7 @@ import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import type { Dataset, PublishRun, Site } from '@shared/types';
+import type { Dataset, FormTemplate, PublishRun, Site } from '@shared/types';
 
 /**
  * Einfache JSON-Datei-Ablage im userData-Verzeichnis.
@@ -75,6 +75,69 @@ export class Storage {
 
   profileDir(siteId: string): string {
     return path.join(this.profilesDir, siteId);
+  }
+
+  // ---- Formulare (Vorlagen) ----------------------------------------------
+  private get formsFile() { return path.join(this.dataDir, 'forms.json'); }
+
+  listForms(): FormTemplate[] {
+    const forms = this.readJson<FormTemplate[]>(this.formsFile, []);
+    if (forms.length === 0) {
+      // Migration: bestehende Datensätze ohne Formular bekommen ein Standard-Formular
+      const datasets = this.listDatasets();
+      const needsMigration = datasets.length > 0 && datasets.some((d) => !d.formId);
+      if (needsMigration) {
+        const standard = this.createStandardForm();
+        for (const ds of datasets) {
+          if (!ds.formId) {
+            ds.formId = standard.id;
+            this.saveDataset(ds);
+          }
+        }
+        return [standard];
+      }
+    }
+    return forms;
+  }
+
+  /** Das Standard-Formular mit allen Standardfeldern (für Migration und als Startpunkt) */
+  createStandardForm(): FormTemplate {
+    const now = new Date().toISOString();
+    const form: FormTemplate = {
+      id: randomUUID(),
+      name: 'Standard-Formular',
+      description: 'Alle Felder — gut als Startpunkt zum Anpassen',
+      fields: [
+        { key: 'title', kind: 'text', label: 'Titel', required: true },
+        { key: 'shortDescription', kind: 'text', label: 'Kurzbeschreibung' },
+        { key: 'description', kind: 'longtext', label: 'Beschreibung' },
+        { key: 'tags', kind: 'tags', label: 'Tags' },
+        { key: 'images', kind: 'images', label: 'Bilder' },
+        { key: 'files', kind: 'files', label: 'Dateien (STL, 3MF, G-Code)' },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.saveForm(form);
+    return form;
+  }
+
+  getForm(id: string): FormTemplate | undefined {
+    return this.listForms().find((f) => f.id === id);
+  }
+
+  saveForm(form: FormTemplate): FormTemplate {
+    const all = this.readJson<FormTemplate[]>(this.formsFile, []);
+    const i = all.findIndex((f) => f.id === form.id);
+    form.updatedAt = new Date().toISOString();
+    if (i >= 0) all[i] = form; else all.push(form);
+    this.writeJson(this.formsFile, all);
+    return form;
+  }
+
+  deleteForm(id: string): void {
+    const forms = this.readJson<FormTemplate[]>(this.formsFile, []);
+    this.writeJson(this.formsFile, forms.filter((f) => f.id !== id));
   }
 
   // ---- Datasets ----------------------------------------------------------

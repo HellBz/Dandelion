@@ -1,20 +1,21 @@
 import React, { useState, useCallback } from 'react';
-import type { Route, Nav } from './nav';
+import type { Route, Nav, NavigationTarget } from './nav';
 import { confirmNavigationIfDirty } from './dirtyGuard';
 import { InteractionHost } from './InteractionHost';
 import { Dashboard } from './views/Dashboard';
 import { SitesView } from './views/SitesView';
 import { SiteDetail } from './views/SiteDetail';
 import { FlowEditor } from './views/FlowEditor';
-import { DatasetsView } from './views/DatasetsView';
-import { DatasetEditor } from './views/DatasetEditor';
+import { FormsView } from './views/FormsView';
+import { FormDetail } from './views/FormDetail';
+import { EntryEditor } from './views/EntryEditor';
 import { PublishView } from './views/PublishView';
 import { HistoryView } from './views/HistoryView';
 
 const NAV_ITEMS: { view: Route['view']; label: string; icon: string }[] = [
   { view: 'dashboard', label: 'Übersicht', icon: '⌂' },
   { view: 'sites', label: 'Seiten', icon: '🌐' },
-  { view: 'datasets', label: 'Datensätze', icon: '📦' },
+  { view: 'forms', label: 'Formulare', icon: '📋' },
   { view: 'publish', label: 'Veröffentlichen', icon: '🚀' },
   { view: 'history', label: 'Verlauf', icon: '📋' },
 ];
@@ -23,7 +24,14 @@ export function App() {
   const [route, setRoute] = useState<Route>({ view: 'dashboard' });
   const [history, setHistory] = useState<Route[]>([]);
 
-  const go = useCallback((r: Route) => {
+  const go = useCallback((target: NavigationTarget) => {
+    // Alte Datensatz-Navigation kompatibel auf die neue Formularverwaltung umleiten.
+    // Solche Ziele werden nie als Route gespeichert, sondern sofort ersetzt.
+    const r: Route =
+      target.view === 'datasets' || target.view === 'datasetEditor'
+        ? { view: 'forms' }
+        : target;
+
     // keine Selbst-Navigation auf dieselbe View
     if (r.view === route.view && JSON.stringify(r) === JSON.stringify(route)) return;
     if (!confirmNavigationIfDirty()) return;
@@ -47,7 +55,7 @@ export function App() {
     switch (route.view) {
       case 'dashboard': return 'dashboard';
       case 'sites': case 'siteDetail': case 'flowEditor': return 'sites';
-      case 'datasets': case 'datasetEditor': return 'datasets';
+      case 'forms': case 'formDetail': case 'entryEditor': return 'forms';
       case 'publish': return 'publish';
       case 'history': return 'history';
     }
@@ -75,8 +83,9 @@ export function App() {
         {route.view === 'sites' && <SitesView nav={nav} />}
         {route.view === 'siteDetail' && <SiteDetail nav={nav} siteId={route.siteId} />}
         {route.view === 'flowEditor' && <FlowEditor nav={nav} siteId={route.siteId} flowId={route.flowId} />}
-        {route.view === 'datasets' && <DatasetsView nav={nav} />}
-        {route.view === 'datasetEditor' && <DatasetEditor nav={nav} datasetId={route.datasetId} />}
+        {route.view === 'forms' && <FormsView nav={nav} />}
+        {route.view === 'formDetail' && <FormDetail nav={nav} formId={route.formId} />}
+        {route.view === 'entryEditor' && <EntryEditor nav={nav} formId={route.formId} datasetId={route.datasetId} />}
         {route.view === 'publish' && <PublishView nav={nav} />}
         {route.view === 'history' && <HistoryView nav={nav} />}
       </main>

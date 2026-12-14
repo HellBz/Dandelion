@@ -58,9 +58,9 @@ export function describeValue(source: ValueSource): string {
 export function describeFiles(source: FileSource): string {
   switch (source.kind) {
     case 'datasetImages':
-      return '[Bilder des Datensatzes]';
+      return '[Bilder des Eintrags]';
     case 'datasetFiles':
-      return '[Dateien des Datensatzes]';
+      return '[Dateien des Eintrags]';
     case 'fixedFiles':
       return `${source.paths.length} feste Datei(en)`;
   }

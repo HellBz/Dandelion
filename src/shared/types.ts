@@ -150,6 +150,8 @@ export interface DatasetFile {
 
 export interface Dataset {
   id: string;
+  /** Zugehöriges Formular (Vorlage). Alt-Datensätze ohne formId gelten als dem Standard-Formular zugehörig. */
+  formId?: string;
   title: string;
   description: string;
   shortDescription?: string;
@@ -159,6 +161,48 @@ export interface Dataset {
   createdAt: string;
   updatedAt: string;
 }
+
+// ---------------------------------------------------------------------------
+// Formular-Vorlagen: Der Nutzer baut zusammen, welche Felder ein Formular
+// hat. Beim Veröffentlichen wird anhand dieser Felder die Dateneingabe
+// gerendert. Die Feld-Schlüssel nutzen dasselbe Vokabular wie die
+// Flow-Wertquellen (datasetField), deshalb funktioniert die Engine unverändert.
+// ---------------------------------------------------------------------------
+
+export type FormFieldKind = 'text' | 'longtext' | 'tags' | 'images' | 'files';
+
+export interface FormFieldDef {
+  /**
+   * Feld-Schlüssel. Standardfelder: 'title', 'shortDescription', 'description',
+   * 'tags', 'images', 'files'. Eigene Felder: 'custom:<name>'.
+   */
+  key: string;
+  kind: FormFieldKind;
+  /** Anzeigename im Eingabeformular, z. B. 'Modellname' */
+  label: string;
+  required?: boolean;
+  /** Hilfetext/Platzhalter */
+  hint?: string;
+}
+
+export interface FormTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  fields: FormFieldDef[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Die Standard-Feldpalette, aus der Formulare zusammengebaut werden */
+export const STANDARD_FORM_FIELDS: Omit<FormFieldDef, 'required' | 'hint'>[] = [
+  { key: 'title', kind: 'text', label: 'Titel' },
+  { key: 'shortDescription', kind: 'text', label: 'Kurzbeschreibung' },
+  { key: 'description', kind: 'longtext', label: 'Beschreibung' },
+  { key: 'tags', kind: 'tags', label: 'Tags' },
+  { key: 'images', kind: 'images', label: 'Bilder' },
+  { key: 'files', kind: 'files', label: 'Dateien (STL, 3MF, G-Code)' },
+];
 
 // ---------------------------------------------------------------------------
 // Publish-Läufe + Historie
@@ -232,7 +276,13 @@ export interface MultiFileApi {
   saveFlow(siteId: string, flow: Flow): Promise<Site>;
   deleteFlow(siteId: string, flowId: string): Promise<Site>;
 
-  // Datasets
+  // Formulare (Vorlagen)
+  listForms(): Promise<FormTemplate[]>;
+  createForm(input: { name: string; description?: string; fields: FormFieldDef[] }): Promise<FormTemplate>;
+  updateForm(form: FormTemplate): Promise<FormTemplate>;
+  deleteForm(formId: string): Promise<void>;
+
+  // Datasets (gespeicherte Formular-Einträge)
   listDatasets(): Promise<Dataset[]>;
   createDataset(input: Partial<Dataset>): Promise<Dataset>;
   updateDataset(dataset: Dataset): Promise<Dataset>;

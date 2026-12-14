@@ -4,6 +4,8 @@ import type {
   DatasetFile,
   ElementRef,
   Flow,
+  FormFieldDef,
+  FormTemplate,
   MultiFileApi,
   PublishRun,
   RecorderEvent,
@@ -38,7 +40,7 @@ function requireSite(siteId: string): Site {
 
 function requireDataset(datasetId: string): Dataset {
   const ds = storage.getDataset(datasetId);
-  if (!ds) throw new Error(`Datensatz nicht gefunden: ${datasetId}`);
+  if (!ds) throw new Error(`Eintrag nicht gefunden: ${datasetId}`);
   return ds;
 }
 
@@ -93,6 +95,41 @@ export const apiImpl = {
   },
 
   // ---- Datasets ----
+  // ---- Formulare ----
+  async listForms(): Promise<FormTemplate[]> {
+    return storage.listForms();
+  },
+
+  async createForm(input: { name: string; description?: string; fields: FormFieldDef[] }): Promise<FormTemplate> {
+    if (!input.name?.trim()) throw new Error('Das Formular braucht einen Namen.');
+    if (!input.fields || input.fields.length === 0) throw new Error('Das Formular braucht mindestens ein Feld.');
+    const now = new Date().toISOString();
+    const form: FormTemplate = {
+      id: newId(),
+      name: input.name.trim(),
+      description: input.description,
+      fields: input.fields,
+      createdAt: now,
+      updatedAt: now,
+    };
+    return storage.saveForm(form);
+  },
+
+  async updateForm(form: FormTemplate): Promise<FormTemplate> {
+    if (!storage.getForm(form.id)) throw new Error(`Formular nicht gefunden: ${form.id}`);
+    return storage.saveForm(form);
+  },
+
+  async deleteForm(formId: string): Promise<void> {
+    const entries = storage.listDatasets().filter((d) => d.formId === formId);
+    if (entries.length > 0) {
+      throw new Error(
+        `Das Formular kann nicht gelöscht werden: ${entries.length} gespeicherte ${entries.length === 1 ? 'Eingabe ist' : 'Eingaben sind'} damit verknüpft. Lösche zuerst die Einträge.`,
+      );
+    }
+    storage.deleteForm(formId);
+  },
+
   async listDatasets(): Promise<Dataset[]> {
     return storage.listDatasets();
   },
@@ -101,7 +138,8 @@ export const apiImpl = {
     const now = new Date().toISOString();
     const ds: Dataset = {
       id: newId(),
-      title: input.title ?? 'Neuer Datensatz',
+      formId: input.formId,
+      title: input.title ?? '',
       description: input.description ?? '',
       shortDescription: input.shortDescription ?? '',
       tags: input.tags ?? [],
