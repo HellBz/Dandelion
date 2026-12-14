@@ -182,7 +182,7 @@ export function HistoryView(_props: ViewProps) {
         <EmptyState
           icon="📋"
           title="Noch keine Veröffentlichungen"
-          text="Sobald du einen Datensatz veröffentlichst, erscheinen hier alle Läufe mit Status und Log."
+          text="Sobald du etwas veröffentlichst, erscheinen hier alle Läufe mit Status und Log."
         />
       ) : filteredRuns.length === 0 ? (
         <div className="card muted">Keine Läufe für den gewählten Filter.</div>
@@ -192,8 +192,8 @@ export function HistoryView(_props: ViewProps) {
             <thead>
               <tr>
                 <th>Zeitpunkt</th>
-                <th>Datensatz</th>
-                <th>Seite/Flow</th>
+                <th>Eintrag</th>
+                <th>Seite/Ablauf</th>
                 <th>Status</th>
                 <th>Ergebnis</th>
                 <th>Fehler</th>

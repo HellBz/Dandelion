@@ -5,7 +5,11 @@ dist-installer/
 .DS_Store
 Thumbs.db
 
-# generierte Test-Artefakte
-scripts/test-*.js
+# generierte esbuild-Bundles der Engine-Tests (Quellen sind .ts)
+scripts/test-flow.js
+scripts/test-recorder.js
+scripts/test-resolver.js
+scripts/test-migration.js
+scripts/test-session-pages.js
 scripts/capture-test.js
 scripts/shots/

@@ -921,7 +921,7 @@ function StepEditModal(props: {
             checked={draft.isSubmit ?? false}
             onChange={(checked) => patchDraft({ isSubmit: checked })}
             label="Das ist der finale Absenden-Button"
-            hint="Wenn Auto-Submit deaktiviert ist, wartet der Flow an dieser Stelle auf deine Entscheidung."
+            hint="Wenn Auto-Submit deaktiviert ist, wartet der Ablauf an dieser Stelle auf deine Entscheidung."
           />
         </Field>
       )}
@@ -1043,7 +1043,7 @@ function StepEditModal(props: {
         checked={draft.disabled ?? false}
         onChange={(checked) => patchDraft({ disabled: checked })}
         label="Schritt deaktivieren"
-        hint="Deaktivierte Schritte bleiben im Flow erhalten, werden aber beim Ausführen übersprungen."
+        hint="Deaktivierte Schritte bleiben im Ablauf erhalten, werden aber beim Ausführen übersprungen."
       />
     </Modal>
   );
@@ -1222,7 +1222,7 @@ function RecorderPanel(props: {
 
         {props.settingsDirty && (
           <div className="fe-inline-note" style={{ color: 'var(--amber)' }}>
-            Hinweis: Die Aufzeichnung verwendet die zuletzt gespeicherte Start-URL. Speichere die Flow-Einstellungen,
+            Hinweis: Die Aufzeichnung verwendet die zuletzt gespeicherte Start-URL. Speichere die Ablauf-Einstellungen,
             um eine geänderte URL zu nutzen.
           </div>
         )}
@@ -1429,7 +1429,7 @@ function TestRunSection(props: {
       <div className="card-header fe-test-header" onClick={props.onToggle}>
         <div>
           <div className="card-title">Testlauf</div>
-          <div className="card-meta">Führe den gespeicherten Flow mit einem Eintrag probehalber aus.</div>
+          <div className="card-meta">Führe den gespeicherten Ablauf probehalber mit einem Eintrag aus.</div>
         </div>
         <div className="card-actions">
           {status && <Badge color={status.color}>{status.label}</Badge>}
@@ -1480,7 +1480,7 @@ function TestRunSection(props: {
                     checked={autoSubmit}
                     onChange={setAutoSubmit}
                     label="Absenden-Klick automatisch ausführen"
-                    hint="Wenn deaktiviert, wartet der Flow vor dem finalen Absenden auf deine Bestätigung."
+                    hint="Wenn deaktiviert, wartet der Ablauf vor dem finalen Absenden auf deine Bestätigung."
                     disabled={starting || active}
                   />
                 </Field>
@@ -1501,7 +1501,7 @@ function TestRunSection(props: {
                   disabled={!selectedDatasetId || starting || active || props.flowSaving || props.recording}
                   title={
                     props.flowSaving
-                      ? 'Flow-Änderungen werden noch gespeichert'
+                      ? 'Ablauf-Änderungen werden noch gespeichert'
                       : props.recording
                         ? 'Während einer Aufnahme kann kein Testlauf gestartet werden'
                         : undefined
@@ -1533,7 +1533,7 @@ function TestRunSection(props: {
               </div>
 
               {props.flowSaving && (
-                <div className="faint mb-8">Flow-Änderungen werden noch gespeichert; der Testlauf ist gleich verfügbar.</div>
+                <div className="faint mb-8">Ablauf-Änderungen werden noch gespeichert; der Testlauf ist gleich verfügbar.</div>
               )}
               {props.recording && (
                 <div className="faint mb-8">Während einer Aufnahme kann kein Testlauf gestartet werden.</div>
@@ -1813,7 +1813,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           ? cleaned
           : current,
       );
-      setSettingsSavedMessage('Flow-Einstellungen gespeichert.');
+      setSettingsSavedMessage('Ablauf-Einstellungen gespeichert.');
       if (settingsSavedTimerRef.current !== null) window.clearTimeout(settingsSavedTimerRef.current);
       settingsSavedTimerRef.current = window.setTimeout(() => {
         if (mountedRef.current) setSettingsSavedMessage(null);
@@ -2048,7 +2048,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       <div className="card">
         <div className="card-header mb-8">
           <div>
-            <div className="card-title">Flow-Einstellungen</div>
+            <div className="card-title">Ablauf-Einstellungen</div>
             <div className="card-meta">Grundeinstellungen für Aufnahme und Ausführung.</div>
           </div>
           <div className="card-actions">
