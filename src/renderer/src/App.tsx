@@ -1,0 +1,81 @@
+import React, { useState, useCallback } from 'react';
+import type { Route, Nav } from './nav';
+import { InteractionHost } from './InteractionHost';
+import { Dashboard } from './views/Dashboard';
+import { SitesView } from './views/SitesView';
+import { SiteDetail } from './views/SiteDetail';
+import { FlowEditor } from './views/FlowEditor';
+import { DatasetsView } from './views/DatasetsView';
+import { DatasetEditor } from './views/DatasetEditor';
+import { PublishView } from './views/PublishView';
+import { HistoryView } from './views/HistoryView';
+
+const NAV_ITEMS: { view: Route['view']; label: string; icon: string }[] = [
+  { view: 'dashboard', label: 'Übersicht', icon: '⌂' },
+  { view: 'sites', label: 'Seiten', icon: '🌐' },
+  { view: 'datasets', label: 'Datensätze', icon: '📦' },
+  { view: 'publish', label: 'Veröffentlichen', icon: '🚀' },
+  { view: 'history', label: 'Verlauf', icon: '📋' },
+];
+
+export function App() {
+  const [route, setRoute] = useState<Route>({ view: 'dashboard' });
+  const [history, setHistory] = useState<Route[]>([]);
+
+  const go = useCallback((r: Route) => {
+    setHistory((h) => [...h, route]);
+    setRoute(r);
+  }, [route]);
+
+  const goBack = useCallback(() => {
+    setHistory((h) => {
+      const copy = [...h];
+      const prev = copy.pop();
+      if (prev) setRoute(prev);
+      return copy;
+    });
+  }, []);
+
+  const nav: Nav = { route, go, goBack };
+
+  const activeTop = (() => {
+    switch (route.view) {
+      case 'dashboard': return 'dashboard';
+      case 'sites': case 'siteDetail': case 'flowEditor': return 'sites';
+      case 'datasets': case 'datasetEditor': return 'datasets';
+      case 'publish': return 'publish';
+      case 'history': return 'history';
+    }
+  })();
+
+  return (
+    <div className="app-shell">
+      <nav className="app-nav">
+        <div className="brand">
+          Multi<span>File</span>
+        </div>
+        {NAV_ITEMS.map((item) => (
+          <button
+            key={item.view}
+            className={`nav-item${activeTop === item.view ? ' active' : ''}`}
+            onClick={() => go({ view: item.view as Route['view'] } as Route)}
+          >
+            <span className="icon">{item.icon}</span>
+            {item.label}
+          </button>
+        ))}
+      </nav>
+      <main className="app-main">
+        {route.view === 'dashboard' && <Dashboard nav={nav} />}
+        {route.view === 'sites' && <SitesView nav={nav} />}
+        {route.view === 'siteDetail' && <SiteDetail nav={nav} siteId={route.siteId} />}
+        {route.view === 'flowEditor' && <FlowEditor nav={nav} siteId={route.siteId} flowId={route.flowId} />}
+        {route.view === 'datasets' && <DatasetsView nav={nav} />}
+        {route.view === 'datasetEditor' && <DatasetEditor nav={nav} datasetId={route.datasetId} />}
+        {route.view === 'publish' && <PublishView nav={nav} />}
+        {route.view === 'history' && <HistoryView nav={nav} />}
+      </main>
+      <InteractionHost />
+    </div>
+  );
+}

@@ -1,0 +1,11 @@
+node_modules/
+out/
+dist-installer/
+*.log
+.DS_Store
+Thumbs.db
+
+# generierte Test-Artefakte
+scripts/test-*.js
+scripts/capture-test.js
+scripts/shots/

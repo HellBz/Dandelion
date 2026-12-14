@@ -1,0 +1,268 @@
+/**
+ * MultiFile – zentrales Datenmodell.
+ *
+ * Konzepte:
+ *  - Site:      Eine Webseite mit Login-URL und Browser-Profil (Session).
+ *  - Flow:      Eine geordnete Schrittfolge auf einer Site (z. B. "Modell hochladen").
+ *  - Dataset:   Ein wiederverwendbarer Datensatz (Titel, Beschreibung, Tags, Bilder, Dateien).
+ *  - PublishRun: Ein tatsächlicher Durchlauf: Dataset x Flow auf einer Site, mit Ergebnis.
+ */
+
+// ---------------------------------------------------------------------------
+// Element-Fingerabdruck: mehrere redundante Strategien, um ein Element
+// zuverlässig wiederzufinden, auch wenn sich die Seite leicht ändert.
+// ---------------------------------------------------------------------------
+
+export type StrategyKind =
+  | 'testId'      // data-testid / data-test / data-cy
+  | 'id'          // stabile HTML-ID
+  | 'name'        // name-Attribut
+  | 'placeholder' // placeholder-Text (Inputs)
+  | 'label'       // verknüpftes <label>- oder aria-label-Text
+  | 'text'        // sichtbarer Text (Buttons, Links)
+  | 'role'        // ARIA-Rolle + Name
+  | 'css'         // struktureller CSS-Pfad
+  | 'xpath'       // XPath
+  | 'coords';     // letzter Ausweg: Koordinaten relativ zum Viewport
+
+export interface ElementStrategy {
+  kind: StrategyKind;
+  value: string;
+  /** Höher = wird zuerst versucht. 0-100 */
+  score: number;
+}
+
+export interface ElementRef {
+  strategies: ElementStrategy[];
+  /** Validierungshints: Tag-Name und Textausschnitt, wie beim Aufnehmen gesehen */
+  tagName?: string;
+  textSnippet?: string;
+  /** menschenlesbare Beschreibung, z. B. 'Button "Create Model"' */
+  label?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Wertquellen: woher kommt der Inhalt für einen Schritt?
+// ---------------------------------------------------------------------------
+
+export type DatasetFieldKey =
+  | 'title'
+  | 'description'
+  | 'shortDescription'
+  | 'tags'
+  | string; // auch Custom-Felder via `custom:<name>`
+
+export interface ValueTransform {
+  /** Bei Tags: '#' voranstellen */
+  hashtagPrefix?: boolean;
+  /** Wie Tags eingefügt werden: kommagetrennt in ein Feld oder einzeln mit Enter */
+  tagMode?: 'comma' | 'enter' | 'space';
+  /** Text kürzen auf N Zeichen */
+  maxLength?: number;
+  /** Zeilenumbrüche durch Leerzeichen ersetzen */
+  singleLine?: boolean;
+}
+
+export type ValueSource =
+  | { kind: 'datasetField'; field: DatasetFieldKey; transform?: ValueTransform }
+  | { kind: 'fixed'; value: string }
+  | { kind: 'prompt'; promptLabel: string };
+
+export type FileSource =
+  | { kind: 'datasetImages' }
+  | { kind: 'datasetFiles' }
+  | { kind: 'fixedFiles'; paths: string[] };
+
+// ---------------------------------------------------------------------------
+// Flow-Schritte
+// ---------------------------------------------------------------------------
+
+interface StepBase {
+  id: string;
+  /** Optionale Notiz, was dieser Schritt tut */
+  note?: string;
+  /** Schritt deaktivieren ohne zu löschen */
+  disabled?: boolean;
+  /** Bei Fehler trotzdem weiter? (Standard: nein) */
+  optional?: boolean;
+}
+
+export type Step =
+  | (StepBase & { type: 'navigate'; url: string })
+  | (StepBase & { type: 'click'; target: ElementRef; isSubmit?: boolean })
+  | (StepBase & { type: 'type'; target: ElementRef; source: ValueSource; clearFirst?: boolean })
+  | (StepBase & { type: 'press'; key: string; target?: ElementRef })
+  | (StepBase & { type: 'upload'; target: ElementRef; source: FileSource })
+  | (StepBase & { type: 'select'; target: ElementRef; source: ValueSource })
+  | (StepBase & { type: 'check'; target: ElementRef; checked: boolean })
+  | (StepBase & { type: 'waitFor'; target: ElementRef; timeoutMs?: number })
+  | (StepBase & { type: 'wait'; ms: number })
+  | (StepBase & { type: 'captureUrl'; resultKey: string })
+  | (StepBase & { type: 'extractText'; target: ElementRef; resultKey: string })
+  | (StepBase & { type: 'assertText'; target: ElementRef; source: ValueSource })
+  | (StepBase & { type: 'expectNavigation'; timeoutMs?: number });
+
+export type StepType = Step['type'];
+
+// ---------------------------------------------------------------------------
+// Flow + Site
+// ---------------------------------------------------------------------------
+
+export interface Flow {
+  id: string;
+  name: string;
+  description?: string;
+  /** Start-URL des Flows (z. B. Upload-Seite) */
+  startUrl: string;
+  steps: Step[];
+  /** Soll der letzte Submit-Schritt automatisch ausgeführt werden? */
+  autoSubmit: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Site {
+  id: string;
+  name: string;
+  baseUrl: string;
+  loginUrl: string;
+  /** Ordnername des Browser-Profils (Sessions) – abgeleitet aus id */
+  createdAt: string;
+  flows: Flow[];
+  /** Freie Notizen des Nutzers */
+  notes?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Dataset
+// ---------------------------------------------------------------------------
+
+export interface DatasetFile {
+  /** Dateiname innerhalb des Dataset-Ordners */
+  file: string;
+  /** Originalname beim Import */
+  originalName: string;
+  kind: 'image' | 'model' | 'gcode' | 'other';
+  caption?: string;
+}
+
+export interface Dataset {
+  id: string;
+  title: string;
+  description: string;
+  shortDescription?: string;
+  tags: string[];
+  files: DatasetFile[];
+  customFields: Record<string, string>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Publish-Läufe + Historie
+// ---------------------------------------------------------------------------
+
+export type RunStatus =
+  | 'pending'
+  | 'running'
+  | 'waiting_user'   // z. B. manueller Submit oder Captcha nötig
+  | 'success'
+  | 'error'
+  | 'aborted';
+
+export interface StepLogEntry {
+  stepId: string;
+  stepIndex: number;
+  stepType: StepType;
+  status: 'ok' | 'error' | 'skipped';
+  message?: string;
+  at: string;
+  durationMs?: number;
+}
+
+export interface PublishRun {
+  id: string;
+  datasetId: string;
+  datasetTitle: string;
+  siteId: string;
+  siteName: string;
+  flowId: string;
+  flowName: string;
+  status: RunStatus;
+  startedAt: string;
+  finishedAt?: string;
+  /** Erkannte Ergebnis-URLs, z. B. { resultUrl: 'https://…/model/123' } */
+  captured: Record<string, string>;
+  errorStepIndex?: number;
+  errorMessage?: string;
+  log: StepLogEntry[];
+}
+
+// ---------------------------------------------------------------------------
+// IPC-API-Vertrag (Preload <-> Main). Dieselbe API wird später auch
+// über MCP exponiert – deshalb bewusst prozess-/framework-neutral gehalten.
+// ---------------------------------------------------------------------------
+
+export interface SiteSessionStatus {
+  siteId: string;
+  browserOpen: boolean;
+  loggedIn: 'unknown' | 'yes' | 'no';
+  checking: boolean;
+}
+
+export interface RecorderEvent {
+  kind: 'click' | 'type' | 'press' | 'upload' | 'navigate' | 'select' | 'check';
+  target?: ElementRef;
+  value?: string;
+  key?: string;
+  url?: string;
+  at: string;
+}
+
+export interface MultiFileApi {
+  // Sites
+  listSites(): Promise<Site[]>;
+  createSite(input: { name: string; baseUrl: string; loginUrl: string }): Promise<Site>;
+  updateSite(site: Site): Promise<Site>;
+  deleteSite(siteId: string): Promise<void>;
+
+  // Flows
+  saveFlow(siteId: string, flow: Flow): Promise<Site>;
+  deleteFlow(siteId: string, flowId: string): Promise<Site>;
+
+  // Datasets
+  listDatasets(): Promise<Dataset[]>;
+  createDataset(input: Partial<Dataset>): Promise<Dataset>;
+  updateDataset(dataset: Dataset): Promise<Dataset>;
+  deleteDataset(datasetId: string): Promise<void>;
+  importFiles(datasetId: string, kind: DatasetFile['kind']): Promise<Dataset>;
+  removeFile(datasetId: string, file: string): Promise<Dataset>;
+  openDatasetFolder(datasetId: string): Promise<void>;
+
+  // Browser / Sessions
+  openLogin(siteId: string): Promise<void>;
+  closeBrowser(siteId: string): Promise<void>;
+  sessionStatus(siteId: string): Promise<SiteSessionStatus>;
+
+  // Recorder
+  startRecording(siteId: string, startUrl: string): Promise<void>;
+  stopRecording(siteId: string): Promise<RecorderEvent[]>;
+
+  // Element-Picker: öffnet Browser, Nutzer klickt ein Element, Ref kommt zurück
+  pickElement(siteId: string, url: string): Promise<ElementRef | null>;
+
+  // Ausführen
+  runFlow(datasetId: string, siteId: string, flowId: string, opts?: { autoSubmit?: boolean; keepOpen?: boolean }): Promise<PublishRun>;
+  abortRun(runId: string): Promise<void>;
+
+  // Historie
+  listRuns(): Promise<PublishRun[]>;
+  deleteRun(runId: string): Promise<void>;
+
+  // Sonstiges
+  openExternal(url: string): Promise<void>;
+
+  // Events (Main -> Renderer)
+  onRunUpdate(cb: (run: PublishRun) => void): () => void;
+  onRecorderEvent(cb: (siteId: string, ev: RecorderEvent) => void): () => void;
+}

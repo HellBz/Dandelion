@@ -1,0 +1,453 @@
+import type { Page } from 'playwright-core';
+import type {
+  Dataset,
+  ElementRef,
+  FileSource,
+  Flow,
+  PublishRun,
+  Step,
+  StepLogEntry,
+  ValueSource,
+} from '@shared/types';
+import { clickByCoords, coordsStrategy, ElementNotFoundError, resolveElement } from './elementResolver';
+import { sessionManager } from './sessionManager';
+import { storage, newId } from '../storage';
+
+export interface RunCallbacks {
+  onUpdate(run: PublishRun): void;
+  /** Nutzereingabe anfordern; Promise resolved mit dem Wert */
+  requestInput(runId: string, promptLabel: string): Promise<string>;
+  /** Warten auf Nutzerbestätigung (z. B. manueller Submit); resolved wenn Nutzer fortfährt */
+  waitForUserConfirm(runId: string, message: string): Promise<void>;
+}
+
+interface ActiveRun {
+  run: PublishRun;
+  aborted: boolean;
+}
+
+const activeRuns = new Map<string, ActiveRun>();
+
+export function abortRun(runId: string): void {
+  const ar = activeRuns.get(runId);
+  if (ar) ar.aborted = true;
+}
+
+function resolveValue(source: ValueSource, dataset: Dataset, promptValue?: string): string {
+  switch (source.kind) {
+    case 'fixed':
+      return source.value;
+    case 'prompt':
+      return promptValue ?? '';
+    case 'datasetField': {
+      const t = source.transform ?? {};
+      let raw: string;
+      if (source.field === 'tags') {
+        let tags = dataset.tags.map((tag) =>
+          t.hashtagPrefix ? (tag.startsWith('#') ? tag : '#' + tag) : tag.replace(/^#/, ''),
+        );
+        if (t.tagMode === 'enter' || t.tagMode === 'space') {
+          // wird vom Aufrufer separat behandelt – hier kommagetrennt als Fallback
+          raw = tags.join(' ');
+        } else {
+          raw = tags.join(', ');
+        }
+      } else if (source.field.startsWith('custom:')) {
+        raw = dataset.customFields[source.field.slice(7)] ?? '';
+      } else {
+        raw = (dataset as unknown as Record<string, string>)[source.field] ?? '';
+      }
+      if (t.singleLine) raw = raw.replace(/\s*\n\s*/g, ' ');
+      if (t.maxLength && raw.length > t.maxLength) raw = raw.slice(0, t.maxLength);
+      return raw;
+    }
+  }
+}
+
+function resolveFiles(source: FileSource, dataset: Dataset): string[] {
+  const base = (f: string) => storage.datasetFilePath(dataset.id, f);
+  switch (source.kind) {
+    case 'datasetImages':
+      return dataset.files.filter((f) => f.kind === 'image').map((f) => base(f.file));
+    case 'datasetFiles':
+      return dataset.files.filter((f) => f.kind !== 'image').map((f) => base(f.file));
+    case 'fixedFiles':
+      return source.paths;
+  }
+}
+
+function logStep(
+  run: PublishRun,
+  step: Step,
+  index: number,
+  status: StepLogEntry['status'],
+  startedAt: number,
+  message?: string,
+): void {
+  run.log.push({
+    stepId: step.id,
+    stepIndex: index,
+    stepType: step.type,
+    status,
+    message,
+    at: new Date().toISOString(),
+    durationMs: Date.now() - startedAt,
+  });
+}
+
+/** Tippt Text React/Vue-kompatibel ein: erst fill, bei Mismatch Tastatur */
+async function typeIntoElement(
+  page: Page,
+  ref: ElementRef,
+  text: string,
+  clearFirst: boolean,
+  timeout: number,
+): Promise<void> {
+  const resolved = await resolveElement(page, ref, timeout);
+  const loc = resolved.locator;
+  await loc.scrollIntoViewIfNeeded().catch(() => undefined);
+  await loc.click({ timeout: 5000 }).catch(() => undefined);
+
+  if (clearFirst) {
+    await loc.fill('');
+  }
+  await loc.fill(text);
+
+  const readBack = await loc.inputValue().catch(() => null);
+  if (readBack !== null && readBack !== text) {
+    // Fallback: echte Tastatureingabe (manche Frameworks ignorieren fill)
+    await loc.click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await loc.pressSequentially(text, { delay: 5 });
+  }
+}
+
+/** Tippt Tags einzeln mit Enter/Space-Trennung */
+async function typeTags(
+  page: Page,
+  ref: ElementRef,
+  tags: string[],
+  mode: 'enter' | 'space',
+  timeout: number,
+): Promise<void> {
+  const resolved = await resolveElement(page, ref, timeout);
+  const loc = resolved.locator;
+  await loc.click({ timeout: 5000 });
+  for (const tag of tags) {
+    await loc.pressSequentially(tag, { delay: 8 });
+    await page.keyboard.press(mode === 'enter' ? 'Enter' : 'Space');
+    await page.waitForTimeout(150);
+  }
+}
+
+/** Findet das eigentliche input[type=file], auch wenn auf die Dropzone gezeigt wurde */
+async function resolveFileInput(page: Page, ref: ElementRef, timeout: number) {
+  const resolved = await resolveElement(page, ref, timeout);
+  const tag = await resolved.locator.evaluate((el) => el.tagName).catch(() => '');
+  const type = await resolved.locator.getAttribute('type').catch(() => null);
+
+  if (tag === 'INPUT' && type === 'file') {
+    return resolved.locator;
+  }
+
+  // 1. verschachteltes file-input?
+  const nested = resolved.locator.locator('input[type="file"]');
+  if ((await nested.count()) > 0) return nested.first();
+
+  // 2. benachbartes file-input im gleichen Container?
+  const sibling = resolved.locator.locator('xpath=ancestor::*[self::div or self::label or self::form][1]//input[@type="file"]');
+  if ((await sibling.count().catch(() => 0)) > 0) return sibling.first();
+
+  // 3. irgendein sichtbares/unsichtbares file-input auf der Seite?
+  const anyInput = resolved.frame.locator('input[type="file"]');
+  const count = await anyInput.count().catch(() => 0);
+  if (count > 0) {
+    // bevorzuge sichtbare oder zuletzt eingefügte
+    for (let i = 0; i < count; i++) {
+      if (await anyInput.nth(i).isVisible().catch(() => false)) return anyInput.nth(i);
+    }
+    return anyInput.first();
+  }
+
+  throw new Error('Kein Datei-Upload-Feld (input[type=file]) gefunden');
+}
+
+export interface RunOptions {
+  autoSubmit?: boolean;
+  keepOpen?: boolean;
+  stepTimeoutMs?: number;
+}
+
+export async function runFlow(
+  dataset: Dataset,
+  siteId: string,
+  flow: Flow,
+  opts: RunOptions,
+  cb: RunCallbacks,
+): Promise<PublishRun> {
+  const run: PublishRun = {
+    id: newId(),
+    datasetId: dataset.id,
+    datasetTitle: dataset.title,
+    siteId,
+    siteName: '',
+    flowId: flow.id,
+    flowName: flow.name,
+    status: 'running',
+    startedAt: new Date().toISOString(),
+    captured: {},
+    log: [],
+  };
+  const state: ActiveRun = { run, aborted: false };
+  activeRuns.set(run.id, state);
+
+  const stepTimeout = opts.stepTimeoutMs ?? 10_000;
+  const autoSubmit = opts.autoSubmit ?? flow.autoSubmit;
+
+  let page: Page | null = null;
+
+  const update = () => {
+    storage.saveRun(run);
+    cb.onUpdate({ ...run, log: [...run.log] });
+  };
+
+  try {
+    page = await sessionManager.newPage(siteId);
+    page.setDefaultTimeout(stepTimeout);
+
+    // zur Start-URL navigieren
+    if (flow.startUrl) {
+      await page.goto(flow.startUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch((err) => {
+        run.log.push({
+          stepId: 'nav',
+          stepIndex: -1,
+          stepType: 'navigate',
+          status: 'error',
+          message: `Navigation fehlgeschlagen: ${err.message}`,
+          at: new Date().toISOString(),
+        });
+      });
+      await page.waitForTimeout(800);
+    }
+
+    for (let i = 0; i < flow.steps.length; i++) {
+      const step = flow.steps[i];
+      const stepStart = Date.now();
+
+      if (state.aborted) {
+        run.status = 'aborted';
+        run.finishedAt = new Date().toISOString();
+        update();
+        return run;
+      }
+      if (step.disabled) {
+        logStep(run, step, i, 'skipped', stepStart, 'deaktiviert');
+        update();
+        continue;
+      }
+
+      try {
+        await executeStep(page, step, dataset, run, {
+          autoSubmit,
+          stepTimeout,
+          requestInput: (label) => cb.requestInput(run.id, label),
+          waitForUserConfirm: (msg) => {
+            run.status = 'waiting_user';
+            update();
+            return cb.waitForUserConfirm(run.id, msg).then(() => {
+              if (run.status === 'waiting_user') run.status = 'running';
+              update();
+            });
+          },
+        });
+        logStep(run, step, i, 'ok', stepStart);
+        update();
+      } catch (err) {
+        // Koordinaten-Fallback bei Klicks
+        if (step.type === 'click' && err instanceof ElementNotFoundError) {
+          const coords = coordsStrategy(step.target);
+          if (coords) {
+            try {
+              await clickByCoords(page, coords.value);
+              logStep(run, step, i, 'ok', stepStart, 'per Koordinaten-Fallback');
+              update();
+              continue;
+            } catch { /* fällt durch zum Fehler */ }
+          }
+        }
+
+        const message = err instanceof Error ? err.message : String(err);
+        if (step.optional) {
+          logStep(run, step, i, 'skipped', stepStart, `optional, Fehler: ${message}`);
+          update();
+          continue;
+        }
+        logStep(run, step, i, 'error', stepStart, message);
+        run.status = 'error';
+        run.errorStepIndex = i;
+        run.errorMessage = `Schritt ${i + 1} (${step.type}${step.note ? ': ' + step.note : ''}): ${message}`;
+        run.finishedAt = new Date().toISOString();
+        update();
+        return run;
+      }
+    }
+
+    if (run.status !== 'waiting_user') {
+      run.status = 'success';
+    }
+    run.finishedAt = new Date().toISOString();
+    update();
+    return run;
+  } catch (err) {
+    run.status = 'error';
+    run.errorMessage = err instanceof Error ? err.message : String(err);
+    run.finishedAt = new Date().toISOString();
+    update();
+    return run;
+  } finally {
+    activeRuns.delete(run.id);
+    if (page && !opts.keepOpen && run.status === 'success') {
+      // bei Erfolg Tab offen lassen? Nein: nur bei keepOpen. Fehlerfall bleibt offen zur Inspektion.
+      await page.close().catch(() => undefined);
+    }
+  }
+}
+
+interface StepContext {
+  autoSubmit: boolean;
+  stepTimeout: number;
+  requestInput(promptLabel: string): Promise<string>;
+  waitForUserConfirm(message: string): Promise<void>;
+}
+
+async function executeStep(
+  page: Page,
+  step: Step,
+  dataset: Dataset,
+  run: PublishRun,
+  ctx: StepContext,
+): Promise<void> {
+  switch (step.type) {
+    case 'navigate': {
+      await page.goto(step.url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      await page.waitForTimeout(500);
+      return;
+    }
+
+    case 'click': {
+      if (step.isSubmit && !ctx.autoSubmit) {
+        await ctx.waitForUserConfirm(
+          'Letzter Schritt: Bitte im Browser prüfen und selbst absenden – oder hier bestätigen, um automatisch zu klicken.',
+        );
+      }
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      await resolved.locator.scrollIntoViewIfNeeded().catch(() => undefined);
+      await page.waitForTimeout(150);
+      await resolved.locator.click({ timeout: ctx.stepTimeout });
+      await page.waitForTimeout(400);
+      return;
+    }
+
+    case 'type': {
+      let promptValue: string | undefined;
+      if (step.source.kind === 'prompt') {
+        promptValue = await ctx.requestInput(step.source.promptLabel);
+      }
+      // Tags im enter/space-Modus gesondert
+      if (
+        step.source.kind === 'datasetField' &&
+        step.source.field === 'tags' &&
+        (step.source.transform?.tagMode === 'enter' || step.source.transform?.tagMode === 'space')
+      ) {
+        const prefix = step.source.transform?.hashtagPrefix;
+        const tags = dataset.tags.map((t) => (prefix ? (t.startsWith('#') ? t : '#' + t) : t.replace(/^#/, '')));
+        await typeTags(page, step.target, tags, step.source.transform!.tagMode!, ctx.stepTimeout);
+        return;
+      }
+      const text = resolveValue(step.source, dataset, promptValue);
+      await typeIntoElement(page, step.target, text, step.clearFirst ?? true, ctx.stepTimeout);
+      return;
+    }
+
+    case 'press': {
+      if (step.target) {
+        const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+        await resolved.locator.press(step.key, { timeout: ctx.stepTimeout });
+      } else {
+        await page.keyboard.press(step.key);
+      }
+      return;
+    }
+
+    case 'upload': {
+      const files = resolveFiles(step.source, dataset);
+      if (files.length === 0) throw new Error('Keine Dateien im Datensatz für diesen Upload');
+      const input = await resolveFileInput(page, step.target, ctx.stepTimeout);
+      await input.setInputFiles(files);
+      await page.waitForTimeout(800);
+      return;
+    }
+
+    case 'select': {
+      let promptValue: string | undefined;
+      if (step.source.kind === 'prompt') {
+        promptValue = await ctx.requestInput(step.source.promptLabel);
+      }
+      const value = resolveValue(step.source, dataset, promptValue);
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      try {
+        await resolved.locator.selectOption({ label: value }, { timeout: 4000 });
+      } catch {
+        await resolved.locator.selectOption({ value }, { timeout: 4000 });
+      }
+      return;
+    }
+
+    case 'check': {
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      await resolved.locator.setChecked(step.checked, { timeout: ctx.stepTimeout });
+      return;
+    }
+
+    case 'waitFor': {
+      await resolveElement(page, step.target, step.timeoutMs ?? ctx.stepTimeout * 2);
+      return;
+    }
+
+    case 'wait': {
+      await page.waitForTimeout(step.ms);
+      return;
+    }
+
+    case 'expectNavigation': {
+      const before = page.url();
+      await page.waitForURL((url) => url.toString() !== before, {
+        timeout: step.timeoutMs ?? 15_000,
+      });
+      return;
+    }
+
+    case 'captureUrl': {
+      run.captured[step.resultKey] = page.url();
+      return;
+    }
+
+    case 'extractText': {
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      const text = await resolved.locator.textContent();
+      run.captured[step.resultKey] = (text ?? '').trim();
+      return;
+    }
+
+    case 'assertText': {
+      const expected = resolveValue(step.source, dataset);
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      const text = ((await resolved.locator.textContent()) ?? '').trim();
+      if (!text.includes(expected.slice(0, 40))) {
+        throw new Error(`Textprüfung fehlgeschlagen: erwartet "${expected.slice(0, 60)}", gefunden "${text.slice(0, 60)}"`);
+      }
+      return;
+    }
+  }
+}

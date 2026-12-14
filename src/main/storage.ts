@@ -1,0 +1,160 @@
+import { app } from 'electron';
+import * as fs from 'fs';
+import * as path from 'path';
+import { randomUUID } from 'crypto';
+import type { Dataset, PublishRun, Site } from '@shared/types';
+
+/**
+ * Einfache JSON-Datei-Ablage im userData-Verzeichnis.
+ * Struktur:
+ *   userData/
+ *     data/sites.json
+ *     data/datasets.json
+ *     data/runs.json
+ *     datasets/<id>/…Dateien
+ *     profiles/<siteId>/…Browser-Profil
+ */
+export class Storage {
+  readonly root: string;
+  readonly dataDir: string;
+  readonly datasetsDir: string;
+  readonly profilesDir: string;
+
+  constructor() {
+    this.root = app.getPath('userData');
+    this.dataDir = path.join(this.root, 'data');
+    this.datasetsDir = path.join(this.root, 'datasets');
+    this.profilesDir = path.join(this.root, 'profiles');
+    for (const d of [this.dataDir, this.datasetsDir, this.profilesDir]) {
+      fs.mkdirSync(d, { recursive: true });
+    }
+  }
+
+  private readJson<T>(file: string, fallback: T): T {
+    try {
+      if (!fs.existsSync(file)) return fallback;
+      return JSON.parse(fs.readFileSync(file, 'utf-8')) as T;
+    } catch (err) {
+      const backup = file + '.broken-' + Date.now();
+      try { fs.copyFileSync(file, backup); } catch { /* ignore */ }
+      console.error('Korrupte JSON-Datei, Backup nach', backup, err);
+      return fallback;
+    }
+  }
+
+  private writeJson(file: string, data: unknown): void {
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
+    fs.renameSync(tmp, file);
+  }
+
+  // ---- Sites -------------------------------------------------------------
+  private get sitesFile() { return path.join(this.dataDir, 'sites.json'); }
+
+  listSites(): Site[] {
+    return this.readJson<Site[]>(this.sitesFile, []);
+  }
+
+  getSite(id: string): Site | undefined {
+    return this.listSites().find((s) => s.id === id);
+  }
+
+  saveSite(site: Site): Site {
+    const sites = this.listSites();
+    const i = sites.findIndex((s) => s.id === site.id);
+    if (i >= 0) sites[i] = site; else sites.push(site);
+    this.writeJson(this.sitesFile, sites);
+    return site;
+  }
+
+  deleteSite(id: string): void {
+    this.writeJson(this.sitesFile, this.listSites().filter((s) => s.id !== id));
+    const profile = this.profileDir(id);
+    if (fs.existsSync(profile)) fs.rmSync(profile, { recursive: true, force: true });
+  }
+
+  profileDir(siteId: string): string {
+    return path.join(this.profilesDir, siteId);
+  }
+
+  // ---- Datasets ----------------------------------------------------------
+  private get datasetsFile() { return path.join(this.dataDir, 'datasets.json'); }
+
+  listDatasets(): Dataset[] {
+    return this.readJson<Dataset[]>(this.datasetsFile, []);
+  }
+
+  getDataset(id: string): Dataset | undefined {
+    return this.listDatasets().find((d) => d.id === id);
+  }
+
+  saveDataset(ds: Dataset): Dataset {
+    const all = this.listDatasets();
+    const i = all.findIndex((d) => d.id === ds.id);
+    ds.updatedAt = new Date().toISOString();
+    if (i >= 0) all[i] = ds; else all.push(ds);
+    this.writeJson(this.datasetsFile, all);
+    return ds;
+  }
+
+  deleteDataset(id: string): void {
+    this.writeJson(this.datasetsFile, this.listDatasets().filter((d) => d.id !== id));
+    const dir = this.datasetDir(id);
+    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  datasetDir(id: string): string {
+    const dir = path.join(this.datasetsDir, id);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  /** Kopiert eine externe Datei in den Dataset-Ordner, gibt den neuen Dateinamen zurück */
+  importFileIntoDataset(datasetId: string, sourcePath: string): string {
+    const dir = this.datasetDir(datasetId);
+    const base = path.basename(sourcePath);
+    let target = base;
+    let n = 1;
+    while (fs.existsSync(path.join(dir, target))) {
+      const ext = path.extname(base);
+      target = `${path.basename(base, ext)}-${n++}${ext}`;
+    }
+    fs.copyFileSync(sourcePath, path.join(dir, target));
+    return target;
+  }
+
+  removeFileFromDataset(datasetId: string, file: string): void {
+    const p = path.join(this.datasetDir(datasetId), file);
+    if (fs.existsSync(p)) fs.rmSync(p, { force: true });
+  }
+
+  datasetFilePath(datasetId: string, file: string): string {
+    return path.join(this.datasetDir(datasetId), file);
+  }
+
+  // ---- Runs --------------------------------------------------------------
+  private get runsFile() { return path.join(this.dataDir, 'runs.json'); }
+
+  listRuns(): PublishRun[] {
+    return this.readJson<PublishRun[]>(this.runsFile, []);
+  }
+
+  saveRun(run: PublishRun): PublishRun {
+    const all = this.listRuns();
+    const i = all.findIndex((r) => r.id === run.id);
+    if (i >= 0) all[i] = run; else all.unshift(run);
+    // Historie auf 500 Einträge begrenzen
+    this.writeJson(this.runsFile, all.slice(0, 500));
+    return run;
+  }
+
+  deleteRun(id: string): void {
+    this.writeJson(this.runsFile, this.listRuns().filter((r) => r.id !== id));
+  }
+}
+
+export function newId(): string {
+  return randomUUID();
+}
+
+export const storage = new Storage();

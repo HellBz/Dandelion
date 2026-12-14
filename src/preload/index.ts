@@ -1,0 +1,82 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { MultiFileApi, PublishRun, RecorderEvent } from '@shared/types';
+
+/**
+ * Typisierte Bridge: Renderer ruft api.* auf, IPC geht an Main.
+ * Alle Methoden liefern { ok, data } bzw. { ok: false, error }.
+ */
+
+async function invoke<T>(method: string, ...args: unknown[]): Promise<T> {
+  const result = (await ipcRenderer.invoke(`api:${method}`, ...args)) as
+    | { ok: true; data: T }
+    | { ok: false; error: string };
+  if (!result.ok) throw new Error(result.error);
+  return result.data;
+}
+
+const api: MultiFileApi = {
+  listSites: () => invoke('listSites'),
+  createSite: (input) => invoke('createSite', input),
+  updateSite: (site) => invoke('updateSite', site),
+  deleteSite: (siteId) => invoke('deleteSite', siteId),
+
+  saveFlow: (siteId, flow) => invoke('saveFlow', siteId, flow),
+  deleteFlow: (siteId, flowId) => invoke('deleteFlow', siteId, flowId),
+
+  listDatasets: () => invoke('listDatasets'),
+  createDataset: (input) => invoke('createDataset', input),
+  updateDataset: (dataset) => invoke('updateDataset', dataset),
+  deleteDataset: (datasetId) => invoke('deleteDataset', datasetId),
+  importFiles: (datasetId, kind) => invoke('importFiles', datasetId, kind),
+  removeFile: (datasetId, file) => invoke('removeFile', datasetId, file),
+  openDatasetFolder: (datasetId) => invoke('openDatasetFolder', datasetId),
+
+  openLogin: (siteId) => invoke('openLogin', siteId),
+  closeBrowser: (siteId) => invoke('closeBrowser', siteId),
+  sessionStatus: (siteId) => invoke('sessionStatus', siteId),
+
+  startRecording: (siteId, startUrl) => invoke('startRecording', siteId, startUrl),
+  stopRecording: (siteId) => invoke('stopRecording', siteId),
+
+  pickElement: (siteId, url) => invoke('pickElement', siteId, url),
+
+  runFlow: (datasetId, siteId, flowId, opts) => invoke('runFlow', datasetId, siteId, flowId, opts),
+  abortRun: (runId) => invoke('abortRun', runId),
+
+  listRuns: () => invoke('listRuns'),
+  deleteRun: (runId) => invoke('deleteRun', runId),
+
+  openExternal: (url) => invoke('openExternal', url),
+
+  onRunUpdate: (cb) => {
+    const handler = (_e: unknown, run: PublishRun) => cb(run);
+    ipcRenderer.on('run:update', handler);
+    return () => ipcRenderer.removeListener('run:update', handler);
+  },
+  onRecorderEvent: (cb) => {
+    const handler = (_e: unknown, siteId: string, ev: RecorderEvent) => cb(siteId, ev);
+    ipcRenderer.on('recorder:event', handler);
+    return () => ipcRenderer.removeListener('recorder:event', handler);
+  },
+};
+
+const interactions = {
+  provideInput: (runId: string, value: string) =>
+    ipcRenderer.invoke('run:provideInput', runId, value),
+  confirm: (runId: string) => ipcRenderer.invoke('run:confirm', runId),
+  onInputRequest: (cb: (data: { runId: string; promptLabel: string }) => void) => {
+    const handler = (_e: unknown, data: { runId: string; promptLabel: string }) => cb(data);
+    ipcRenderer.on('run:inputRequest', handler);
+    return () => ipcRenderer.removeListener('run:inputRequest', handler);
+  },
+  onConfirmRequest: (cb: (data: { runId: string; message: string }) => void) => {
+    const handler = (_e: unknown, data: { runId: string; message: string }) => cb(data);
+    ipcRenderer.on('run:confirmRequest', handler);
+    return () => ipcRenderer.removeListener('run:confirmRequest', handler);
+  },
+};
+
+contextBridge.exposeInMainWorld('multifile', api);
+contextBridge.exposeInMainWorld('mfInteractions', interactions);
+
+export type { MultiFileApi };

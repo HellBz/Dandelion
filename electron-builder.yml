@@ -1,0 +1,28 @@
+appId: de.multifile.app
+productName: MultiFile
+
+directories:
+  output: dist-installer
+  buildResources: resources
+
+files:
+  - out/**/*
+  - package.json
+
+# playwright-core enthält viele einzelne Dateien und dynamische Requires.
+# Das Paket funktioniert aus einem Electron-ASAR-Archiv heraus nicht zuverlässig,
+# daher wird es unverpackt nach resources/app.asar.unpacked gelegt.
+asarUnpack:
+  - "**/node_modules/playwright-core/**"
+
+win:
+  target:
+    - nsis
+    - portable
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: MultiFile
+  createDesktopShortcut: true

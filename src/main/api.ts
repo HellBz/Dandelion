@@ -1,0 +1,298 @@
+import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import type {
+  Dataset,
+  DatasetFile,
+  ElementRef,
+  Flow,
+  MultiFileApi,
+  PublishRun,
+  RecorderEvent,
+  Site,
+  SiteSessionStatus,
+} from '@shared/types';
+import { storage, newId } from './storage';
+import { sessionManager, setContextInitHook } from './browser/sessionManager';
+import { registerBindings, startRecording, stopRecording, pickElement } from './browser/browserController';
+import { runFlow as executeFlow, abortRun } from './browser/flowRunner';
+
+/**
+ * Verdrahtet die komplette MultiFileApi über Electron-IPC.
+ * Dieselbe API-Oberfläche kann später 1:1 von einem MCP-Server genutzt werden.
+ */
+
+// Pending Interaktionen für laufende Runs
+const pendingInputs = new Map<string, (value: string) => void>();
+const pendingConfirms = new Map<string, () => void>();
+
+function broadcast(channel: string, ...args: unknown[]): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.webContents.send(channel, ...args);
+  }
+}
+
+function requireSite(siteId: string): Site {
+  const site = storage.getSite(siteId);
+  if (!site) throw new Error(`Site nicht gefunden: ${siteId}`);
+  return site;
+}
+
+function requireDataset(datasetId: string): Dataset {
+  const ds = storage.getDataset(datasetId);
+  if (!ds) throw new Error(`Datensatz nicht gefunden: ${datasetId}`);
+  return ds;
+}
+
+// ---------------------------------------------------------------------------
+// API-Implementierung (prozessneutral gehalten -> später MCP-fähig)
+// ---------------------------------------------------------------------------
+
+export const apiImpl = {
+  // ---- Sites ----
+  async listSites(): Promise<Site[]> {
+    return storage.listSites();
+  },
+
+  async createSite(input: { name: string; baseUrl: string; loginUrl: string }): Promise<Site> {
+    const site: Site = {
+      id: newId(),
+      name: input.name.trim(),
+      baseUrl: input.baseUrl.trim(),
+      loginUrl: input.loginUrl.trim(),
+      createdAt: new Date().toISOString(),
+      flows: [],
+    };
+    return storage.saveSite(site);
+  },
+
+  async updateSite(site: Site): Promise<Site> {
+    return storage.saveSite(site);
+  },
+
+  async deleteSite(siteId: string): Promise<void> {
+    await sessionManager.close(siteId);
+    storage.deleteSite(siteId);
+  },
+
+  // ---- Flows ----
+  async saveFlow(siteId: string, flow: Flow): Promise<Site> {
+    const site = requireSite(siteId);
+    flow.updatedAt = new Date().toISOString();
+    const i = site.flows.findIndex((f) => f.id === flow.id);
+    if (i >= 0) site.flows[i] = flow;
+    else {
+      flow.createdAt = flow.createdAt || new Date().toISOString();
+      site.flows.push(flow);
+    }
+    return storage.saveSite(site);
+  },
+
+  async deleteFlow(siteId: string, flowId: string): Promise<Site> {
+    const site = requireSite(siteId);
+    site.flows = site.flows.filter((f) => f.id !== flowId);
+    return storage.saveSite(site);
+  },
+
+  // ---- Datasets ----
+  async listDatasets(): Promise<Dataset[]> {
+    return storage.listDatasets();
+  },
+
+  async createDataset(input: Partial<Dataset>): Promise<Dataset> {
+    const now = new Date().toISOString();
+    const ds: Dataset = {
+      id: newId(),
+      title: input.title ?? 'Neuer Datensatz',
+      description: input.description ?? '',
+      shortDescription: input.shortDescription ?? '',
+      tags: input.tags ?? [],
+      files: input.files ?? [],
+      customFields: input.customFields ?? {},
+      createdAt: now,
+      updatedAt: now,
+    };
+    storage.datasetDir(ds.id);
+    return storage.saveDataset(ds);
+  },
+
+  async updateDataset(dataset: Dataset): Promise<Dataset> {
+    return storage.saveDataset(dataset);
+  },
+
+  async deleteDataset(datasetId: string): Promise<void> {
+    storage.deleteDataset(datasetId);
+  },
+
+  async importFiles(datasetId: string, kind: DatasetFile['kind']): Promise<Dataset> {
+    const ds = requireDataset(datasetId);
+    const win = BrowserWindow.getAllWindows()[0];
+
+    const filters =
+      kind === 'image'
+        ? [{ name: 'Bilder', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] }]
+        : kind === 'model'
+          ? [{ name: '3D-Modelle', extensions: ['stl', '3mf', 'obj', 'step', 'stp', 'amf', 'ply'] }]
+          : kind === 'gcode'
+            ? [{ name: 'Druckdateien', extensions: ['gcode', 'gco', 'bgcode'] }]
+            : [{ name: 'Alle Dateien', extensions: ['*'] }];
+
+    const result = await dialog.showOpenDialog(win, {
+      title: kind === 'image' ? 'Bilder auswählen' : 'Dateien auswählen',
+      properties: ['openFile', 'multiSelections'],
+      filters,
+    });
+
+    if (!result.canceled) {
+      for (const filePath of result.filePaths) {
+        const storedName = storage.importFileIntoDataset(datasetId, filePath);
+        ds.files.push({
+          file: storedName,
+          originalName: filePath.split(/[\\/]/).pop() ?? storedName,
+          kind,
+        });
+      }
+      storage.saveDataset(ds);
+    }
+    return ds;
+  },
+
+  async removeFile(datasetId: string, file: string): Promise<Dataset> {
+    const ds = requireDataset(datasetId);
+    storage.removeFileFromDataset(datasetId, file);
+    ds.files = ds.files.filter((f) => f.file !== file);
+    return storage.saveDataset(ds);
+  },
+
+  async openDatasetFolder(datasetId: string): Promise<void> {
+    await shell.openPath(storage.datasetDir(datasetId));
+  },
+
+  // ---- Browser / Sessions ----
+  async openLogin(siteId: string): Promise<void> {
+    const site = requireSite(siteId);
+    const page = await sessionManager.getPage(siteId);
+    if (page.url() !== site.loginUrl) {
+      await page.goto(site.loginUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => undefined);
+    }
+    await page.bringToFront().catch(() => undefined);
+  },
+
+  async closeBrowser(siteId: string): Promise<void> {
+    await sessionManager.close(siteId);
+  },
+
+  async sessionStatus(siteId: string): Promise<SiteSessionStatus> {
+    const site = storage.getSite(siteId);
+    const open = sessionManager.isOpen(siteId);
+    let loggedIn: SiteSessionStatus['loggedIn'] = 'unknown';
+    if (site) {
+      loggedIn = (await sessionManager.hasSessionCookies(siteId, site.baseUrl)) ? 'yes' : 'unknown';
+    }
+    return { siteId, browserOpen: open, loggedIn, checking: false };
+  },
+
+  // ---- Recorder ----
+  async startRecording(siteId: string, startUrl: string): Promise<void> {
+    await startRecording(siteId, startUrl, (ev) => {
+      broadcast('recorder:event', siteId, ev);
+    });
+  },
+
+  async stopRecording(siteId: string): Promise<RecorderEvent[]> {
+    return stopRecording(siteId);
+  },
+
+  // ---- Picker ----
+  async pickElement(siteId: string, url: string): Promise<ElementRef | null> {
+    return pickElement(siteId, url);
+  },
+
+  // ---- Ausführen ----
+  async runFlow(
+    datasetId: string,
+    siteId: string,
+    flowId: string,
+    opts?: { autoSubmit?: boolean; keepOpen?: boolean },
+  ): Promise<PublishRun> {
+    const dataset = requireDataset(datasetId);
+    const site = requireSite(siteId);
+    const flow = site.flows.find((f) => f.id === flowId);
+    if (!flow) throw new Error(`Flow nicht gefunden: ${flowId}`);
+
+    const run = await executeFlow(dataset, siteId, flow, opts ?? {}, {
+      onUpdate: (r) => {
+        r.siteName = site.name;
+        broadcast('run:update', r);
+      },
+      requestInput: (runId, promptLabel) => {
+        broadcast('run:inputRequest', { runId, promptLabel });
+        return new Promise<string>((resolve) => {
+          pendingInputs.set(runId, resolve);
+        });
+      },
+      waitForUserConfirm: (runId, message) => {
+        broadcast('run:confirmRequest', { runId, message });
+        return new Promise<void>((resolve) => {
+          pendingConfirms.set(runId, resolve);
+        });
+      },
+    });
+    run.siteName = site.name;
+    storage.saveRun(run);
+    broadcast('run:update', run);
+    return run;
+  },
+
+  async abortRun(runId: string): Promise<void> {
+    abortRun(runId);
+    pendingInputs.get(runId)?.('');
+    pendingConfirms.get(runId)?.();
+    pendingInputs.delete(runId);
+    pendingConfirms.delete(runId);
+  },
+
+  // ---- Historie ----
+  async listRuns(): Promise<PublishRun[]> {
+    return storage.listRuns();
+  },
+
+  async deleteRun(runId: string): Promise<void> {
+    storage.deleteRun(runId);
+  },
+
+  // ---- Sonstiges ----
+  async openExternal(url: string): Promise<void> {
+    if (!/^https?:\/\//i.test(url)) throw new Error('Nur http(s)-URLs erlaubt');
+    await shell.openExternal(url);
+  },
+};
+
+export type ApiImpl = typeof apiImpl;
+
+// ---------------------------------------------------------------------------
+// IPC-Verdrahtung
+// ---------------------------------------------------------------------------
+
+export function registerIpc(): void {
+  setContextInitHook(registerBindings);
+
+  for (const [name, fn] of Object.entries(apiImpl)) {
+    ipcMain.handle(`api:${name}`, async (_event, ...args: unknown[]) => {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return { ok: true, data: await (fn as any)(...args) };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    });
+  }
+
+  ipcMain.handle('run:provideInput', (_e, runId: string, value: string) => {
+    pendingInputs.get(runId)?.(value);
+    pendingInputs.delete(runId);
+  });
+
+  ipcMain.handle('run:confirm', (_e, runId: string) => {
+    pendingConfirms.get(runId)?.();
+    pendingConfirms.delete(runId);
+  });
+}
