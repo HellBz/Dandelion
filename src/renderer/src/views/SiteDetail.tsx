@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Flow, Site, SiteSessionStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
+import { setDirtyGuard, clearDirtyGuard } from '../dirtyGuard';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
 
 function errorMessage(error: unknown): string {
@@ -39,15 +40,27 @@ function stepCountLabel(count: number): string {
   return count === 1 ? '1 Schritt' : `${count} Schritte`;
 }
 
-function SessionStatusBadge({ status }: { status?: SiteSessionStatus }) {
-  if (status?.loggedIn === 'yes') return <Badge color="green">Eingeloggt</Badge>;
-  if (status?.browserOpen) return <Badge color="blue">Browser offen</Badge>;
-  return <Badge>Unbekannt</Badge>;
+function LoginStatusBadge({ status, loading }: { status?: SiteSessionStatus; loading?: boolean }) {
+  if (loading || status?.checking) {
+    return (
+      <Badge>
+        <Spinner />
+      </Badge>
+    );
+  }
+  if (status?.loggedIn === 'yes') return <Badge color="green">Angemeldet</Badge>;
+  return (
+    <span title="Genau wissen wir es erst, wenn du den Browser öffnest">
+      <Badge color="amber">Nicht eingeloggt?</Badge>
+    </span>
+  );
 }
 
 export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
   const [site, setSite] = useState<Site | null>(null);
   const [status, setStatus] = useState<SiteSessionStatus | null>(null);
+  const [statusLoading, setStatusLoading] = useState(true);
+  const statusRequestVersionRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,6 +70,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
+  const notesDirtyRef = useRef(false);
 
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -77,37 +91,28 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    let siteLoadFailed = false;
+
+    setLoading(true);
+    setError(null);
+    setSite(null);
+    setStatus(null);
+    setStatusLoading(true);
+    setNotes('');
+    setNotesSaved(false);
 
     async function loadSite() {
-      setLoading(true);
-      setError(null);
-      setSite(null);
-      setStatus(null);
-      setNotes('');
-      setNotesSaved(false);
-
       try {
-        const [sitesResult, sessionResult] = await Promise.allSettled([
-          window.multifile.listSites(),
-          window.multifile.sessionStatus(siteId),
-        ]);
-        if (sitesResult.status === 'rejected') {
-          throw sitesResult.reason;
-        }
-        const found = sitesResult.value.find((candidate) => candidate.id === siteId);
+        const sites = await window.multifile.listSites();
+        const found = sites.find((candidate) => candidate.id === siteId);
         if (!found) {
           throw new Error('Die angeforderte Seite wurde nicht gefunden.');
         }
         if (cancelled) return;
         setSite(found);
         setNotes(found.notes ?? '');
-        if (sessionResult.status === 'fulfilled') {
-          setStatus(sessionResult.value);
-        } else {
-          setStatus(null);
-          setError(`Session-Status konnte nicht geladen werden: ${errorMessage(sessionResult.reason)}`);
-        }
       } catch (err) {
+        siteLoadFailed = true;
         if (!cancelled) {
           setError(`Seite konnte nicht geladen werden: ${errorMessage(err)}`);
         }
@@ -116,20 +121,61 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       }
     }
 
+    async function loadStatus() {
+      const requestVersion = ++statusRequestVersionRef.current;
+      const isCurrent = () => !cancelled && requestVersion === statusRequestVersionRef.current;
+
+      try {
+        const nextStatus = await window.multifile.sessionStatus(siteId);
+        if (!isCurrent()) return;
+        setStatus(nextStatus);
+      } catch (err) {
+        if (isCurrent()) {
+          setStatus(null);
+          if (!siteLoadFailed) {
+            setError(`Anmeldestatus konnte nicht geladen werden: ${errorMessage(err)}`);
+          }
+        }
+      } finally {
+        if (isCurrent()) setStatusLoading(false);
+      }
+    }
+
     void loadSite();
+    void loadStatus();
     return () => {
       cancelled = true;
+      statusRequestVersionRef.current += 1;
     };
   }, [siteId]);
 
   const notesDirty = site ? notes !== (site.notes ?? '') : false;
 
+  useEffect(() => {
+    notesDirtyRef.current = notesDirty;
+  }, [notesDirty]);
+
+  useEffect(() => {
+    setDirtyGuard(() => notesDirtyRef.current);
+    return () => clearDirtyGuard();
+  }, []);
+
   async function refreshSessionStatus() {
+    const requestVersion = ++statusRequestVersionRef.current;
+    const isCurrent = () => requestVersion === statusRequestVersionRef.current;
+
+    setStatusLoading(true);
     try {
-      setStatus(await window.multifile.sessionStatus(siteId));
+      const nextStatus = await window.multifile.sessionStatus(siteId);
+      if (!isCurrent()) return;
+      setStatus(nextStatus);
     } catch (err) {
-      setStatus(null);
-      setError(`Session-Status konnte nicht aktualisiert werden: ${errorMessage(err)}`);
+      if (isCurrent()) {
+        setStatus(null);
+        setError(`Anmeldestatus konnte nicht aktualisiert werden: ${errorMessage(err)}`);
+      }
+    } finally {
+      if (isCurrent()) setStatusLoading(false);
     }
   }
 
@@ -254,7 +300,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       setCreateFlowOpen(false);
       nav.go({ view: 'flowEditor', siteId, flowId: flow.id });
     } catch (err) {
-      setFlowError(`Flow konnte nicht erstellt werden: ${errorMessage(err)}`);
+      setFlowError(`Ablauf konnte nicht erstellt werden: ${errorMessage(err)}`);
     } finally {
       setCreatingFlow(false);
     }
@@ -266,11 +312,16 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
     setDuplicatingFlowId(flow.id);
     setError(null);
     const now = new Date().toISOString();
+    const copiedSteps = flow.steps.map((step) => {
+      const copiedStep = structuredClone(step);
+      copiedStep.id = crypto.randomUUID();
+      return copiedStep;
+    });
     const copy: Flow = {
       ...flow,
       id: crypto.randomUUID(),
       name: `${flow.name} (Kopie)`,
-      steps: structuredClone(flow.steps),
+      steps: copiedSteps,
       createdAt: now,
       updatedAt: now,
     };
@@ -279,7 +330,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       const updated = await window.multifile.saveFlow(siteId, copy);
       setSite(updated);
     } catch (err) {
-      setError(`Flow konnte nicht dupliziert werden: ${errorMessage(err)}`);
+      setError(`Ablauf konnte nicht dupliziert werden: ${errorMessage(err)}`);
     } finally {
       setDuplicatingFlowId(null);
     }
@@ -297,7 +348,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       setFlowToDelete(null);
     } catch (err) {
       setFlowToDelete(null);
-      setError(`Flow konnte nicht gelöscht werden: ${errorMessage(err)}`);
+      setError(`Ablauf konnte nicht gelöscht werden: ${errorMessage(err)}`);
     } finally {
       setDeletingFlow(false);
     }
@@ -361,7 +412,12 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
             {openingLogin && <Spinner />}
             {openingLogin ? 'Öffne…' : 'Login öffnen'}
           </button>
-          <button className="btn" onClick={() => void handleCloseBrowser()} disabled={closingBrowser}>
+          <button
+            className="btn"
+            onClick={() => void handleCloseBrowser()}
+            disabled={closingBrowser || status?.browserOpen === false}
+            title="Der Login bleibt im Profil gespeichert"
+          >
             {closingBrowser && <Spinner />}
             {closingBrowser ? 'Schließe…' : 'Browser schließen'}
           </button>
@@ -374,9 +430,9 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         <div className="card-header">
           <div>
             <div className="card-title">Informationen</div>
-            <div className="card-meta">Login, Session und Notizen dieser Seite</div>
+            <div className="card-meta">Anmeldung und Notizen dieser Seite</div>
           </div>
-          <SessionStatusBadge status={status ?? undefined} />
+          <LoginStatusBadge status={status ?? undefined} loading={statusLoading} />
         </div>
 
         <div className="grid-2 mt-16">
@@ -391,9 +447,9 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
             <div>{formatDate(site.createdAt)}</div>
           </div>
           <div>
-            <div className="faint">Session-Status</div>
+            <div className="faint">Anmeldestatus</div>
             <div className="mt-8">
-              <SessionStatusBadge status={status ?? undefined} />
+              <LoginStatusBadge status={status ?? undefined} loading={statusLoading} />
             </div>
           </div>
           <div>
@@ -427,23 +483,37 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         </div>
       </div>
 
+      {!statusLoading && status?.loggedIn !== 'yes' && (
+        <div className="card" style={{ borderColor: 'var(--amber)', background: 'var(--amber-dim)' }}>
+          <div className="flex-between gap-16 wrap">
+            <div className="grow">
+              Wichtig: Logge dich zuerst ein, bevor du Abläufe aufzeichnest — sonst wird der Login statt des Uploads aufgezeichnet.
+            </div>
+            <button className="btn primary" onClick={() => void handleOpenLogin()} disabled={openingLogin}>
+              {openingLogin && <Spinner />}
+              Jetzt einloggen
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="flex-between mt-24 mb-8">
         <h3 className="section-title" style={{ margin: 0 }}>
-          Automationen (Flows)
+          Abläufe
         </h3>
         <button className="btn primary" onClick={openCreateFlowModal}>
-          + Neuer Flow
+          + Neuer Ablauf
         </button>
       </div>
 
       {site.flows.length === 0 ? (
         <EmptyState
           icon="⚙️"
-          title="Noch keine Flows"
-          text="Ein Flow ist eine aufgezeichnete Klickfolge, die MultiFile später automatisch auf dieser Seite ausführt – zum Beispiel Formular öffnen, Felder ausfüllen, Dateien hochladen und veröffentlichen. Lege zuerst einen Flow mit der Upload-URL an und ergänze dann die Schritte im Editor."
+          title="Noch keine Abläufe"
+          text="Ein Ablauf ist eine aufgezeichnete Klickfolge, die MultiFile später automatisch auf dieser Seite ausführt – zum Beispiel Formular öffnen, Felder ausfüllen, Dateien hochladen und veröffentlichen. Lege zuerst einen Ablauf mit der Upload-URL an und ergänze dann die Schritte im Editor."
           action={
             <button className="btn primary" onClick={openCreateFlowModal}>
-              Ersten Flow anlegen
+              Ersten Ablauf anlegen
             </button>
           }
         />
@@ -534,7 +604,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
 
       {createFlowOpen && (
         <Modal
-          title="Neuen Flow anlegen"
+          title="Neuen Ablauf anlegen"
           onClose={() => {
             if (!creatingFlow) setCreateFlowOpen(false);
           }}
@@ -545,7 +615,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
               </button>
               <button className="btn primary" onClick={() => void submitCreateFlow()} disabled={creatingFlow}>
                 {creatingFlow && <Spinner />}
-                {creatingFlow ? 'Erstelle…' : 'Flow erstellen'}
+                {creatingFlow ? 'Erstelle…' : 'Ablauf erstellen'}
               </button>
             </>
           }
@@ -573,8 +643,8 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
 
       {flowToDelete && (
         <ConfirmDialog
-          title="Flow löschen"
-          message={`Möchtest du den Flow „${flowToDelete.name}“ wirklich löschen? Dieser Vorgang kann nicht rückgängig gemacht werden.`}
+          title="Ablauf löschen"
+          message={`Möchtest du den Ablauf „${flowToDelete.name}“ wirklich löschen? Dieser Vorgang kann nicht rückgängig gemacht werden.`}
           confirmLabel={deletingFlow ? 'Lösche…' : 'Löschen'}
           danger
           onConfirm={() => void confirmDeleteFlow()}

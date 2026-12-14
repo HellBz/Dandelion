@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { PublishRun, RunStatus, StepLogEntry } from '@shared/types';
 import type { ViewProps } from '../nav';
-import { Badge, EmptyState, ErrorBox, Spinner } from '../components';
+import { Badge, ConfirmDialog, EmptyState, ErrorBox, Spinner } from '../components';
 import { STEP_TYPE_LABELS } from '../stepUtils';
 
 type RunFilter = 'all' | 'success' | 'error';
@@ -71,6 +71,8 @@ export function HistoryView(_props: ViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<RunFilter>('all');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [runToDelete, setRunToDelete] = useState<PublishRun | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,17 +121,26 @@ export function HistoryView(_props: ViewProps) {
     setExpanded((prev) => ({ ...prev, [runId]: !prev[runId] }));
   };
 
-  const deleteRun = async (runId: string) => {
+  const confirmDeleteRun = async () => {
+    const run = runToDelete;
+    if (!run || deleteBusy) return;
+
+    setDeleteBusy(true);
+    setError(null);
     try {
-      await window.multifile.deleteRun(runId);
-      setRuns((prev) => prev.filter((run) => run.id !== runId));
+      await window.multifile.deleteRun(run.id);
+      setRuns((prev) => prev.filter((entry) => entry.id !== run.id));
       setExpanded((prev) => {
         const next = { ...prev };
-        delete next[runId];
+        delete next[run.id];
         return next;
       });
+      setRunToDelete(null);
     } catch (err) {
+      setRunToDelete(null);
       setError(`Lauf konnte nicht gelöscht werden: ${errorText(err)}`);
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -260,7 +271,7 @@ export function HistoryView(_props: ViewProps) {
                           className="btn small danger"
                           onClick={(e) => {
                             e.stopPropagation();
-                            void deleteRun(run.id);
+                            setRunToDelete(run);
                           }}
                         >
                           Löschen
@@ -290,6 +301,19 @@ export function HistoryView(_props: ViewProps) {
             </tbody>
           </table>
         </div>
+      )}
+
+      {runToDelete && (
+        <ConfirmDialog
+          title="Lauf löschen"
+          message={`Möchtest du den Lauf „${runToDelete.datasetTitle}“ auf ${runToDelete.siteName} wirklich löschen? Das Log und alle erfassten Ergebnisse gehen verloren.`}
+          confirmLabel={deleteBusy ? 'Löschen…' : 'Löschen'}
+          danger
+          onConfirm={() => void confirmDeleteRun()}
+          onCancel={() => {
+            if (!deleteBusy) setRunToDelete(null);
+          }}
+        />
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { Dataset, DatasetFile } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ErrorBox, Field, Spinner } from '../components';
+import { setDirtyGuard, clearDirtyGuard } from '../dirtyGuard';
 
 type FileKind = DatasetFile['kind'];
 
@@ -97,6 +98,13 @@ function normalizeTag(raw: string): string {
   return raw.trim().replace(/^#+/, '').trim();
 }
 
+function tagsFromInput(raw: string): string[] {
+  return raw
+    .split(',')
+    .map(normalizeTag)
+    .filter((tag) => tag.length > 0);
+}
+
 function mergeTags(existing: string[], incoming: string[]): string[] {
   const result = [...existing];
   const seen = new Set(existing.map((tag) => tag.toLowerCase()));
@@ -131,11 +139,19 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
   const savedBadgeTimer = useRef<number | null>(null);
   const draftRef = useRef<Dataset | null>(null);
   const customRowsRef = useRef<CustomFieldRow[]>([]);
+  const tagInputRef = useRef('');
+  const dirtyRef = useRef(false);
+
+  const updateTagInput = (value: string) => {
+    tagInputRef.current = value;
+    setTagInput(value);
+  };
 
   useLayoutEffect(() => {
     draftRef.current = draft;
     customRowsRef.current = customRows;
-  }, [draft, customRows]);
+    tagInputRef.current = tagInput;
+  }, [draft, customRows, tagInput]);
 
   useEffect(() => {
     return () => {
@@ -152,7 +168,7 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
       setSavedDataset(null);
       setDraft(null);
       setCustomRows([]);
-      setTagInput('');
+      updateTagInput('');
       setShowSavedBadge(false);
 
       try {
@@ -186,6 +202,17 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
       editableSnapshot(savedDataset, rowsLikeFromRecord(savedDataset.customFields))
     );
   }, [savedDataset, draft, customRows]);
+  const hasPendingTagInput = useMemo(() => tagsFromInput(tagInput).length > 0, [tagInput]);
+  const hasUnsavedChanges = dirty || hasPendingTagInput;
+
+  useLayoutEffect(() => {
+    dirtyRef.current = hasUnsavedChanges;
+  }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    setDirtyGuard(() => dirtyRef.current);
+    return () => clearDirtyGuard();
+  }, []);
 
   const flashSavedBadge = () => {
     setShowSavedBadge(true);
@@ -196,21 +223,39 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
     }, 2000);
   };
 
-  const persistDraft = async (showFeedback: boolean): Promise<Dataset | null> => {
-    if (!draft) return null;
+  const consumePendingTagInput = (baseDraft: Dataset): Dataset => {
+    // setState wäre hier zu spät: Der offene Tag muss bereits in diesem Speicherstand stecken.
+    const incoming = tagsFromInput(tagInputRef.current);
+    if (incoming.length === 0) return baseDraft;
 
-    const conversion = customRowsToRecord(customRows);
+    const nextDraft = {
+      ...baseDraft,
+      tags: mergeTags(baseDraft.tags, incoming),
+    };
+    draftRef.current = nextDraft;
+    setDraft(nextDraft);
+    updateTagInput('');
+    return nextDraft;
+  };
+
+  const persistDraft = async (showFeedback: boolean): Promise<Dataset | null> => {
+    const baseDraft = draftRef.current ?? draft;
+    if (!baseDraft) return null;
+
+    const draftToSave = consumePendingTagInput(baseDraft);
+    const rowsToSave = customRowsRef.current;
+    const conversion = customRowsToRecord(rowsToSave);
     if (!conversion.ok) {
       setError(conversion.error);
       return null;
     }
 
-    const snapshotAtSaveStart = editableSnapshot(draft, customRows);
+    const snapshotAtSaveStart = editableSnapshot(draftToSave, rowsToSave);
     setSaving(true);
     setError(null);
     try {
       const updated = await window.multifile.updateDataset({
-        ...draft,
+        ...draftToSave,
         customFields: conversion.record,
       });
 
@@ -247,7 +292,7 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
   };
 
   const prepareFileOperation = async (): Promise<boolean> => {
-    if (!dirty) return true;
+    if (!dirtyRef.current) return true;
     return (await persistDraft(false)) !== null;
   };
 
@@ -271,12 +316,6 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
   };
 
   const handleBack = () => {
-    if (
-      dirty &&
-      !window.confirm('Es gibt ungespeicherte Änderungen. Beim Zurückgehen gehen sie verloren. Trotzdem zurück?')
-    ) {
-      return;
-    }
     props.nav.goBack();
   };
 
@@ -285,10 +324,7 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
   };
 
   const addTags = (raw: string) => {
-    const incoming = raw
-      .split(',')
-      .map(normalizeTag)
-      .filter((tag) => tag.length > 0);
+    const incoming = tagsFromInput(raw);
     if (incoming.length === 0) return;
 
     setDraft((current) =>
@@ -304,20 +340,20 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
   const handleTagInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value;
     if (!value.includes(',')) {
-      setTagInput(value);
+      updateTagInput(value);
       return;
     }
 
     const parts = value.split(',');
     addTags(parts.slice(0, -1).join(','));
-    setTagInput(parts[parts.length - 1]);
+    updateTagInput(parts[parts.length - 1]);
   };
 
   const handleTagKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== 'Enter' && event.key !== ',') return;
     event.preventDefault();
     addTags(tagInput);
-    setTagInput('');
+    updateTagInput('');
   };
 
   const removeTag = (index: number) => {
@@ -428,7 +464,7 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
         <div>
           <div className="flex-center gap-8">
             <div className="page-title">Datensatz bearbeiten</div>
-            {dirty ? (
+            {hasUnsavedChanges ? (
               <Badge color="amber">Ungespeichert</Badge>
             ) : (
               showSavedBadge && <Badge color="green">Gespeichert</Badge>
@@ -447,7 +483,7 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
             {openingFolder && <Spinner />}
             Ordner öffnen
           </button>
-          <button type="button" className="btn primary" onClick={handleSave} disabled={!dirty || saving}>
+          <button type="button" className="btn primary" onClick={handleSave} disabled={!hasUnsavedChanges || saving}>
             {saving && <Spinner />}
             Speichern
           </button>
@@ -583,7 +619,7 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
 
       <div className="card">
         <div className="card-header">
-          <div className="card-title">Custom Fields</div>
+          <div className="card-title">Eigene Felder</div>
         </div>
         <Field
           label="Schlüssel-Wert-Paare"
@@ -622,7 +658,7 @@ export function DatasetEditor(props: ViewProps & { datasetId: string }) {
           ← Zurück
         </button>
         <div className="grow" />
-        <button type="button" className="btn primary" onClick={handleSave} disabled={!dirty || saving}>
+        <button type="button" className="btn primary" onClick={handleSave} disabled={!hasUnsavedChanges || saving}>
           {saving && <Spinner />}
           Speichern
         </button>

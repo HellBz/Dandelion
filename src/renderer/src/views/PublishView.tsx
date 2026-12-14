@@ -69,6 +69,57 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+const ACTIVE_RUN_MAX_AGE_MS = 30 * 60 * 1000;
+
+function isActiveRunStatus(status: RunStatus): boolean {
+  return status === 'running' || status === 'waiting_user';
+}
+
+function isFinishedRunStatus(status: RunStatus): boolean {
+  return status === 'success' || status === 'error' || status === 'aborted';
+}
+
+function isRecentActiveRun(run: PublishRun, nowMs: number): boolean {
+  if (!isActiveRunStatus(run.status)) return false;
+  const startedAtMs = Date.parse(run.startedAt);
+  return Number.isFinite(startedAtMs) && startedAtMs >= nowMs - ACTIVE_RUN_MAX_AGE_MS;
+}
+
+function locateRunFlow(run: PublishRun, sites: Site[]): { site?: Site; flow?: Flow } {
+  const site = sites.find((candidate) => candidate.id === run.siteId);
+  return { site, flow: site?.flows.find((candidate) => candidate.id === run.flowId) };
+}
+
+function inferredTotalSteps(run: PublishRun, sites: Site[]): number {
+  const { flow } = locateRunFlow(run, sites);
+  const loggedSteps = run.log.reduce((max, entry) => Math.max(max, entry.stepIndex + 1), 0);
+  return Math.max(flow?.steps.length ?? 0, loggedSteps);
+}
+
+function targetRunStateFromRun(run: PublishRun, sites: Site[]): TargetRunState {
+  const { site, flow } = locateRunFlow(run, sites);
+  return {
+    key: runKey(run.datasetId, run.siteId, run.flowId),
+    siteId: run.siteId,
+    flowId: run.flowId,
+    siteName: site?.name ?? run.siteName,
+    flowName: flow?.name ?? run.flowName,
+    totalSteps: inferredTotalSteps(run, sites),
+    status: run.status,
+    run,
+    errorMessage: run.errorMessage,
+  };
+}
+
+function dedupeTargetRuns(entries: TargetRunState[]): TargetRunState[] {
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    if (seen.has(entry.key)) return false;
+    seen.add(entry.key);
+    return true;
+  });
+}
+
 export function PublishView({ nav }: ViewProps) {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
@@ -83,6 +134,7 @@ export function PublishView({ nav }: ViewProps) {
   const [publishing, setPublishing] = useState(false);
   const [targetRuns, setTargetRuns] = useState<TargetRunState[]>([]);
   const mountedRef = useRef(false);
+  const sitesRef = useRef<Site[]>([]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -94,11 +146,37 @@ export function PublishView({ nav }: ViewProps) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    Promise.all([window.multifile.listDatasets(), window.multifile.listSites()])
-      .then(([datasetList, siteList]) => {
+    Promise.all([window.multifile.listDatasets(), window.multifile.listSites(), window.multifile.listRuns()])
+      .then(([datasetList, siteList, runList]) => {
         if (cancelled) return;
+        const nowMs = Date.now();
         setDatasets(datasetList);
         setSites(siteList);
+        sitesRef.current = siteList;
+        // Beim erneuten Betreten der View laufende/wartende Läufe der letzten 30 Minuten wieder einblenden.
+        setTargetRuns((prev) => {
+          const reconstructed = dedupeTargetRuns(
+            runList
+              .filter((run) => isRecentActiveRun(run, nowMs))
+              .map((run) => targetRunStateFromRun(run, siteList)),
+          );
+          const reconstructedKeys = new Set(reconstructed.map((entry) => entry.key));
+          const eventDrivenEntries = prev
+            .filter(
+              (entry) =>
+                entry.run !== undefined &&
+                (reconstructedKeys.has(entry.key) || isRecentActiveRun(entry.run, nowMs)),
+            )
+            .map((entry) => ({
+              ...entry,
+              totalSteps: entry.run ? inferredTotalSteps(entry.run, siteList) : entry.totalSteps,
+            }));
+          const mergedByKey = new Map<string, TargetRunState>();
+          for (const entry of reconstructed) mergedByKey.set(entry.key, entry);
+          // Events, die während des Ladens ankamen, sind aktueller als der listRuns-Snapshot.
+          for (const entry of eventDrivenEntries) mergedByKey.set(entry.key, entry);
+          return [...mergedByKey.values()];
+        });
         setLoadError(null);
       })
       .catch((err) => {
@@ -123,12 +201,15 @@ export function PublishView({ nav }: ViewProps) {
           changed = true;
           return {
             ...entry,
+            totalSteps: Math.max(entry.totalSteps, inferredTotalSteps(run, sitesRef.current)),
             status: run.status,
             run,
             errorMessage: run.errorMessage,
           };
         });
-        return changed ? next : prev;
+        if (changed) return next;
+        if (!isRecentActiveRun(run, Date.now())) return prev;
+        return [targetRunStateFromRun(run, sitesRef.current), ...prev];
       });
     });
   }, []);
@@ -181,6 +262,12 @@ export function PublishView({ nav }: ViewProps) {
     });
   };
 
+  const abortRun = (runId: string) => {
+    void window.multifile.abortRun(runId).catch((err) => {
+      if (mountedRef.current) setPublishError(`Lauf konnte nicht abgebrochen werden: ${errorText(err)}`);
+    });
+  };
+
   const startPublishing = async () => {
     const datasetId = selectedDatasetId;
     if (!datasetId || selectedTargets.length === 0 || publishing) return;
@@ -226,6 +313,17 @@ export function PublishView({ nav }: ViewProps) {
     if (mountedRef.current) setPublishing(false);
   };
 
+  const successfulTargetRunCount = targetRuns.filter((entry) => entry.status === 'success').length;
+  const errorTargetRunCount = targetRuns.filter((entry) => entry.status === 'error').length;
+  const allTargetRunsFinished =
+    targetRuns.length > 0 && targetRuns.every((entry) => isFinishedRunStatus(entry.status));
+  const summaryColor: 'green' | 'amber' | 'red' =
+    successfulTargetRunCount === targetRuns.length
+      ? 'green'
+      : successfulTargetRunCount === 0 && errorTargetRunCount === targetRuns.length
+        ? 'red'
+        : 'amber';
+
   return (
     <div>
       <div className="page-header">
@@ -242,7 +340,7 @@ export function PublishView({ nav }: ViewProps) {
 
       {loading ? (
         <div className="card flex-center gap-8">
-          <Spinner /> Lade Datensätze und Seiten…
+          <Spinner /> Lade Datensätze, Seiten und Läufe…
         </div>
       ) : (
         <>
@@ -336,8 +434,15 @@ export function PublishView({ nav }: ViewProps) {
                   </label>
                   <div className="mt-8">
                     {site.flows.length === 0 ? (
-                      <div className="faint" style={{ paddingLeft: 26 }}>
-                        Diese Seite hat noch keine Flows — zeichne zuerst einen Flow auf.
+                      <div className="flex-center gap-8 wrap" style={{ paddingLeft: 26 }}>
+                        <span className="faint">Diese Seite hat noch keine Abläufe.</span>
+                        <button
+                          type="button"
+                          className="btn small"
+                          onClick={() => nav.go({ view: 'siteDetail', siteId: site.id })}
+                        >
+                          Ablauf anlegen →
+                        </button>
                       </div>
                     ) : (
                       site.flows.map((flow) => {
@@ -378,8 +483,8 @@ export function PublishView({ nav }: ViewProps) {
                 onChange={(e) => setAutoSubmit(e.target.checked)}
               />
               <span>
-                Absenden-Klicks automatisch ausführen — aus sonst wartet jeder Lauf vor dem finalen Klick auf
-                deine Bestätigung
+                Absenden-Klicks automatisch ausführen — sonst wartet jeder Lauf vor dem finalen Klick auf deine
+                Bestätigung.
               </span>
             </label>
             <label className="flex-center gap-8">
@@ -417,21 +522,39 @@ export function PublishView({ nav }: ViewProps) {
           {targetRuns.length > 0 && (
             <>
               <h3 className="section-title">Live-Status</h3>
-              <div className="card" style={{ borderColor: 'var(--amber)', background: 'var(--amber-dim)' }}>
-                <div className="flex-center gap-8">
-                  <Badge color="amber">Hinweis</Badge>
-                  <span>
-                    Läufe mit wartet-Status kannst du im Browser-Fenster manuell fortsetzen —
-                    Bestätigungsdialoge erscheinen automatisch.
-                  </span>
+              {allTargetRunsFinished && (
+                <div
+                  className="card"
+                  style={{
+                    borderColor: `var(--${summaryColor})`,
+                    background: `var(--${summaryColor}-dim)`,
+                  }}
+                >
+                  <div className="flex-center gap-8">
+                    <Badge color={summaryColor}>Zusammenfassung</Badge>
+                    <span>
+                      {successfulTargetRunCount} von {targetRuns.length} Veröffentlichungen erfolgreich
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
+              {targetRuns.some((entry) => entry.status === 'waiting_user') && (
+                <div className="card" style={{ borderColor: 'var(--amber)', background: 'var(--amber-dim)' }}>
+                  <div className="flex-center gap-8">
+                    <Badge color="amber">Hinweis</Badge>
+                    <span>
+                      Läufe im Wartestatus kannst du im Browser-Fenster manuell fortsetzen —
+                      Bestätigungsdialoge erscheinen automatisch.
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {targetRuns.map((entry) => {
                 const progress = completedSteps(entry.run, entry.totalSteps);
                 const progressPercent = entry.totalSteps > 0 ? Math.round((progress / entry.totalSteps) * 100) : 0;
                 const urls = capturedUrls(entry.run);
-                const isActive = entry.status === 'running' || entry.status === 'waiting_user';
+                const isActive = isActiveRunStatus(entry.status);
                 const latestLog = entry.run?.log[entry.run.log.length - 1];
                 return (
                   <div className="card" key={entry.key}>
@@ -450,7 +573,7 @@ export function PublishView({ nav }: ViewProps) {
                         {isActive && entry.run && (
                           <button
                             className="btn small danger"
-                            onClick={() => void window.multifile.abortRun(entry.run!.id)}
+                            onClick={() => abortRun(entry.run!.id)}
                           >
                             Abbrechen
                           </button>
@@ -477,7 +600,9 @@ export function PublishView({ nav }: ViewProps) {
                                 ? 'var(--red)'
                                 : entry.status === 'success'
                                   ? 'var(--green)'
-                                  : 'var(--amber)',
+                                  : entry.status === 'aborted'
+                                    ? 'var(--text-faint)'
+                                    : 'var(--amber)',
                             transition: 'width 0.2s ease',
                           }}
                         />

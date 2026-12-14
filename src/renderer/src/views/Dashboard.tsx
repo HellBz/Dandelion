@@ -78,6 +78,55 @@ export function Dashboard({ nav }: ViewProps) {
   const last20 = useMemo(() => runs.slice(0, 20), [runs]);
   const successCount = last20.filter((run) => run.status === 'success').length;
   const successRate = last20.length > 0 ? Math.round((successCount / last20.length) * 100) : null;
+  const hasSuccessfulRun = runs.some((run) => run.status === 'success');
+  const hasFlowWithSteps = sites.some((site) => site.flows.some((flow) => flow.steps.length > 0));
+  const showOnboarding = !hasSuccessfulRun;
+
+  const openFlowOnboardingTarget = () => {
+    const siteWithEmptyFlow = sites.find((site) => site.flows.some((flow) => flow.steps.length === 0));
+    const emptyFlow = siteWithEmptyFlow?.flows.find((flow) => flow.steps.length === 0);
+    if (siteWithEmptyFlow && emptyFlow) {
+      nav.go({ view: 'flowEditor', siteId: siteWithEmptyFlow.id, flowId: emptyFlow.id });
+      return;
+    }
+    if (sites[0]) {
+      nav.go({ view: 'siteDetail', siteId: sites[0].id });
+      return;
+    }
+    nav.go({ view: 'sites' });
+  };
+
+  const onboardingSteps = [
+    {
+      done: sites.length > 0,
+      title: 'Seite angelegt',
+      description: 'Hinterlege eine Webseite und speichere ihre Login-Session.',
+      actionLabel: 'Seite anlegen',
+      action: () => nav.go({ view: 'sites' }),
+    },
+    {
+      done: hasFlowWithSteps,
+      title: 'Ablauf aufgezeichnet',
+      description: 'Mindestens ein Ablauf benötigt mindestens einen Schritt.',
+      actionLabel: 'Ablauf aufzeichnen',
+      action: openFlowOnboardingTarget,
+    },
+    {
+      done: datasets.length > 0,
+      title: 'Datensatz erstellt',
+      description: 'Lege Inhalte, Tags und Dateien für die Veröffentlichung fest.',
+      actionLabel: 'Datensatz erstellen',
+      action: () => nav.go({ view: 'datasets' }),
+    },
+    {
+      done: runs.length > 0,
+      title: 'Erste Veröffentlichung gestartet',
+      description: 'Starte mindestens einen Lauf — bei einem Erfolg verschwindet diese Checkliste.',
+      actionLabel: 'Veröffentlichung starten',
+      action: () => nav.go({ view: 'publish' }),
+    },
+  ];
+  const completedOnboardingSteps = onboardingSteps.filter((step) => step.done).length;
 
   return (
     <div>
@@ -96,58 +145,53 @@ export function Dashboard({ nav }: ViewProps) {
         </div>
       ) : (
         <>
-          {sites.length === 0 && (
+          {showOnboarding && (
             <div
               className="card"
               style={{ borderColor: 'var(--accent)', background: 'var(--accent-dim)', padding: 20 }}
             >
-              <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>Willkommen bei MultiFile!</div>
-              <div className="muted mb-16">
-                In drei Schritten bist du bereit, denselben Datensatz automatisiert auf mehreren Seiten zu
-                veröffentlichen.
+              <div className="flex-between wrap gap-12 mb-16">
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>Willkommen bei MultiFile!</div>
+                  <div className="muted">
+                    Erledige diese Schritte einmal — danach bist du bereit für automatisierte Veröffentlichungen.
+                  </div>
+                </div>
+                <Badge color={completedOnboardingSteps === onboardingSteps.length ? 'amber' : 'blue'}>
+                  {completedOnboardingSteps} von {onboardingSteps.length} erledigt
+                  {completedOnboardingSteps === onboardingSteps.length ? ' – Erfolg ausstehend' : ''}
+                </Badge>
               </div>
-              <div className="grid-3">
-                <div className="card" style={{ marginBottom: 0, background: 'var(--bg-overlay)' }}>
-                  <div className="flex-center gap-8 mb-8">
-                    <span className="step-num">1</span>
-                    <strong>Seite anlegen und einloggen</strong>
+
+              <div>
+                {onboardingSteps.map((step, index) => (
+                  <div
+                    key={step.title}
+                    className="flex-between gap-12 wrap"
+                    style={{
+                      padding: '10px 0',
+                      borderTop: index === 0 ? 'none' : '1px solid var(--border)',
+                    }}
+                  >
+                    <div className="flex-center gap-12 grow" style={{ minWidth: 0 }}>
+                      <span
+                        className="step-num"
+                        style={step.done ? { background: 'var(--green-dim)', color: 'var(--green)' } : undefined}
+                      >
+                        {step.done ? '✓' : index + 1}
+                      </span>
+                      <div>
+                        <strong>{step.title}</strong>
+                        <div className="faint">{step.description}</div>
+                      </div>
+                    </div>
+                    {!step.done && (
+                      <button type="button" className="btn small" onClick={step.action}>
+                        {step.actionLabel}
+                      </button>
+                    )}
                   </div>
-                  <div className="faint mb-8">
-                    Hinterlege die Webseite und öffne den Login-Browser, damit die Session gespeichert wird.
-                  </div>
-                  <button className="btn primary small" onClick={() => nav.go({ view: 'sites' })}>
-                    Seite anlegen
-                  </button>
-                </div>
-                <div className="card" style={{ marginBottom: 0, background: 'var(--bg-overlay)' }}>
-                  <div className="flex-center gap-8 mb-8">
-                    <span className="step-num">2</span>
-                    <strong>Flow aufzeichnen</strong>
-                  </div>
-                  <div className="faint mb-8">
-                    Zeichne die Klicks, Eingaben und Uploads auf der Seite als wiederholbaren Ablauf auf.
-                  </div>
-                  <button className="btn small" onClick={() => nav.go({ view: 'sites' })}>
-                    Flow aufzeichnen
-                  </button>
-                </div>
-                <div className="card" style={{ marginBottom: 0, background: 'var(--bg-overlay)' }}>
-                  <div className="flex-center gap-8 mb-8">
-                    <span className="step-num">3</span>
-                    <strong>Datensatz erstellen und veröffentlichen</strong>
-                  </div>
-                  <div className="faint mb-8">
-                    Lege Titel, Beschreibung, Tags und Dateien fest und starte danach den ersten Lauf.
-                  </div>
-                  <div className="flex gap-8 wrap">
-                    <button className="btn small" onClick={() => nav.go({ view: 'datasets' })}>
-                      Datensatz erstellen
-                    </button>
-                    <button className="btn primary small" onClick={() => nav.go({ view: 'publish' })}>
-                      Veröffentlichen
-                    </button>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
           )}
@@ -155,13 +199,12 @@ export function Dashboard({ nav }: ViewProps) {
           <div className="grid-3">
             <StatCard label="Seiten" value={sites.length.toLocaleString('de-DE')} />
             <StatCard label="Datensätze" value={datasets.length.toLocaleString('de-DE')} />
-            <StatCard label="Veröffentlichungen gesamt" value={runs.length.toLocaleString('de-DE')} />
             <StatCard
               label="Erfolgsquote der letzten 20 Läufe"
               value={successRate === null ? '—' : `${successRate} %`}
               detail={
                 last20.length > 0
-                  ? `${successCount} von ${last20.length} erfolgreich`
+                  ? `${successCount} von ${last20.length} erfolgreich · ${runs.length.toLocaleString('de-DE')} Läufe gesamt`
                   : 'Noch keine Läufe vorhanden'
               }
             />

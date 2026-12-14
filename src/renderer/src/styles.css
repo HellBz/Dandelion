@@ -173,7 +173,7 @@ h3.section-title {
 
 /* ---------- Formulare ---------- */
 .field { margin-bottom: 14px; }
-.field label {
+.field > label {
   display: block;
   font-size: 12px;
   font-weight: 600;
@@ -364,6 +364,7 @@ h3.section-title {
 }
 .step-type.upload { background: var(--green-dim); color: var(--green); }
 .step-type.wait, .step-type.waitfor { background: var(--amber-dim); color: var(--amber); }
+.step-type.type-select { background: var(--accent-dim, rgba(88,130,255,.15)); color: var(--accent); }
 .step-desc { flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-actions { display: flex; gap: 4px; flex-shrink: 0; }
 

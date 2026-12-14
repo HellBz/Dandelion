@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Site, SiteSessionStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
@@ -22,18 +22,30 @@ function validateSiteInput(name: string, baseUrl: string, loginUrl: string): str
 }
 
 function flowCountLabel(count: number): string {
-  return count === 1 ? '1 Flow' : `${count} Flows`;
+  return count === 1 ? '1 Ablauf' : `${count} Abläufe`;
 }
 
-function SessionStatusBadge({ status }: { status?: SiteSessionStatus }) {
-  if (status?.loggedIn === 'yes') return <Badge color="green">Eingeloggt</Badge>;
-  if (status?.browserOpen) return <Badge color="blue">Browser offen</Badge>;
-  return <Badge>Unbekannt</Badge>;
+function LoginStatusBadge({ status, loading }: { status?: SiteSessionStatus; loading?: boolean }) {
+  if (loading || status?.checking) {
+    return (
+      <Badge>
+        <Spinner />
+      </Badge>
+    );
+  }
+  if (status?.loggedIn === 'yes') return <Badge color="green">Angemeldet</Badge>;
+  return (
+    <span title="Genau wissen wir es erst, wenn du den Browser öffnest">
+      <Badge color="amber">Nicht eingeloggt?</Badge>
+    </span>
+  );
 }
 
 export function SitesView({ nav }: ViewProps) {
   const [sites, setSites] = useState<Site[]>([]);
   const [statuses, setStatuses] = useState<Record<string, SiteSessionStatus>>({});
+  const [statusesLoading, setStatusesLoading] = useState<Record<string, boolean>>({});
+  const statusLoadVersionRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,35 +60,70 @@ export function SitesView({ nav }: ViewProps) {
   const [deleting, setDeleting] = useState(false);
 
   const loadSites = useCallback(async (showSpinner = false) => {
+    const loadVersion = ++statusLoadVersionRef.current;
+    const isCurrent = () => loadVersion === statusLoadVersionRef.current;
+
     if (showSpinner) setLoading(true);
     setError(null);
     try {
       const list = await window.multifile.listSites();
-      const nextStatuses: Record<string, SiteSessionStatus> = {};
+      if (!isCurrent()) return;
+      setSites(list);
+      setLoading(false);
+
+      const nextStatusesLoading: Record<string, boolean> = {};
+      for (const site of list) {
+        nextStatusesLoading[site.id] = true;
+      }
+      setStatusesLoading(nextStatusesLoading);
+      setStatuses((current) => {
+        const retained: Record<string, SiteSessionStatus> = {};
+        for (const site of list) {
+          if (current[site.id]) retained[site.id] = current[site.id];
+        }
+        return retained;
+      });
+
       const statusErrors: string[] = [];
       await Promise.all(
         list.map(async (site) => {
           try {
-            nextStatuses[site.id] = await window.multifile.sessionStatus(site.id);
+            const nextStatus = await window.multifile.sessionStatus(site.id);
+            if (!isCurrent()) return;
+            setStatuses((current) => ({ ...current, [site.id]: nextStatus }));
           } catch (err) {
+            if (!isCurrent()) return;
             statusErrors.push(`${site.name}: ${errorMessage(err)}`);
+            setStatuses((current) => {
+              const next = { ...current };
+              delete next[site.id];
+              return next;
+            });
+          } finally {
+            if (isCurrent()) {
+              setStatusesLoading((current) => ({ ...current, [site.id]: false }));
+            }
           }
         }),
       );
-      setSites(list);
-      setStatuses(nextStatuses);
+      if (!isCurrent()) return;
       if (statusErrors.length > 0) {
-        setError(`Session-Status konnte nicht für alle Seiten geladen werden: ${statusErrors.join('; ')}`);
+        setError(`Anmeldestatus konnte nicht für alle Seiten geladen werden: ${statusErrors.join('; ')}`);
       }
     } catch (err) {
-      setError(`Seiten konnten nicht geladen werden: ${errorMessage(err)}`);
+      if (isCurrent()) {
+        setError(`Seiten konnten nicht geladen werden: ${errorMessage(err)}`);
+      }
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadSites(true);
+    return () => {
+      statusLoadVersionRef.current += 1;
+    };
   }, [loadSites]);
 
   function openCreateModal() {
@@ -162,7 +209,7 @@ export function SitesView({ nav }: ViewProps) {
         <EmptyState
           icon="🌐"
           title="Noch keine Seiten"
-          text="Lege deine erste Seite an, um Login-Sessions und Automationen für eine Webseite zentral zu verwalten."
+          text="Lege deine erste Seite an, um Anmeldung und Abläufe für eine Webseite zentral zu verwalten."
           action={
             <button className="btn primary" onClick={openCreateModal}>
               Erste Seite anlegen
@@ -188,7 +235,7 @@ export function SitesView({ nav }: ViewProps) {
               <div>
                 <div className="flex-center gap-8 wrap">
                   <div className="card-title">{site.name}</div>
-                  <SessionStatusBadge status={statuses[site.id]} />
+                  <LoginStatusBadge status={statuses[site.id]} loading={statusesLoading[site.id] ?? false} />
                 </div>
                 <div className="card-meta mono" style={{ overflowWrap: 'anywhere' }}>
                   {site.baseUrl}
@@ -270,7 +317,7 @@ export function SitesView({ nav }: ViewProps) {
       {siteToDelete && (
         <ConfirmDialog
           title="Seite löschen"
-          message={`Möchtest du die Seite „${siteToDelete.name}“ wirklich löschen? Alle zugehörigen Flows werden ebenfalls entfernt.`}
+          message={`Möchtest du die Seite „${siteToDelete.name}“ wirklich löschen? Alle zugehörigen Abläufe werden ebenfalls entfernt.`}
           confirmLabel={deleting ? 'Lösche…' : 'Löschen'}
           danger
           onConfirm={() => void confirmDeleteSite()}

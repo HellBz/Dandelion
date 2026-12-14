@@ -11,7 +11,9 @@
     "build": "electron-vite build",
     "dist": "electron-vite build && electron-builder",
     "dist:portable": "electron-vite build && electron-builder --win portable",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:engine": "tsx scripts/test-resolver.ts && tsx scripts/test-flow.ts && tsx scripts/test-recorder.ts",
+    "test:ui": "node scripts/test-ui.js && node scripts/test-ui-extra.js"
   },
   "dependencies": {
     "playwright-core": "^1.49.0"
@@ -26,6 +28,7 @@
     "electron-vite": "^2.3.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "tsx": "^4.20.6",
     "typescript": "^5.6.3",
     "vite": "^5.4.11"
   }

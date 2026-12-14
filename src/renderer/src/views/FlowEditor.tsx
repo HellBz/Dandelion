@@ -99,6 +99,21 @@ const REQUIRED_TARGET_TYPES: StepType[] = [
   'assertText',
 ];
 
+const RECORDER_REVIEW_NOTE_PREFIX = 'ungesichtet';
+
+const SUBMIT_BUTTON_TERMS = [
+  'veröffentlichen',
+  'publizieren',
+  'submit',
+  'hochladen',
+  'upload',
+  'posten',
+  'create',
+  'erstellen',
+  'speichern',
+  'fertig',
+];
+
 /* Kleine editorlokale Ergänzungen zum globalen Design-System. Die Präfixe
    vermeiden Kollisionen; die Hauptklassen kommen weiterhin aus styles.css. */
 const FLOW_EDITOR_CSS = `
@@ -191,7 +206,10 @@ const FLOW_EDITOR_CSS = `
   background: var(--bg);
 }
 .fe-test-header { cursor: pointer; user-select: none; }
-.step-actions { flex-wrap: wrap; justify-content: flex-end; }
+.fe-captured-value { overflow-wrap: anywhere; }
+.step-item { flex-wrap: wrap; }
+.step-desc { min-width: 160px; flex-basis: 240px; }
+.step-actions { flex-wrap: wrap; justify-content: flex-end; flex-shrink: 1; margin-left: auto; }
 `;
 
 function errorText(err: unknown): string {
@@ -211,12 +229,93 @@ function targetOf(step: Step): ElementRef | undefined {
 }
 
 function withTarget(step: Step, target: ElementRef): Step {
-  if (!('target' in step)) return step;
+  // Nicht über `in` prüfen: Bei `press` ist target optional und fehlt dann oft
+  // komplett als Objekt-Eigenschaft, darf aber natürlich trotzdem ergänzt werden.
+  if (!TARGET_EDITOR_TYPES.includes(step.type)) return step;
   return { ...step, target } as Step;
 }
 
 function hasUsableTarget(target: ElementRef | undefined): target is ElementRef {
   return !!target && target.strategies.length > 0;
+}
+
+function stepTypeClass(type: StepType): string {
+  // `select` kollidiert mit der globalen Formularklasse `.select` (width: 100%).
+  // Die Farbvarianten wie `.step-type.upload` und `.step-type.waitfor` bleiben erhalten.
+  const variant = type === 'select' ? 'type-select' : type.toLowerCase();
+  return `step-type ${variant}`;
+}
+
+function splitRecorderReviewNote(note: string | undefined): { needsReview: boolean; visibleNote?: string } {
+  if (!note) return { needsReview: false };
+  if (note === RECORDER_REVIEW_NOTE_PREFIX) return { needsReview: true };
+  if (!note.startsWith(`${RECORDER_REVIEW_NOTE_PREFIX}:`)) {
+    return { needsReview: false, visibleNote: note };
+  }
+  const visibleNote = note.slice(RECORDER_REVIEW_NOTE_PREFIX.length + 1).trim();
+  return { needsReview: true, visibleNote: visibleNote || undefined };
+}
+
+function withRecorderReviewMarker(step: Step): Step {
+  if (step.type !== 'type' && step.type !== 'upload') return step;
+  const parsed = splitRecorderReviewNote(step.note);
+  const existingNote = (parsed.needsReview ? parsed.visibleNote : step.note)?.trim();
+  return {
+    ...step,
+    note: existingNote ? `${RECORDER_REVIEW_NOTE_PREFIX}: ${existingNote}` : RECORDER_REVIEW_NOTE_PREFIX,
+  } as Step;
+}
+
+function withoutRecorderReviewMarker(step: Step): Step {
+  const parsed = splitRecorderReviewNote(step.note);
+  if (!parsed.needsReview) return step;
+  const next = { ...step } as Step;
+  if (parsed.visibleNote) next.note = parsed.visibleNote;
+  else delete next.note;
+  return next;
+}
+
+function looksLikeSubmitClick(step: Extract<Step, { type: 'click' }>): boolean {
+  const strategyText = step.target.strategies
+    .filter((strategy) => strategy.kind === 'text' || strategy.kind === 'label' || strategy.kind === 'role')
+    .map((strategy) => strategy.value);
+  const haystack = [step.target.label, step.target.textSnippet, ...strategyText]
+    .filter((part): part is string => !!part)
+    .join(' ')
+    .toLowerCase();
+  return SUBMIT_BUTTON_TERMS.some((term) => haystack.includes(term));
+}
+
+function prepareRecordedSteps(recordedSteps: Step[]): { steps: Step[]; submitMarked: boolean } {
+  const steps = [...recordedSteps];
+  let submitMarked = false;
+
+  // Nur der letzte Klick ist als Absenden-Kandidat relevant; bei einem Nicht-Treffer
+  // wird nicht weiter rückwärts gesucht.
+  for (let index = steps.length - 1; index >= 0; index--) {
+    const candidate = steps[index];
+    if (candidate.type !== 'click') continue;
+    if (looksLikeSubmitClick(candidate)) {
+      steps[index] = { ...candidate, isSubmit: true };
+      submitMarked = true;
+    }
+    break;
+  }
+
+  return { steps: steps.map(withRecorderReviewMarker), submitMarked };
+}
+
+function formatSecondsInput(ms: number | undefined): string {
+  if (ms === undefined || !Number.isFinite(ms)) return '';
+  return (ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 3 });
+}
+
+function parseSecondsInput(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const normalized = trimmed.replace(',', '.');
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) return Number.NaN;
+  return Math.max(0, Math.round(Number(normalized) * 1000));
 }
 
 function createDefaultStep(type: StepType, startUrl: string): Step {
@@ -268,14 +367,24 @@ function validateStep(step: Step): string | null {
   }
   if (step.type === 'navigate' && !step.url.trim()) return 'Die Navigations-URL darf nicht leer sein.';
   if (step.type === 'wait' && (!Number.isFinite(step.ms) || step.ms < 0)) {
-    return 'Die Wartezeit muss eine positive Zahl sein.';
+    return 'Die Wartezeit muss 0 oder größer sein.';
+  }
+  if (
+    (step.type === 'waitFor' || step.type === 'expectNavigation') &&
+    step.timeoutMs !== undefined &&
+    (!Number.isFinite(step.timeoutMs) || step.timeoutMs < 0)
+  ) {
+    return 'Das Zeitlimit muss 0 oder größer sein.';
   }
   if ((step.type === 'captureUrl' || step.type === 'extractText') && !step.resultKey.trim()) {
-    return 'Der Ergebnis-Schlüssel darf nicht leer sein.';
+    return 'Der Name für das gespeicherte Ergebnis darf nicht leer sein.';
   }
   if (step.type === 'press' && !step.key.trim()) return 'Bitte wähle eine Taste aus.';
   if (step.type === 'assertText' && step.source.kind === 'prompt') {
     return 'Nutzereingaben werden für Textprüfungen nicht unterstützt. Bitte wähle ein Datensatz-Feld oder einen festen Text.';
+  }
+  if ((step.type === 'type' || step.type === 'select') && step.source.kind === 'prompt' && !step.source.promptLabel.trim()) {
+    return 'Die Beschriftung der Eingabeaufforderung darf nicht leer sein.';
   }
   return null;
 }
@@ -316,7 +425,7 @@ function runStatusMeta(status: RunStatus): { label: string; color?: 'green' | 'r
     case 'pending':
       return { label: 'Wartet', color: 'blue' };
     case 'running':
-      return { label: 'Läuft', color: 'blue' };
+      return { label: 'Läuft', color: 'amber' };
     case 'waiting_user':
       return { label: 'Wartet auf Eingabe', color: 'amber' };
     case 'success':
@@ -324,7 +433,7 @@ function runStatusMeta(status: RunStatus): { label: string; color?: 'green' | 'r
     case 'error':
       return { label: 'Fehler', color: 'red' };
     case 'aborted':
-      return { label: 'Abgebrochen', color: 'amber' };
+      return { label: 'Abgebrochen' };
   }
 }
 
@@ -370,6 +479,65 @@ function RadioRow(props: {
         {props.hint && <span className="fe-check-hint">{props.hint}</span>}
       </span>
     </label>
+  );
+}
+
+function SecondsInput(props: {
+  valueMs: number | undefined;
+  allowEmpty?: boolean;
+  placeholder?: string;
+  onChange: (ms: number | undefined) => void;
+}) {
+  const allowEmpty = props.allowEmpty ?? false;
+  const [text, setText] = useState(() => formatSecondsInput(props.valueMs));
+  const [focused, setFocused] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+
+  useEffect(() => {
+    if (focused) return;
+    // Bei einer ungültigen Eingabe steht intern NaN. Den gerade eingegebenen
+    // Text dann nicht wegformatieren, damit der Nutzer ihn korrigieren kann.
+    if (props.valueMs !== undefined && Number.isNaN(props.valueMs)) return;
+    setText(formatSecondsInput(props.valueMs));
+    setInvalid(false);
+  }, [props.valueMs, focused]);
+
+  return (
+    <>
+      <input
+        className="input"
+        type="text"
+        inputMode="decimal"
+        value={text}
+        placeholder={props.placeholder}
+        style={invalid ? { borderColor: 'var(--red)' } : undefined}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => {
+          const nextText = e.target.value;
+          setText(nextText);
+          const parsed = parseSecondsInput(nextText);
+
+          if (parsed === undefined) {
+            setInvalid(!allowEmpty);
+            props.onChange(allowEmpty ? undefined : Number.NaN);
+            return;
+          }
+          if (Number.isNaN(parsed)) {
+            setInvalid(true);
+            props.onChange(Number.NaN);
+            return;
+          }
+          setInvalid(false);
+          props.onChange(parsed);
+        }}
+      />
+      {invalid && (
+        <div className="fe-inline-note" style={{ color: 'var(--red)' }}>
+          Bitte eine gültige Zahl in Sekunden eingeben, z. B. 1,5.
+        </div>
+      )}
+    </>
   );
 }
 
@@ -451,9 +619,11 @@ function ValueSourceEditor(props: {
   source: ValueSource;
   onChange: (source: ValueSource) => void;
   allowPrompt?: boolean;
+  multilineFixed?: boolean;
 }) {
   const { source } = props;
   const allowPrompt = props.allowPrompt ?? true;
+  const multilineFixed = props.multilineFixed ?? true;
 
   const switchKind = (kind: ValueSource['kind']) => {
     if (kind === source.kind) return;
@@ -499,17 +669,26 @@ function ValueSourceEditor(props: {
       {source.kind === 'fixed' && (
         <div className="mt-8">
           <Field label="Fester Text">
-            <textarea
-              className="textarea"
-              value={source.value}
-              onChange={(e) => props.onChange({ ...source, value: e.target.value })}
-              placeholder="Text, der eingetragen oder ausgewählt werden soll"
-            />
+            {multilineFixed ? (
+              <textarea
+                className="textarea"
+                value={source.value}
+                onChange={(e) => props.onChange({ ...source, value: e.target.value })}
+                placeholder="Text, der eingetragen oder ausgewählt werden soll"
+              />
+            ) : (
+              <input
+                className="input"
+                value={source.value}
+                onChange={(e) => props.onChange({ ...source, value: e.target.value })}
+                placeholder="Text, der eingetragen oder ausgewählt werden soll"
+              />
+            )}
           </Field>
         </div>
       )}
 
-      {source.kind === 'prompt' && (
+      {source.kind === 'prompt' && allowPrompt && (
         <div className="mt-8">
           <Field label="Beschriftung der Eingabeaufforderung">
             <input
@@ -519,6 +698,12 @@ function ValueSourceEditor(props: {
               placeholder="z. B. Angebotspreis eingeben"
             />
           </Field>
+        </div>
+      )}
+
+      {source.kind === 'prompt' && !allowPrompt && (
+        <div className="fe-inline-note" style={{ color: 'var(--amber)' }}>
+          Nutzereingaben werden für diesen Schritt nicht unterstützt. Bitte wähle oben eine andere Wertquelle.
         </div>
       )}
     </div>
@@ -545,6 +730,12 @@ function FileSourceEditor(props: {
         label="Dateien des Datensatzes"
         hint="Alle Nicht-Bild-Dateien wie Modelle, G-Code oder sonstige Dateien werden hochgeladen."
       />
+      {props.source.kind === 'fixedFiles' && (
+        <div className="fe-inline-note" style={{ color: 'var(--amber)', padding: '0 0 6px' }}>
+          Aktuell sind {props.source.paths.length} feste Datei{props.source.paths.length === 1 ? '' : 'en'} hinterlegt.
+          Die Auswahl oben ersetzt diese Quelle.
+        </div>
+      )}
     </div>
   );
 }
@@ -563,9 +754,11 @@ function StepEditModal(props: {
 }) {
   const [draft, setDraft] = useState<Step>(() => cloneStep(props.step));
   const [pickerBusy, setPickerBusy] = useState(false);
+  const pickerBusyRef = useRef(false);
   const [pickerMessage, setPickerMessage] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const patchDraft = (patch: Record<string, unknown>) => {
     setDraft((prev) => ({ ...prev, ...patch }) as Step);
@@ -577,30 +770,37 @@ function StepEditModal(props: {
     REQUIRED_TARGET_TYPES.includes(draft.type) && !hasUsableTarget(target);
 
   const pickTarget = async () => {
+    if (pickerBusyRef.current) return;
+    pickerBusyRef.current = true;
     setPickerBusy(true);
     setPickerMessage(null);
     setLocalError(null);
     try {
       const ref = await window.multifile.pickElement(props.siteId, props.startUrl);
-      if (ref) {
+      if (ref && ref.strategies.length > 0) {
         setDraft((prev) => withTarget(prev, ref));
         setPickerMessage('Element übernommen.');
+      } else if (ref) {
+        setPickerMessage('Das gewählte Element lieferte keine verwertbaren Wiedererkennungs-Strategien.');
       } else {
         setPickerMessage('Keine Auswahl getroffen – der Picker wurde abgebrochen oder ist abgelaufen.');
       }
     } catch (err) {
       setPickerMessage(`Picker fehlgeschlagen: ${errorText(err)}`);
     } finally {
+      pickerBusyRef.current = false;
       setPickerBusy(false);
     }
   };
 
   const save = async () => {
+    if (savingRef.current) return;
     const validation = validateStep(draft);
     if (validation) {
       setLocalError(validation);
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     setLocalError(null);
     try {
@@ -611,6 +811,7 @@ function StepEditModal(props: {
         setLocalError('Der Schritt konnte nicht gespeichert werden. Bitte versuche es erneut.');
       }
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -620,6 +821,7 @@ function StepEditModal(props: {
       title={`${props.isNew ? 'Neuer Schritt' : 'Schritt bearbeiten'}: ${STEP_TYPE_LABELS[draft.type]}`}
       onClose={props.onClose}
       wide
+      closable={!saving}
       footer={
         <>
           <button className="btn ghost" onClick={props.onClose} disabled={saving}>
@@ -642,7 +844,7 @@ function StepEditModal(props: {
       {supportsTarget && (
         <Field
           label="Zielelement"
-          hint="Der Picker öffnet den Browser der Seite. Klicke dort direkt auf das Element, das dieser Schritt steuern soll."
+          hint="Ein Browser-Fenster mit der Seite öffnet sich (ggf. im Hintergrund — Taskleiste prüfen). Klicke dort direkt auf das gewünschte Element. ESC im Browser bricht ab."
         >
           {hasUsableTarget(target) ? (
             <>
@@ -653,8 +855,8 @@ function StepEditModal(props: {
                       {target.label || target.textSnippet || 'Element ohne Beschriftung'}
                     </div>
                     <div className="faint mono mt-8">
-                      {(target.tagName ?? 'element').toLowerCase()} · {target.strategies.length} Strategie
-                      {target.strategies.length === 1 ? '' : 'n'}
+                      {(target.tagName ?? 'element').toLowerCase()}
+                      {target.frameChain && target.frameChain.length > 0 ? ' · im Frame' : ''}
                     </div>
                     {target.strategies[0] && (
                       <div className="faint mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -665,9 +867,16 @@ function StepEditModal(props: {
                   <Badge color="blue">{target.strategies.length} Strategien</Badge>
                 </div>
               </div>
-              <button className="btn" onClick={() => void pickTarget()} disabled={pickerBusy}>
-                Element neu wählen (Picker)
-              </button>
+              <div className="flex gap-8 wrap">
+                <button className="btn" onClick={() => void pickTarget()} disabled={pickerBusy}>
+                  Element neu wählen (Picker)
+                </button>
+                {draft.type === 'press' && (
+                  <button className="btn ghost" onClick={() => patchDraft({ target: undefined })} disabled={pickerBusy}>
+                    Ziel entfernen (global drücken)
+                  </button>
+                )}
+              </div>
             </>
           ) : (
             <button className="btn" onClick={() => void pickTarget()} disabled={pickerBusy}>
@@ -707,7 +916,7 @@ function StepEditModal(props: {
             checked={draft.isSubmit ?? false}
             onChange={(checked) => patchDraft({ isSubmit: checked })}
             label="Das ist der finale Absenden-Button"
-            hint="Wenn Auto-Submit deaktiviert ist, wartet der Flow an dieser Stelle auf deine manuelle Bestätigung."
+            hint="Wenn Auto-Submit deaktiviert ist, wartet der Flow an dieser Stelle auf deine Entscheidung."
           />
         </Field>
       )}
@@ -721,6 +930,7 @@ function StepEditModal(props: {
             source={draft.source}
             onChange={(source) => patchDraft({ source })}
             allowPrompt={draft.type !== 'assertText'}
+            multilineFixed={draft.type === 'type'}
           />
         </Field>
       )}
@@ -765,54 +975,37 @@ function StepEditModal(props: {
       )}
 
       {draft.type === 'wait' && (
-        <Field label="Wartezeit in Millisekunden" hint="1000 ms = 1 Sekunde">
-          <input
-            className="input"
-            type="number"
-            min={0}
-            step={100}
-            value={draft.ms}
-            onChange={(e) => patchDraft({ ms: Math.max(0, Number(e.target.value) || 0) })}
-          />
+        <Field label="Wartezeit (Sekunden)" hint="Kommazahlen sind erlaubt, z. B. 1,5.">
+          <SecondsInput valueMs={draft.ms} onChange={(ms) => patchDraft({ ms: ms ?? Number.NaN })} />
         </Field>
       )}
 
       {draft.type === 'waitFor' && (
-        <Field label="Zeitlimit in Millisekunden (optional)">
-          <input
-            className="input"
-            type="number"
-            min={0}
-            step={500}
-            value={draft.timeoutMs ?? ''}
-            onChange={(e) =>
-              patchDraft({ timeoutMs: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value) || 0) })
-            }
+        <Field label="Zeitlimit (Sekunden, optional)" hint="Kommazahlen sind erlaubt, z. B. 1,5. Leer lassen für den Standard.">
+          <SecondsInput
+            valueMs={draft.timeoutMs}
+            allowEmpty
+            onChange={(ms) => patchDraft({ timeoutMs: ms })}
             placeholder="Standard: doppeltes Schritt-Timeout"
           />
         </Field>
       )}
 
       {draft.type === 'expectNavigation' && (
-        <Field label="Zeitlimit in Millisekunden (optional)">
-          <input
-            className="input"
-            type="number"
-            min={0}
-            step={500}
-            value={draft.timeoutMs ?? ''}
-            onChange={(e) =>
-              patchDraft({ timeoutMs: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value) || 0) })
-            }
-            placeholder="15000"
+        <Field label="Zeitlimit (Sekunden, optional)" hint="Kommazahlen sind erlaubt, z. B. 1,5. Leer lassen für den Standard.">
+          <SecondsInput
+            valueMs={draft.timeoutMs}
+            allowEmpty
+            onChange={(ms) => patchDraft({ timeoutMs: ms })}
+            placeholder="15"
           />
         </Field>
       )}
 
       {(draft.type === 'captureUrl' || draft.type === 'extractText') && (
         <Field
-          label="Ergebnis-Schlüssel"
-          hint="Unter diesem Namen erscheint der Wert später im Ergebnis des Laufs."
+          label="Name für das gespeicherte Ergebnis"
+          hint="Unter diesem Namen siehst du den Wert später im Verlauf, z. B. den Link zum veröffentlichten Modell. Üblich: resultUrl"
         >
           <input
             className="input mono"
@@ -862,7 +1055,7 @@ function StepList(props: {
   onDuplicate: (index: number) => void;
   onMove: (index: number, delta: -1 | 1) => void;
   onToggleDisabled: (index: number) => void;
-  onDelete: (index: number) => void;
+  onDelete: (stepId: string) => void;
   onAdd: () => void;
 }) {
   if (props.steps.length === 0) {
@@ -870,7 +1063,7 @@ function StepList(props: {
       <EmptyState
         icon="↯"
         title="Noch keine Schritte"
-        text="Zeichne den Ablauf einmal im Browser auf oder füge manuell den ersten Schritt hinzu."
+        text="Zeichne den Ablauf einmal im Browser auf oder füge manuell den ersten Schritt hinzu. Sobald Schritte vorhanden sind, kannst du unten einen Testlauf starten."
         action={
           <button className="btn primary" onClick={props.onAdd}>
             + Schritt
@@ -884,15 +1077,26 @@ function StepList(props: {
     <div className="step-list">
       {props.steps.map((step, index) => {
         const desc = describeStep(step);
+        const reviewNote = splitRecorderReviewNote(step.note);
+        const visibleNote = reviewNote.visibleNote;
+        const reviewTitle =
+          step.type === 'upload'
+            ? 'Aus der Aufnahme übernommen — prüfe, ob die Dateiquelle passt.'
+            : 'Fester Text — soll hier ein Datensatz-Feld rein?';
         return (
           <div key={step.id} className={`step-item${step.disabled ? ' disabled' : ''}`}>
             <div className="step-num">{index + 1}</div>
-            <div className={`step-type ${step.type.toLowerCase()}`}>{STEP_TYPE_LABELS[step.type]}</div>
-            <div className="step-desc" title={`${desc}${step.note ? ` — ${step.note}` : ''}`}>
+            <div className={stepTypeClass(step.type)}>{STEP_TYPE_LABELS[step.type]}</div>
+            <div className="step-desc" title={`${desc}${visibleNote ? ` — ${visibleNote}` : ''}`}>
               {desc}
-              {step.note && <span className="faint"> · {step.note}</span>}
+              {visibleNote && <span className="faint"> · {visibleNote}</span>}
             </div>
             <div className="fe-step-flags">
+              {reviewNote.needsReview && (
+                <span title={reviewTitle}>
+                  <Badge color="amber">prüfen</Badge>
+                </span>
+              )}
               {step.optional && <Badge color="amber">optional</Badge>}
               {step.type === 'click' && step.isSubmit && <Badge color="red">Absenden</Badge>}
               {step.disabled && <Badge>deaktiviert</Badge>}
@@ -925,7 +1129,7 @@ function StepList(props: {
               <button className="btn ghost small" onClick={() => props.onToggleDisabled(index)} disabled={props.busy}>
                 {step.disabled ? 'Aktivieren' : 'Deaktivieren'}
               </button>
-              <button className="btn danger small" onClick={() => props.onDelete(index)} disabled={props.busy}>
+              <button className="btn danger small" onClick={() => props.onDelete(step.id)} disabled={props.busy}>
                 Löschen
               </button>
             </div>
@@ -943,7 +1147,7 @@ function AddStepModal(props: { onClose: () => void; onSelect: (type: StepType) =
       <div className="fe-step-type-grid">
         {STEP_TYPES.map((type) => (
           <button key={type} className="fe-step-type-choice" onClick={() => props.onSelect(type)}>
-            <span className={`step-type ${type.toLowerCase()}`}>{STEP_TYPE_LABELS[type]}</span>
+            <span className={stepTypeClass(type)}>{STEP_TYPE_LABELS[type]}</span>
             <span className="fe-step-type-hint">{STEP_TYPE_HINTS[type]}</span>
           </button>
         ))}
@@ -961,9 +1165,18 @@ function RecorderPanel(props: {
   busy: boolean;
   events: RecorderEvent[];
   message: { kind: 'success' | 'warning' | 'info'; text: string } | null;
+  settingsDirty: boolean;
+  testRunBusy: boolean;
   onStart: () => void;
   onStop: () => void;
 }) {
+  const logRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [props.events.length]);
+
   return (
     <>
       <h3 className="section-title">Aufzeichnen</h3>
@@ -981,11 +1194,28 @@ function RecorderPanel(props: {
               {props.busy ? <Spinner /> : null} Aufnahme stoppen
             </button>
           ) : (
-            <button className="btn primary" onClick={props.onStart} disabled={props.busy}>
+            <button
+              className="btn primary"
+              onClick={props.onStart}
+              disabled={props.busy || props.testRunBusy}
+              title={props.testRunBusy ? 'Während eines Testlaufs kann keine Aufnahme gestartet werden' : undefined}
+            >
               {props.busy ? <Spinner /> : null} Aufzeichnen
             </button>
           )}
         </div>
+
+        {props.settingsDirty && (
+          <div className="fe-inline-note" style={{ color: 'var(--amber)' }}>
+            Hinweis: Die Aufzeichnung verwendet die zuletzt gespeicherte Start-URL. Speichere die Flow-Einstellungen,
+            um eine geänderte URL zu nutzen.
+          </div>
+        )}
+        {props.testRunBusy && !props.recording && (
+          <div className="fe-inline-note" style={{ color: 'var(--amber)' }}>
+            Während eines Testlaufs kann keine Aufnahme gestartet werden.
+          </div>
+        )}
 
         {props.recording && (
           <div className="fe-recording-banner mt-16">
@@ -1015,7 +1245,7 @@ function RecorderPanel(props: {
                 {props.events.length === 1 ? '' : 's'}
               </div>
             </div>
-            <div className="log-view">
+            <div className="log-view" ref={logRef}>
               {props.events.length === 0 ? (
                 <div className="log-line info">
                   <span className="msg">Noch keine Events – warte auf deine erste Aktion im Browser…</span>
@@ -1057,7 +1287,9 @@ function TestRunSection(props: {
   flowId: string;
   flowAutoSubmit: boolean;
   flowSaving: boolean;
+  recording: boolean;
   onOpenDatasets: () => void;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const [selectedDatasetId, setSelectedDatasetId] = useState('');
   const [autoSubmit, setAutoSubmit] = useState(props.flowAutoSubmit);
@@ -1066,6 +1298,8 @@ function TestRunSection(props: {
   const [aborting, setAborting] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const runFilter = useRef<ActiveRunFilter | null>(null);
+  const startingRef = useRef(false);
+  const abortingRef = useRef(false);
   const logRef = useRef<HTMLDivElement | null>(null);
   const mounted = useRef(true);
 
@@ -1117,10 +1351,20 @@ function TestRunSection(props: {
   }, [run?.log.length]);
 
   const active = isActiveRun(run);
+  const busy = starting || active;
+
+  useEffect(() => {
+    props.onBusyChange(busy);
+  }, [busy, props.onBusyChange]);
+
+  useEffect(() => {
+    return () => props.onBusyChange(false);
+  }, [props.onBusyChange]);
 
   const startRun = async () => {
-    if (!selectedDatasetId || starting || active || props.flowSaving) return;
+    if (!selectedDatasetId || startingRef.current || active || props.flowSaving || props.recording) return;
 
+    startingRef.current = true;
     runFilter.current = {
       datasetId: selectedDatasetId,
       siteId: props.siteId,
@@ -1142,12 +1386,14 @@ function TestRunSection(props: {
       runFilter.current = null;
       if (mounted.current) setRunError(`Testlauf konnte nicht gestartet werden: ${errorText(err)}`);
     } finally {
+      startingRef.current = false;
       if (mounted.current) setStarting(false);
     }
   };
 
   const abort = async () => {
-    if (!run || !isActiveRun(run)) return;
+    if (!run || !isActiveRun(run) || abortingRef.current) return;
+    abortingRef.current = true;
     setAborting(true);
     setRunError(null);
     try {
@@ -1155,6 +1401,7 @@ function TestRunSection(props: {
     } catch (err) {
       setRunError(`Abbrechen fehlgeschlagen: ${errorText(err)}`);
     } finally {
+      abortingRef.current = false;
       setAborting(false);
     }
   };
@@ -1236,8 +1483,14 @@ function TestRunSection(props: {
                 <button
                   className="btn primary"
                   onClick={() => void startRun()}
-                  disabled={!selectedDatasetId || starting || active || props.flowSaving}
-                  title={props.flowSaving ? 'Flow-Änderungen werden noch gespeichert' : undefined}
+                  disabled={!selectedDatasetId || starting || active || props.flowSaving || props.recording}
+                  title={
+                    props.flowSaving
+                      ? 'Flow-Änderungen werden noch gespeichert'
+                      : props.recording
+                        ? 'Während einer Aufnahme kann kein Testlauf gestartet werden'
+                        : undefined
+                  }
                 >
                   {starting && !run ? (
                     <>
@@ -1266,6 +1519,9 @@ function TestRunSection(props: {
 
               {props.flowSaving && (
                 <div className="faint mb-8">Flow-Änderungen werden noch gespeichert; der Testlauf ist gleich verfügbar.</div>
+              )}
+              {props.recording && (
+                <div className="faint mb-8">Während einer Aufnahme kann kein Testlauf gestartet werden.</div>
               )}
 
               {runError && <ErrorBox message={runError} onClose={() => setRunError(null)} />}
@@ -1308,7 +1564,7 @@ function TestRunSection(props: {
                       {Object.entries(run.captured).map(([key, value]) => (
                         <div className="file-pill mb-8" key={key} style={{ marginRight: 6 }}>
                           <span className="kind">{key}</span>
-                          <span className="mono">{value}</span>
+                          <span className="mono fe-captured-value">{value}</span>
                         </div>
                       ))}
                     </div>
@@ -1349,9 +1605,10 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
 
   const [addStepOpen, setAddStepOpen] = useState(false);
   const [editing, setEditing] = useState<{ step: Step; index: number | null } | null>(null);
-  const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
+  const [deleteStepId, setDeleteStepId] = useState<string | null>(null);
 
   const [testOpen, setTestOpen] = useState(false);
+  const [testRunBusy, setTestRunBusy] = useState(false);
   const testSectionRef = useRef<HTMLDivElement | null>(null);
 
   const flowRef = useRef<Flow | null>(null);
@@ -1359,6 +1616,11 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
   const flowRevisionRef = useRef(0);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const recordingRef = useRef(false);
+  const recordingBusyRef = useRef(false);
+  const deletingStepRef = useRef(false);
+  const settingsSavedTimerRef = useRef<number | null>(null);
+  const testScrollTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
     flowRef.current = flow;
@@ -1368,11 +1630,38 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     recordingRef.current = recording;
   }, [recording]);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (settingsSavedTimerRef.current !== null) window.clearTimeout(settingsSavedTimerRef.current);
+      if (testScrollTimerRef.current !== null) window.clearTimeout(testScrollTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if ((flow?.steps.length ?? 0) > 0) setTestOpen(true);
+  }, [flow?.steps.length]);
+
   // Site, Flow und Datensätze laden
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setSite(null);
+    setFlow(null);
+    setDatasets([]);
+    flowRef.current = null;
+    persistedFlowRef.current = null;
+    setEditing(null);
+    setDeleteStepId(null);
+    setAddStepOpen(false);
+    setTestOpen(false);
+    setRecording(false);
+    setRecordingBusy(false);
+    setRecordedEvents([]);
+    setRecorderMessage(null);
+    recordingBusyRef.current = false;
 
     void (async () => {
       try {
@@ -1413,6 +1702,17 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     });
     return off;
   }, [siteId]);
+
+  // Läuft beim Verlassen der Ansicht (oder beim Flow-/Seitenwechsel) noch eine
+  // Aufnahme, die Main-Prozess-Session sauber beenden. Events gehen dann verloren,
+  // aber UI und Main-Prozess bleiben konsistent.
+  useEffect(() => {
+    return () => {
+      if (!recordingRef.current) return;
+      recordingRef.current = false;
+      void window.multifile.stopRecording(siteId).catch(() => undefined);
+    };
+  }, [siteId, flowId]);
 
   const persistFlow = useCallback(
     async (nextFlow: Flow): Promise<boolean> => {
@@ -1490,7 +1790,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       ...current,
       ...cleaned,
     });
-    if (ok) {
+    if (ok && mountedRef.current) {
       // Wenn der Nutzer während des Speicherns bereits weitergetippt hat,
       // diese neueren Eingaben nicht wieder überschreiben.
       setSettings((current) =>
@@ -1499,34 +1799,48 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           : current,
       );
       setSettingsSavedMessage('Flow-Einstellungen gespeichert.');
-      window.setTimeout(() => setSettingsSavedMessage(null), 2500);
+      if (settingsSavedTimerRef.current !== null) window.clearTimeout(settingsSavedTimerRef.current);
+      settingsSavedTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setSettingsSavedMessage(null);
+        settingsSavedTimerRef.current = null;
+      }, 2500);
     }
   };
 
   const startRecording = async () => {
     const current = flowRef.current;
-    if (!current || recording || recordingBusy) return;
+    if (!current || recording || recordingBusyRef.current || testRunBusy) return;
 
     setError(null);
     setRecorderMessage(null);
     setRecordedEvents([]);
     recordingRef.current = true;
     setRecording(true);
+    recordingBusyRef.current = true;
     setRecordingBusy(true);
 
     try {
       await window.multifile.startRecording(siteId, current.startUrl);
+      // Wenn während des Starts die Ansicht verlassen wurde, hat der Cleanup
+      // bereits gestoppt. Die möglicherweise gerade erst geöffnete Session dann
+      // sofort wieder schließen.
+      if (!recordingRef.current) {
+        void window.multifile.stopRecording(siteId).catch(() => undefined);
+        return;
+      }
     } catch (err) {
       recordingRef.current = false;
       setRecording(false);
       setError(`Aufnahme konnte nicht gestartet werden: ${errorText(err)}`);
     } finally {
+      recordingBusyRef.current = false;
       setRecordingBusy(false);
     }
   };
 
   const stopRecording = async () => {
-    if (!recording || recordingBusy) return;
+    if (!recording || recordingBusyRef.current) return;
+    recordingBusyRef.current = true;
     setRecordingBusy(true);
     setError(null);
 
@@ -1540,7 +1854,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       const events = returnedEvents;
       setRecordedEvents(events);
 
-      const newSteps = recorderEventsToSteps(events);
+      const prepared = prepareRecordedSteps(recorderEventsToSteps(events));
+      const newSteps = prepared.steps;
       if (newSteps.length === 0) {
         setRecorderMessage({
           kind: 'warning',
@@ -1554,26 +1869,30 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       const mergedSteps = current.steps.length === 0 ? newSteps : [...current.steps, ...newSteps];
       const ok = await persistFlow({ ...current, steps: mergedSteps });
       if (ok) {
+        const submitHint = prepared.submitMarked
+          ? ' Der letzte Klick wurde als Absenden-Button markiert — bitte prüfen.'
+          : '';
         setRecorderMessage({
           kind: 'success',
           text: `Aufnahme beendet: ${newSteps.length} Schritt${newSteps.length === 1 ? '' : 'e'} ${
             current.steps.length === 0 ? 'übernommen' : 'angehängt'
-          }. Weise nun bei Text- und Upload-Schritten die passenden Datensatz-Felder und Dateiquellen zu.`,
+          }. Weise nun bei Text- und Upload-Schritten die passenden Datensatz-Felder und Dateiquellen zu.${submitHint}`,
         });
       }
     } catch (err) {
       setError(`Aufnahme konnte nicht beendet werden: ${errorText(err)}`);
     } finally {
+      recordingBusyRef.current = false;
       setRecordingBusy(false);
     }
   };
 
-  const openRecorder = recording ? stopRecording : startRecording;
-
   const openTestRun = () => {
     setTestOpen(true);
-    window.setTimeout(() => {
-      testSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (testScrollTimerRef.current !== null) window.clearTimeout(testScrollTimerRef.current);
+    testScrollTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) testSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      testScrollTimerRef.current = null;
     }, 60);
   };
 
@@ -1586,14 +1905,15 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
 
   const saveEditedStep = async (updated: Step): Promise<boolean> => {
     if (!editing) return false;
+    const cleanedStep = withoutRecorderReviewMarker(updated);
     return updateSteps((steps) => {
       const next = [...steps];
       if (editing.index === null) {
-        next.push(updated);
+        next.push(cleanedStep);
       } else {
         const originalIndex = next.findIndex((s) => s.id === editing.step.id);
-        if (originalIndex >= 0) next[originalIndex] = updated;
-        else next.push(updated);
+        if (originalIndex >= 0) next[originalIndex] = cleanedStep;
+        else next.push(cleanedStep);
       }
       return next;
     });
@@ -1605,7 +1925,6 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       if (!original) return steps;
       const copy = cloneStep(original);
       copy.id = crypto.randomUUID();
-      copy.note = copy.note ? `${copy.note} (Kopie)` : undefined;
       const next = [...steps];
       next.splice(index + 1, 0, copy);
       return next;
@@ -1634,9 +1953,16 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
   };
 
   const confirmDelete = async () => {
-    if (deleteIndex === null) return;
-    const ok = await updateSteps((steps) => steps.filter((_, index) => index !== deleteIndex));
-    if (ok) setDeleteIndex(null);
+    if (deleteStepId === null || deletingStepRef.current) return;
+    deletingStepRef.current = true;
+    const stepIdToDelete = deleteStepId;
+    // Optimistisch schließen; bei einem Speicherfehler wird die Schrittliste ohnehin zurückgerollt.
+    setDeleteStepId(null);
+    try {
+      await updateSteps((steps) => steps.filter((step) => step.id !== stepIdToDelete));
+    } finally {
+      deletingStepRef.current = false;
+    }
   };
 
   const settingsDirty =
@@ -1672,7 +1998,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     );
   }
 
-  const deleteStep = deleteIndex !== null ? flow.steps[deleteIndex] : undefined;
+  const deleteStepIndex = deleteStepId !== null ? flow.steps.findIndex((step) => step.id === deleteStepId) : -1;
+  const deleteStep = deleteStepIndex >= 0 ? flow.steps[deleteStepIndex] : undefined;
 
   return (
     <div>
@@ -1692,10 +2019,6 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           </div>
         </div>
         <div className="actions wrap">
-          <button className={`btn ${recording ? 'danger' : 'primary'}`} onClick={() => void openRecorder()} disabled={recordingBusy}>
-            {recordingBusy ? <Spinner /> : null}
-            {recording ? 'Aufnahme stoppen' : 'Aufzeichnen'}
-          </button>
           <button className="btn" onClick={() => setAddStepOpen(true)}>
             + Schritt
           </button>
@@ -1714,7 +2037,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
             <div className="card-meta">Grundeinstellungen für Aufnahme und Ausführung.</div>
           </div>
           <div className="card-actions">
-            {settingsSavedMessage && <Badge color="green">gespeichert</Badge>}
+            {settingsDirty && <Badge color="amber">ungespeichert</Badge>}
+            {!settingsDirty && settingsSavedMessage && <Badge color="green">gespeichert</Badge>}
             <button
               className="btn primary"
               onClick={() => void saveSettings()}
@@ -1755,7 +2079,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
             setSettingsSavedMessage(null);
           }}
           label="Letzten Absenden-Klick automatisch ausführen"
-          hint="Wenn deaktiviert, stoppt der Flow vor einem als Absenden markierten Klick und wartet auf deine Bestätigung."
+          hint="Wenn deaktiviert, stoppt der Flow vor einem als Absenden markierten Klick und wartet auf deine Bestätigung. Damit das greift, markiere den finalen Absenden-Klick im jeweiligen Klick-Schritt (Checkbox „Das ist der finale Absenden-Button“)."
         />
       </div>
 
@@ -1764,30 +2088,25 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
         busy={recordingBusy}
         events={recordedEvents}
         message={recorderMessage}
+        settingsDirty={settingsDirty}
+        testRunBusy={testRunBusy}
         onStart={() => void startRecording()}
         onStop={() => void stopRecording()}
       />
 
-      <div className="flex-between mt-24 mb-8 gap-12 wrap">
-        <h3 className="section-title" style={{ margin: 0 }}>
-          Schritte
-        </h3>
-        <button className="btn" onClick={() => setAddStepOpen(true)}>
-          + Schritt
-        </button>
-      </div>
+      <h3 className="section-title">Schritte</h3>
 
       <StepList
         steps={flow.steps}
         busy={savingFlow}
         onEdit={(index) => {
           const step = flow.steps[index];
-          if (step) setEditing({ step: cloneStep(step), index });
+          if (step) setEditing({ step: withoutRecorderReviewMarker(cloneStep(step)), index });
         }}
         onDuplicate={(index) => void duplicateStep(index)}
         onMove={(index, delta) => void moveStep(index, delta)}
         onToggleDisabled={(index) => void toggleDisabled(index)}
-        onDelete={setDeleteIndex}
+        onDelete={setDeleteStepId}
         onAdd={() => setAddStepOpen(true)}
       />
 
@@ -1800,7 +2119,9 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           flowId={flowId}
           flowAutoSubmit={flow.autoSubmit}
           flowSaving={savingFlow}
+          recording={recording}
           onOpenDatasets={() => nav.go({ view: 'datasets' })}
+          onBusyChange={setTestRunBusy}
         />
       </div>
 
@@ -1817,13 +2138,13 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
         />
       )}
 
-      {deleteStep && deleteIndex !== null && (
+      {deleteStep && deleteStepIndex >= 0 && (
         <ConfirmDialog
           title="Schritt löschen"
-          message={`Schritt ${deleteIndex + 1} „${describeStep(deleteStep)}“ wirklich löschen? Das kann nicht rückgängig gemacht werden.`}
+          message={`Schritt ${deleteStepIndex + 1} „${describeStep(deleteStep)}“ wirklich löschen? Das kann nicht rückgängig gemacht werden.`}
           confirmLabel="Löschen"
           danger
-          onCancel={() => setDeleteIndex(null)}
+          onCancel={() => setDeleteStepId(null)}
           onConfirm={() => void confirmDelete()}
         />
       )}
