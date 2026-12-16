@@ -95,3 +95,19 @@ Priorität: funktionale, einfach bedienbare App. Nicht übers Ziel hinausschieß
 9. Verlauf: Login-Name pro Run anzeigen.
 10. i18n: alle neuen UI-Texte in 20 Sprachen; check-i18n muss gruen bleiben.
 11. Tests: Replik-Test um Login-Wechsel erweitern (zwei Logins, gleiche Seite, getrennte Cookies nachweisen — z. B. Replik setzt Session-Cookie je Profil und zeigt ihn an).
+
+
+## FEATURE-SPEZIFIKATION: AUTOSTART-SCHEDULER (Stefans Auftrag, Prio 2 — nach Multi-Login)
+
+### Vision
+- App startet mit Windows (Autostart-Toggle in Einstellungen).
+- Beim App-Start koennen ausgewaehlte Ablaeufe automatisch ausgefuehrt werden.
+- Kombiniert mit Multi-Login + Headless: taeglicher Check-in aller Accounts ohne ein einziges Fenster.
+
+### Umsetzung
+1. **Windows-Autostart**: Electron `app.setLoginItemSettings({ openAtLogin })` — Toggle in Einstellungen, Status anzeigen. Zusaetzlich Option „minimiert/unsichtbar starten" (Fenster nicht zeigen beim Autostart, Tray-Icon optional — wenn Tray zu viel: Fenster einfach normal, dokumentiert).
+2. **Run-at-Start-Konfiguration**: Pro Flow optional `runAtStartup: true` (+ `startupLoginIds`/`allLogins` analog Multi-Login) — oder eigene „Zeitplaene"-Sektion in den Einstellungen mit Liste von Jobs {flowId+siteId, loginId|allLogins, datasetId optional}. Einfachste saubere Loesung waehlen; beim App-Start nach kurzer Verzoegerung (~10s, damit Login/Netz bereit) seriell abarbeiten, Ergebnisse landen im Verlauf.
+3. **Sicherheit**: Auto-Runs beim Start NIEMALS final absenden ohne autoSubmit — Check-in-Ablaeufe haben eh kein isSubmit. Warnung in der UI.
+4. **Headless kombinierbar**: laeuft Headless aktiv, ist der ganze Vorgang unsichtbar.
+5. i18n alle neuen Texte in 20 Sprachen, check-i18n gruen.
+6. Tests: LoginItemSettings mockbar/testbar, Startup-Run-Queue gegen Replik.
