@@ -13,18 +13,20 @@ import { PublishView } from './views/PublishView';
 import { HistoryView } from './views/HistoryView';
 import { SettingsView } from './views/SettingsView';
 import { DocsView } from './views/DocsView';
+import { useT, type TranslationKey } from './i18n';
 
-const NAV_ITEMS: { view: Route['view']; label: string; icon: string }[] = [
-  { view: 'dashboard', label: 'Übersicht', icon: '⌂' },
-  { view: 'sites', label: 'Seiten', icon: '🌐' },
-  { view: 'forms', label: 'Formulare', icon: '📋' },
-  { view: 'publish', label: 'Veröffentlichen', icon: '🚀' },
-  { view: 'history', label: 'Verlauf', icon: '📋' },
-  { view: 'settings', label: 'Einstellungen', icon: '⚙' },
-  { view: 'docs', label: 'Hilfe', icon: '❓' },
+const NAV_ITEMS: { view: Route['view']; labelKey: TranslationKey; icon: string }[] = [
+  { view: 'dashboard', labelKey: 'nav.dashboard', icon: '⌂' },
+  { view: 'sites', labelKey: 'nav.sites', icon: '🌐' },
+  { view: 'forms', labelKey: 'nav.forms', icon: '📋' },
+  { view: 'publish', labelKey: 'nav.publish', icon: '🚀' },
+  { view: 'history', labelKey: 'nav.history', icon: '📋' },
+  { view: 'settings', labelKey: 'nav.settings', icon: '⚙' },
+  { view: 'docs', labelKey: 'nav.docs', icon: '❓' },
 ];
 
 export function App() {
+  const t = useT();
   const [route, setRoute] = useState<Route>({ view: 'dashboard' });
   const [history, setHistory] = useState<Route[]>([]);
 
@@ -38,20 +40,20 @@ export function App() {
 
     // keine Selbst-Navigation auf dieselbe View
     if (r.view === route.view && JSON.stringify(r) === JSON.stringify(route)) return;
-    if (!confirmNavigationIfDirty()) return;
+    if (!confirmNavigationIfDirty(t('confirm.unsavedNavigation'))) return;
     setHistory((h) => [...h, route]);
     setRoute(r);
-  }, [route]);
+  }, [route, t]);
 
   const goBack = useCallback(() => {
-    if (!confirmNavigationIfDirty()) return;
+    if (!confirmNavigationIfDirty(t('confirm.unsavedNavigation'))) return;
     setHistory((h) => {
       const copy = [...h];
       const prev = copy.pop();
       if (prev) setRoute(prev);
       return copy;
     });
-  }, []);
+  }, [t]);
 
   const nav: Nav = { route, go, goBack };
 
@@ -80,7 +82,7 @@ export function App() {
             onClick={() => go({ view: item.view as Route['view'] } as Route)}
           >
             <span className="icon">{item.icon}</span>
-            {item.label}
+            {t(item.labelKey)}
           </button>
         ))}
       </nav>

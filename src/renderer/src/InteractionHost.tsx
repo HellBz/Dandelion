@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Field } from './components';
+import { useT } from './i18n';
 
 /**
  * App-weite Dialoge für laufende Automationen:
@@ -8,6 +9,7 @@ import { Modal, Field } from './components';
  * Diese tauchen auf, egal in welcher Ansicht der Nutzer gerade ist.
  */
 export function InteractionHost() {
+  const t = useT();
   const [inputReq, setInputReq] = useState<{ runId: string; promptLabel: string } | null>(null);
   const [confirmReq, setConfirmReq] = useState<{ runId: string; message: string } | null>(null);
   const [inputValue, setInputValue] = useState('');
@@ -30,7 +32,7 @@ export function InteractionHost() {
     <>
       {inputReq && (
         <Modal
-          title="Eingabe benötigt"
+          title={t('interaction.input.title')}
           onClose={() => {
             window.mfInteractions.provideInput(inputReq.runId, '');
             setInputReq(null);
@@ -44,7 +46,7 @@ export function InteractionHost() {
                   setInputReq(null);
                 }}
               >
-                Leer lassen
+                {t('interaction.input.leaveEmpty')}
               </button>
               <button
                 className="btn primary"
@@ -53,7 +55,7 @@ export function InteractionHost() {
                   setInputReq(null);
                 }}
               >
-                Übernehmen
+                {t('interaction.input.apply')}
               </button>
             </>
           }
@@ -76,7 +78,7 @@ export function InteractionHost() {
       )}
       {confirmReq && (
         <Modal
-          title="Bestätigung benötigt"
+          title={t('interaction.confirm.title')}
           closable={false}
           onClose={() => { /* Pflichtwahl: nur über die Buttons */ }}
           footer={
@@ -88,7 +90,7 @@ export function InteractionHost() {
                   setConfirmReq(null);
                 }}
               >
-                Lauf abbrechen
+                {t('interaction.confirm.abort')}
               </button>
               <button
                 className="btn"
@@ -97,7 +99,7 @@ export function InteractionHost() {
                   setConfirmReq(null);
                 }}
               >
-                Habe selbst abgesendet
+                {t('interaction.confirm.skip')}
               </button>
               <button
                 className="btn primary"
@@ -106,15 +108,14 @@ export function InteractionHost() {
                   setConfirmReq(null);
                 }}
               >
-                Jetzt automatisch absenden
+                {t('interaction.confirm.click')}
               </button>
             </>
           }
         >
           <p>{confirmReq.message}</p>
           <p className="muted mt-8" style={{ fontSize: 13 }}>
-            „Habe selbst abgesendet“ wählen, wenn du im Browser bereits auf Veröffentlichen
-            geklickt hast — sonst würde doppelt abgesendet.
+            {t('interaction.confirm.hint')}
           </p>
         </Modal>
       )}

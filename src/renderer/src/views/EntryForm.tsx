@@ -1,15 +1,13 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Dataset, DatasetFile, FormFieldDef, FormTemplate } from '@shared/types';
 import { Badge, ErrorBox, Field, Spinner } from '../components';
+import { staticT as t, useI18n } from '../i18n';
 
 type FileKind = DatasetFile['kind'];
 
-const FILE_KIND_LABELS: Record<FileKind, string> = {
-  image: 'Bild',
-  model: '3D-Modell',
-  gcode: 'Druckdatei',
-  other: 'Sonstige',
-};
+function fileKindLabel(kind: FileKind): string {
+  return t(`fileKind.${kind}` as Parameters<typeof t>[0]);
+}
 
 // ---------------------------------------------------------------------------
 // Semantische Bildtypen (Rollen)
@@ -34,28 +32,21 @@ export type ImageRole = 'coverWide' | 'coverTall' | 'gallery' | 'print';
 /** Anzeigereihenfolge der Gruppen im Editor */
 export const IMAGE_ROLE_ORDER: ImageRole[] = ['coverWide', 'coverTall', 'gallery', 'print'];
 
-export const IMAGE_ROLE_LABELS: Record<ImageRole, string> = {
-  coverWide: 'Cover quer (4:3)',
-  coverTall: 'Cover hochkant (3:4)',
-  gallery: 'Galerie',
-  print: 'Druckfoto',
-};
+export function imageRoleLabel(role: ImageRole): string {
+  return t(`imageRole.${role}` as Parameters<typeof t>[0]);
+}
 
 /** Kurzform für Badges und kompakte Übersichten */
-export const IMAGE_ROLE_SHORT_LABELS: Record<ImageRole, string> = {
-  coverWide: 'Cover quer',
-  coverTall: 'Cover hochkant',
-  gallery: 'Galerie',
-  print: 'Druckfoto',
-};
+export function imageRoleShortLabel(role: ImageRole): string {
+  return role === 'coverWide' || role === 'coverTall'
+    ? t(`imageRole.${role}.short` as Parameters<typeof t>[0])
+    : t(`imageRole.${role}` as Parameters<typeof t>[0]);
+}
 
 /** Erklärtexte je Kategorie (Plattform-Bezug, z. B. Creality Cloud) */
-const IMAGE_ROLE_HINTS: Record<ImageRole, string> = {
-  coverWide: 'Titelbild im Querformat, z. B. für die Web-Ansicht',
-  coverTall: 'Titelbild im Hochformat, z. B. für die App-Ansicht',
-  gallery: 'Weitere Bilder des Modells',
-  print: 'Fotos vom fertig gedruckten Ergebnis',
-};
+function imageRoleHint(role: ImageRole): string {
+  return t(`imageRole.${role}.hint` as Parameters<typeof t>[0]);
+}
 
 const IMAGE_ROLE_CAPTION_PATTERN = /^role:(coverWide|coverTall|gallery|print)(?:\s+([\s\S]*))?$/;
 
@@ -122,6 +113,7 @@ function fileExtension(name: string): string {
  * ergänzenden) IPC-Endpunkt, solange er fehlt: Platzhalter mit Icon.
  */
 function ImageThumb(props: { datasetId: string; file: DatasetFile }) {
+  const { t, tp, locale } = useI18n();
   const { datasetId, file } = props;
   const cacheKey = previewCacheKey(datasetId, file.file);
   const [url, setUrl] = useState<string | null>(() => previewUrlCache.get(cacheKey) ?? null);
@@ -312,11 +304,12 @@ function validateRequiredFields(dataset: Dataset, form: FormTemplate): string | 
     .map((field) => field.label);
 
   if (missingLabels.length === 0) return null;
-  if (missingLabels.length === 1) return `Bitte ergänze das Pflichtfeld „${missingLabels[0]}“.`;
-  return `Bitte ergänze die Pflichtfelder: ${missingLabels.join(', ')}.`;
+  if (missingLabels.length === 1) return t('validation.requiredFieldMissing', { name: missingLabels[0] });
+  return t('validation.requiredFieldsMissing', { names: missingLabels.join(', ') });
 }
 
 export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved?: (dataset: Dataset) => void }) {
+  const { t, tp, locale } = useI18n();
   const { form, dataset, onSaved } = props;
   const [savedDataset, setSavedDataset] = useState<Dataset>(dataset);
   const [draft, setDraft] = useState<Dataset>(dataset);
@@ -464,7 +457,7 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
       onSaved?.(updated);
       return updated;
     } catch (err) {
-      setError(`Der Eintrag konnte nicht gespeichert werden: ${errorMessage(err)}`);
+      setError(t('errors.entrySave', { error: errorMessage(err) }));
       return null;
     } finally {
       setSaving(false);
@@ -543,7 +536,7 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
         adoptFileOperationResult(updated);
       }
     } catch (err) {
-      setError(`Dateien konnten nicht importiert werden: ${errorMessage(err)}`);
+      setError(t('errors.filesImport', { error: errorMessage(err) }));
     } finally {
       setFileAction(null);
     }
@@ -559,7 +552,7 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
       const updated = await window.multifile.removeFile(draftRef.current.id, file.file);
       adoptFileOperationResult(updated);
     } catch (err) {
-      setError(`Die Datei konnte nicht entfernt werden: ${errorMessage(err)}`);
+      setError(t('errors.fileRemove', { error: errorMessage(err) }));
     } finally {
       setFileAction(null);
     }
@@ -588,7 +581,7 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
       const updated = await window.multifile.updateDataset({ ...base, files: nextFiles });
       adoptFileOperationResult(updated);
     } catch (err) {
-      setError(`Die Kategorie des Bildes konnte nicht gespeichert werden: ${errorMessage(err)}`);
+      setError(t('errors.imageRoleSave', { error: errorMessage(err) }));
     } finally {
       setFileAction(null);
     }
@@ -602,7 +595,7 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
 
   const renderTextField = (field: FormFieldDef, index: number) => {
     const value = textValueForKey(draft, field.key);
-    const placeholder = field.hint || `${field.label} eingeben`;
+    const placeholder = field.hint || t('entryForm.enterValue', { label: field.label });
 
     return (
       <Field key={`${field.key}-${index}`} label={labelFor(field)} hint={field.hint}>
@@ -632,21 +625,21 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
     <Field
       key={`${field.key}-${index}`}
       label={labelFor(field)}
-      hint={field.hint ?? 'Enter oder Komma fügt den Tag hinzu. Duplikate werden ignoriert; ein führendes # wird entfernt.'}
+      hint={field.hint ?? t('entryForm.tags.hint')}
     >
       {draft.tags.length > 0 ? (
         <div className="tag-list mb-8">
           {draft.tags.map((tag, indexInList) => (
             <span className="tag-chip" key={`${tag}-${indexInList}`}>
               {tag}
-              <button type="button" aria-label={`Tag ${tag} entfernen`} onClick={() => removeTag(indexInList)}>
+              <button type="button" aria-label={t('entryForm.tag.remove', { tag: tag })} onClick={() => removeTag(indexInList)}>
                 ×
               </button>
             </span>
           ))}
         </div>
       ) : (
-        <div className="faint mb-8">Noch keine Tags vorhanden.</div>
+        <div className="faint mb-8">{t('entryForm.tags.empty')}</div>
       )}
       <input
         className="input"
@@ -654,7 +647,7 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
         aria-required={field.required || undefined}
         onChange={handleTagInputChange}
         onKeyDown={handleTagKeyDown}
-        placeholder="Tag eingeben und mit Enter oder Komma hinzufügen"
+        placeholder={t('entryForm.tags.placeholder')}
       />
     </Field>
   );
@@ -664,14 +657,14 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
     return (
       <div className="flex wrap gap-8 mt-8">
         {files.map((file) => (
-          <span className="file-pill" key={file.file} title={`Gespeichert als ${file.file}`}>
-            <span className="kind">{FILE_KIND_LABELS[file.kind]}</span>
+          <span className="file-pill" key={file.file} title={t('entryForm.file.savedAs', { file: file.file })}>
+            <span className="kind">{fileKindLabel(file.kind)}</span>
             <span>{file.originalName}</span>
             <button
               type="button"
               style={fileRemoveButtonStyle}
-              aria-label={`${file.originalName} entfernen`}
-              title="Datei entfernen"
+              aria-label={t('entryForm.file.remove', { name: file.originalName })}
+              title={t('entryForm.file.removeTitle')}
               disabled={fileAction !== null || saving}
               onClick={() => void handleRemoveFile(file)}
             >
@@ -692,8 +685,8 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
           <button
             type="button"
             className="image-card-remove"
-            aria-label={`${file.originalName} entfernen`}
-            title="Bild entfernen"
+            aria-label={t('entryForm.file.remove', { name: file.originalName })}
+            title={t('entryForm.image.removeTitle')}
             disabled={fileAction !== null || saving}
             onClick={() => void handleRemoveFile(file)}
           >
@@ -707,13 +700,13 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
           <select
             className="select image-card-select"
             value={role}
-            aria-label={`Kategorie für ${file.originalName}`}
+            aria-label={t('entryForm.image.categoryFor', { name: file.originalName })}
             disabled={fileAction !== null || saving}
             onChange={(event) => void handleSetImageRole(file, event.target.value as ImageRole)}
           >
             {IMAGE_ROLE_ORDER.map((option) => (
               <option key={option} value={option}>
-                {IMAGE_ROLE_LABELS[option]}
+                {imageRoleLabel(option)}
               </option>
             ))}
           </select>
@@ -744,7 +737,7 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
         label={labelFor(field)}
         hint={
           field.hint ??
-          'Bilder werden sofort im Eintrag gespeichert. Ordne jedes Bild einer Kategorie zu — viele Plattformen brauchen ein Cover im Querformat (Web) und im Hochformat (App), dazu Galeriebilder und Druckfotos.'
+          t('entryForm.images.hint')
         }
       >
         <div className="flex wrap gap-8 mb-8">
@@ -755,37 +748,33 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
             disabled={fileAction !== null || saving}
           >
             {fileAction === imageImportKey && <Spinner />}
-            Bilder hinzufügen
-          </button>
+            {t('entryForm.images.add')}</button>
         </div>
 
         {files.length === 0 ? (
-          <div className="faint">Noch keine Bilder ausgewählt.</div>
+          <div className="faint">{t('entryForm.images.empty')}</div>
         ) : (
           <>
             {!imagePreviewAvailable() && (
               <div className="faint mb-8">
-                Echte Vorschaubilder folgen mit einem Programmupdate — bis dahin siehst du Platzhalter mit Dateinamen.
-              </div>
+                {t('entryForm.images.previewPending')}</div>
             )}
             <div className="image-role-groups">
               {IMAGE_ROLE_ORDER.map((role) => {
                 const roleFiles = byRole.get(role) ?? [];
                 return (
                   <div className="image-role-group" key={role}>
-                    <div className="image-role-group-header" title={IMAGE_ROLE_HINTS[role]}>
-                      <span className="image-role-group-title">{IMAGE_ROLE_LABELS[role]}</span>
+                    <div className="image-role-group-header" title={imageRoleHint(role)}>
+                      <span className="image-role-group-title">{imageRoleLabel(role)}</span>
                       <span className="image-role-group-count">
                         {roleFiles.length === 0
-                          ? 'keine Bilder'
-                          : roleFiles.length === 1
-                            ? '1 Bild'
-                            : `${roleFiles.length} Bilder`}
+                          ? t('imageRole.none')
+                          : tp('count.image', roleFiles.length)}
                       </span>
                     </div>
                     {roleFiles.length === 0 ? (
                       <div className="image-role-group-empty">
-                        {IMAGE_ROLE_HINTS[role]} — weise einem Bild diese Kategorie über die Auswahl am Bild zu.
+                        {t('entryForm.imageRole.assignHint', { hint: imageRoleHint(role) })}
                       </div>
                     ) : (
                       <div className="image-grid">{roleFiles.map((file) => renderImageCard(file))}</div>
@@ -810,7 +799,7 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
         key={`${field.key}-${index}`}
         label={labelFor(field)}
         hint={
-          field.hint ?? '3D-Modelle, Druckdateien und sonstige Dateien werden sofort im Eintrag gespeichert.'
+          field.hint ?? t('entryForm.files.hint')
         }
       >
         <div className="flex wrap gap-8 mb-8">
@@ -821,8 +810,7 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
             disabled={fileAction !== null || saving}
           >
             {fileAction === modelImportKey && <Spinner />}
-            3D-Modelle hinzufügen
-          </button>
+            {t('entryForm.files.addModels')}</button>
           <button
             type="button"
             className="btn small"
@@ -830,12 +818,11 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
             disabled={fileAction !== null || saving}
           >
             {fileAction === gcodeImportKey && <Spinner />}
-            Druckdateien hinzufügen
-          </button>
+            {t('entryForm.files.addPrintFiles')}</button>
         </div>
 
         {files.length === 0 ? (
-          <div className="faint">Noch keine Dateien ausgewählt.</div>
+          <div className="faint">{t('entryForm.files.empty')}</div>
         ) : (
           renderFileList(files)
         )}
@@ -847,8 +834,8 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
     <div>
       {error && <ErrorBox message={error} onClose={() => setError(null)} />}
 
-      {form.fields.some((field) => field.required) && <div className="faint mb-8">* Pflichtfeld</div>}
-      {form.fields.length === 0 && <div className="faint mb-8">Dieses Formular enthält keine Felder.</div>}
+      {form.fields.some((field) => field.required) && <div className="faint mb-8">{t('common.requiredLegend')}</div>}
+      {form.fields.length === 0 && <div className="faint mb-8">{t('entryForm.emptyForm')}</div>}
 
       {form.fields.map((field, index) => {
         if (field.kind === 'text' || field.kind === 'longtext') return renderTextField(field, index);
@@ -860,12 +847,12 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
       <div className="flex-center gap-8 mt-16 wrap">
         <button type="button" className="btn primary" onClick={handleSave} disabled={!hasUnsavedChanges || saving}>
           {saving && <Spinner />}
-          {saving ? 'Speichere…' : 'Eintrag speichern'}
+          {saving ? 'Speichere…' : t('entryForm.save')}
         </button>
         {hasUnsavedChanges ? (
-          <Badge color="amber">Ungespeichert</Badge>
+          <Badge color="amber">{t('common.unsaved')}</Badge>
         ) : (
-          showSavedBadge && <Badge color="green">Gespeichert</Badge>
+          showSavedBadge && <Badge color="green">{t('common.saved')}</Badge>
         )}
       </div>
     </div>

@@ -1,101 +1,87 @@
 import type { Step, ValueSource, FileSource } from '@shared/types';
+import { currentLocale, type PluralTranslateFn, type TranslateFn } from './i18n';
 
 /** Menschenlesbare Kurzbeschreibung eines Flow-Schritts für Listen */
-export function describeStep(step: Step): string {
+export function describeStep(step: Step, t: TranslateFn, tp: PluralTranslateFn, locale = currentLocale()): string {
   const target = 'target' in step ? step.target : undefined;
-  const t = target?.label ?? target?.textSnippet ?? '';
+  const targetText = target?.label ?? target?.textSnippet ?? '';
   switch (step.type) {
     case 'navigate':
-      return `Öffne ${step.url}`;
+      return t('stepDesc.navigate', { url: step.url });
     case 'click':
-      return `Klick auf ${t || 'Element'}${step.isSubmit ? ' (Absenden!)' : ''}`;
+      return t('stepDesc.click', { target: targetText || t('stepDesc.element') }) + (step.isSubmit ? t('stepDesc.click.submitSuffix') : '');
     case 'type':
-      return `${describeValue(step.source)} eingeben in ${t || 'Feld'}`;
+      return t('stepDesc.type', { value: describeValue(step.source, t), target: targetText || t('stepDesc.field') });
     case 'press':
-      return `Taste ${step.key}${t ? ` in ${t}` : ''}`;
+      return targetText
+        ? t('stepDesc.press.inTarget', { key: step.key, target: targetText })
+        : t('stepDesc.press', { key: step.key });
     case 'upload':
-      return `${describeFiles(step.source)} hochladen`;
+      return t('stepDesc.upload', { files: describeFiles(step.source, t, tp) });
     case 'select':
-      return `${describeValue(step.source)} auswählen in ${t || 'Dropdown'}`;
+      return t('stepDesc.select', { value: describeValue(step.source, t), target: targetText || t('stepDesc.dropdown') });
     case 'check':
-      return `${t || 'Checkbox'} ${step.checked ? 'aktivieren' : 'deaktivieren'}`;
+      return t(step.checked ? 'stepDesc.check.activate' : 'stepDesc.check.deactivate', {
+        target: targetText || t('stepDesc.checkbox'),
+      });
     case 'waitFor':
-      return `Warten auf ${t || 'Element'}`;
+      return t('stepDesc.waitFor', { target: targetText || t('stepDesc.element') });
     case 'wait':
-      return `${(step.ms / 1000).toLocaleString('de-DE')} s warten`;
+      return t('stepDesc.wait', { seconds: (step.ms / 1000).toLocaleString(locale) });
     case 'captureUrl':
-      return `Aktuelle URL speichern als „${step.resultKey}"`;
+      return t('stepDesc.captureUrl', { key: step.resultKey });
     case 'extractText':
-      return `Text aus ${t || 'Element'} speichern als „${step.resultKey}"`;
+      return t('stepDesc.extractText', { target: targetText || t('stepDesc.element'), key: step.resultKey });
     case 'assertText':
-      return `Prüfen: ${t} enthält Text`;
+      return t('stepDesc.assertText', { target: targetText });
     case 'expectNavigation':
-      return 'Warten auf Seitenwechsel';
+      return t('stepDesc.expectNavigation');
   }
 }
 
-export function describeValue(source: ValueSource): string {
+export function describeValue(source: ValueSource, t: TranslateFn): string {
   switch (source.kind) {
     case 'fixed':
-      return `„${source.value.length > 30 ? source.value.slice(0, 30) + '…' : source.value}"`;
+      return t('valueSource.fixedQuoted', { value: source.value.length > 30 ? source.value.slice(0, 30) + '…' : source.value });
     case 'prompt':
-      return `[Eingabe: ${source.promptLabel}]`;
+      return t('valueSource.prompt', { label: source.promptLabel });
     case 'datasetField': {
-      const names: Record<string, string> = {
-        title: 'Titel',
-        description: 'Beschreibung',
-        shortDescription: 'Kurzbeschreibung',
-        tags: 'Tags',
-      };
+      const key = source.field.startsWith('custom:') ? source.field.slice(7) : source.field;
       const name = source.field.startsWith('custom:')
-        ? source.field.slice(7)
-        : names[source.field] ?? source.field;
+        ? key
+        : t(`fields.standard.${key}` as Parameters<TranslateFn>[0]);
       return `[${name}]`;
     }
   }
 }
 
-export function describeFiles(source: FileSource): string {
+export function describeFiles(source: FileSource, t: TranslateFn, tp: PluralTranslateFn): string {
   switch (source.kind) {
     case 'datasetImages':
-      return '[Bilder des Eintrags]';
+      return t('fileSource.datasetImages');
     case 'datasetFiles':
-      return '[Dateien des Eintrags]';
+      return t('fileSource.datasetFiles');
     case 'fixedFiles':
-      return `${source.paths.length} feste Datei(en)`;
-    case 'datasetImageRole': {
-      const roles: Record<string, string> = {
-        coverWide: 'Cover quer (4:3)',
-        coverTall: 'Cover hochkant (3:4)',
-        gallery: 'Galeriebilder',
-        print: 'Druckfotos',
-      };
-      return `[${roles[source.role] ?? source.role} des Eintrags]`;
-    }
-    case 'datasetKind': {
-      const kinds: Record<string, string> = {
-        model: 'Modelle des Eintrags',
-        gcode: 'Druckkonfigurationen des Eintrags',
-        image: 'Bilder des Eintrags',
-        other: 'Sonstige Dateien des Eintrags',
-      };
-      return `[${kinds[source.fileKind] ?? source.fileKind}]`;
-    }
+      return tp('count.fixedFile', source.paths.length);
+    case 'datasetImageRole':
+      return t('fileSource.imageRole', { role: t(`imageRole.${source.role}` as Parameters<TranslateFn>[0]) });
+    case 'datasetKind':
+      return t(`fileSource.datasetKind.${source.fileKind}` as Parameters<TranslateFn>[0]);
   }
 }
 
-export const STEP_TYPE_LABELS: Record<Step['type'], string> = {
-  navigate: 'Navigation',
-  click: 'Klick',
-  type: 'Texteingabe',
-  press: 'Tastendruck',
-  upload: 'Datei-Upload',
-  select: 'Dropdown',
-  check: 'Checkbox',
-  waitFor: 'Warten auf Element',
-  wait: 'Warten (Zeit)',
-  captureUrl: 'URL speichern',
-  extractText: 'Text auslesen',
-  assertText: 'Text prüfen',
-  expectNavigation: 'Seitenwechsel',
-};
+export function stepTypeLabel(type: Step['type'], t: TranslateFn): string {
+  return t(`stepTypes.${type}` as Parameters<TranslateFn>[0]);
+}
+
+
+export function stepTypeHint(type: Step['type'], t: TranslateFn): string {
+  return t(`stepTypeHints.${type}` as Parameters<TranslateFn>[0]);
+}
+
+export function standardFieldLabel(key: string, fallback: string, t: TranslateFn): string {
+  if (['title', 'shortDescription', 'description', 'tags', 'images', 'files'].includes(key)) {
+    return t(`fields.standard.${key}` as Parameters<TranslateFn>[0]);
+  }
+  return fallback;
+}

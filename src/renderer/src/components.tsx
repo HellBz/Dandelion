@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { useT } from './i18n';
 
 /** Gemeinsame UI-Bausteine – von allen Views verwenden */
 
@@ -11,6 +12,7 @@ export function Modal(props: {
   /** false = kein Schließen über ESC/Backdrop/X (für Dialoge mit Pflichtwahl) */
   closable?: boolean;
 }) {
+  const t = useT();
   const closable = props.closable ?? true;
   const { onClose } = props;
   useEffect(() => {
@@ -31,7 +33,7 @@ export function Modal(props: {
         <div className="modal-header">
           <div className="modal-title">{props.title}</div>
           {closable && (
-            <button className="modal-close" onClick={onClose} aria-label="Schließen">
+            <button className="modal-close" onClick={onClose} aria-label={t('common.close')}>
               ×
             </button>
           )}
@@ -51,6 +53,7 @@ export function ConfirmDialog(props: {
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   return (
     <Modal
       title={props.title}
@@ -58,14 +61,14 @@ export function ConfirmDialog(props: {
       footer={
         <>
           <button className="btn ghost" onClick={props.onCancel}>
-            Abbrechen
+            {t('common.cancel')}
           </button>
           <button
             className={`btn ${props.danger ? 'danger' : 'primary'}`}
             style={props.danger ? { borderColor: 'var(--red)' } : undefined}
             onClick={props.onConfirm}
           >
-            {props.confirmLabel ?? 'Bestätigen'}
+            {props.confirmLabel ?? t('common.confirm')}
           </button>
         </>
       }

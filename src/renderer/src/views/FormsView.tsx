@@ -3,20 +3,22 @@ import type { Dataset, FormTemplate } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
 import { createDefaultFormFields, FormFieldsEditor, validateFormFields } from './FormDetail';
+import { staticT as t, staticTp, useI18n, currentLocale } from '../i18n';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 function fieldCountLabel(count: number): string {
-  return count === 1 ? '1 Feld' : `${count} Felder`;
+  return staticTp('count.field', count);
 }
 
 function entryCountLabel(count: number): string {
-  return count === 1 ? '1 gespeicherter Eintrag' : `${count} gespeicherte Einträge`;
+  return staticTp('count.entry', count);
 }
 
 export function FormsView({ nav }: ViewProps) {
+  const { t, tp, locale } = useI18n();
   const [forms, setForms] = useState<FormTemplate[]>([]);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [loading, setLoading] = useState(true);
@@ -43,7 +45,7 @@ export function FormsView({ nav }: ViewProps) {
       setForms(formList);
       setDatasets(datasetList);
     } catch (err) {
-      setError(`Formulare konnten nicht geladen werden: ${errorMessage(err)}`);
+      setError(t('errors.formsLoad', { error: errorMessage(err) }));
     } finally {
       setLoading(false);
     }
@@ -63,7 +65,7 @@ export function FormsView({ nav }: ViewProps) {
   }, [datasets]);
 
   const sortedForms = useMemo(
-    () => [...forms].sort((a, b) => a.name.localeCompare(b.name, 'de-DE')),
+    () => [...forms].sort((a, b) => a.name.localeCompare(b.name, currentLocale())),
     [forms],
   );
 
@@ -79,7 +81,7 @@ export function FormsView({ nav }: ViewProps) {
     if (creating) return;
 
     if (!createName.trim()) {
-      setCreateError('Bitte gib dem Formular einen Namen.');
+      setCreateError(t('validation.formNameRequired'));
       return;
     }
     const fieldsError = validateFormFields(createFields);
@@ -100,7 +102,7 @@ export function FormsView({ nav }: ViewProps) {
       setCreateOpen(false);
       await load();
     } catch (err) {
-      setCreateError(`Das Formular konnte nicht erstellt werden: ${errorMessage(err)}`);
+      setCreateError(t('errors.formCreate', { error: errorMessage(err) }));
     } finally {
       setCreating(false);
     }
@@ -120,7 +122,7 @@ export function FormsView({ nav }: ViewProps) {
       setFormToDelete(null);
       // Der wichtige Fall: Das Backend verweigert das Löschen, solange noch
       // gespeicherte Einträge mit diesem Formular verknüpft sind.
-      setError(`Das Formular konnte nicht gelöscht werden: ${errorMessage(err)}`);
+      setError(t('errors.formDelete', { error: errorMessage(err) }));
     } finally {
       setDeleting(false);
     }
@@ -134,15 +136,13 @@ export function FormsView({ nav }: ViewProps) {
     <div>
       <div className="page-header">
         <div>
-          <div className="page-title">Formulare</div>
+          <div className="page-title">{t('nav.forms')}</div>
           <div className="page-subtitle">
-            Lege fest, welche Angaben deine Veröffentlichungen brauchen, und verwalte die ausgefüllten Einträge
-          </div>
+            {t('forms.subtitle')}</div>
         </div>
         <div className="actions">
           <button type="button" className="btn primary" onClick={openCreateModal}>
-            + Neues Formular
-          </button>
+            {t('forms.new')}</button>
         </div>
       </div>
 
@@ -151,17 +151,16 @@ export function FormsView({ nav }: ViewProps) {
       {loading ? (
         <div className="card flex-center gap-8">
           <Spinner />
-          <span className="muted">Formulare werden geladen…</span>
+          <span className="muted">{t('forms.loading')}</span>
         </div>
       ) : sortedForms.length === 0 ? (
         <EmptyState
           icon="📋"
-          title="Noch keine Formulare"
-          text="Baue hier dein Formular zusammen — z. B. Titel, Beschreibung, Tags, Bilder und STL-Dateien. Beim Veröffentlichen füllst du es dann aus."
+          title={t('forms.empty.title')}
+          text={t('forms.empty.text')}
           action={
             <button type="button" className="btn primary" onClick={openCreateModal}>
-              Erstes Formular anlegen
-            </button>
+              {t('forms.empty.action')}</button>
           }
         />
       ) : (
@@ -199,8 +198,7 @@ export function FormsView({ nav }: ViewProps) {
                         openForm(form);
                       }}
                     >
-                      Öffnen
-                    </button>
+                      {t('common.open')}</button>
                     <button
                       type="button"
                       className="btn small danger"
@@ -209,8 +207,7 @@ export function FormsView({ nav }: ViewProps) {
                         setFormToDelete(form);
                       }}
                     >
-                      Löschen
-                    </button>
+                      {t('common.delete')}</button>
                   </div>
                 </div>
               </article>
@@ -221,7 +218,7 @@ export function FormsView({ nav }: ViewProps) {
 
       {createOpen && (
         <Modal
-          title="Neues Formular anlegen"
+          title={t('forms.create.title')}
           wide
           onClose={() => {
             if (!creating) setCreateOpen(false);
@@ -229,35 +226,34 @@ export function FormsView({ nav }: ViewProps) {
           footer={
             <>
               <button type="button" className="btn ghost" onClick={() => setCreateOpen(false)} disabled={creating}>
-                Abbrechen
-              </button>
+                {t('common.cancel')}</button>
               <button type="button" className="btn primary" onClick={() => void submitCreate()} disabled={creating}>
                 {creating && <Spinner />}
-                {creating ? 'Erstelle…' : 'Formular anlegen'}
+                {creating ? t('common.creating') : t('forms.create.action')}
               </button>
             </>
           }
         >
           {createError && <ErrorBox message={createError} onClose={() => setCreateError(null)} />}
-          <Field label="Name des Formulars">
+          <Field label={t('forms.name')}>
             <input
               className="input"
               value={createName}
               onChange={(event) => setCreateName(event.target.value)}
-              placeholder="z. B. 3D-Modell für Printables"
+              placeholder={t('forms.name.placeholder')}
               autoFocus
             />
           </Field>
           <Field
-            label="Beschreibung (optional)"
-            hint="Nur für dich zur Orientierung, zum Beispiel wofür dieses Formular gedacht ist."
+            label={t('forms.description')}
+            hint={t('forms.description.hint')}
           >
             <textarea
               className="textarea"
               rows={3}
               value={createDescription}
               onChange={(event) => setCreateDescription(event.target.value)}
-              placeholder="Wofür benutzt du dieses Formular?"
+              placeholder={t('forms.description.placeholder')}
             />
           </Field>
           <hr className="divider" />
@@ -267,9 +263,9 @@ export function FormsView({ nav }: ViewProps) {
 
       {formToDelete && (
         <ConfirmDialog
-          title="Formular löschen"
-          message={`Möchtest du das Formular „${formToDelete.name}“ wirklich löschen? Das ist nur möglich, wenn keine gespeicherten Einträge mehr damit verknüpft sind.`}
-          confirmLabel={deleting ? 'Lösche…' : 'Löschen'}
+          title={t('forms.delete.title')}
+          message={t('confirm.deleteForm', { name: formToDelete.name })}
+          confirmLabel={deleting ? t('common.deleting') : t('common.delete')}
           danger
           onConfirm={() => void confirmDeleteForm()}
           onCancel={() => setFormToDelete(null)}

@@ -2,21 +2,22 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Dataset, PublishRun, RunStatus, Site } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ErrorBox, Spinner } from '../components';
+import { staticT as t, useI18n, currentLocale } from '../i18n';
 
 function statusBadge(status: RunStatus) {
   switch (status) {
     case 'running':
-      return <Badge color="amber">Läuft</Badge>;
+      return <Badge color="amber">{t('status.running')}</Badge>;
     case 'waiting_user':
-      return <Badge color="amber">Wartet auf dich</Badge>;
+      return <Badge color="amber">{t('status.waitingUser')}</Badge>;
     case 'success':
-      return <Badge color="green">Erfolgreich</Badge>;
+      return <Badge color="green">{t('status.success')}</Badge>;
     case 'error':
-      return <Badge color="red">Fehler</Badge>;
+      return <Badge color="red">{t('status.error')}</Badge>;
     case 'aborted':
-      return <Badge>Abgebrochen</Badge>;
+      return <Badge>{t('status.aborted')}</Badge>;
     case 'pending':
-      return <Badge color="blue">Wartet</Badge>;
+      return <Badge color="blue">{t('status.pending')}</Badge>;
   }
 }
 
@@ -25,6 +26,7 @@ function errorText(err: unknown): string {
 }
 
 function StatCard(props: { label: string; value: string; detail?: string }) {
+  const { t, tp, locale } = useI18n();
   return (
     <div className="card">
       <div className="faint">{props.label}</div>
@@ -35,6 +37,7 @@ function StatCard(props: { label: string; value: string; detail?: string }) {
 }
 
 export function Dashboard({ nav }: ViewProps) {
+  const { t, tp, locale } = useI18n();
   const [sites, setSites] = useState<Site[]>([]);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [runs, setRuns] = useState<PublishRun[]>([]);
@@ -99,30 +102,30 @@ export function Dashboard({ nav }: ViewProps) {
   const onboardingSteps = [
     {
       done: sites.length > 0,
-      title: 'Seite angelegt',
-      description: 'Hinterlege eine Webseite und speichere ihre Login-Session.',
-      actionLabel: 'Seite anlegen',
+      title: t('dashboard.onboarding.site.title'),
+      description: t('dashboard.onboarding.site.description'),
+      actionLabel: t('dashboard.onboarding.site.action'),
       action: () => nav.go({ view: 'sites' }),
     },
     {
       done: hasFlowWithSteps,
-      title: 'Ablauf aufgezeichnet',
-      description: 'Mindestens ein Ablauf benötigt mindestens einen Schritt.',
-      actionLabel: 'Ablauf aufzeichnen',
+      title: t('dashboard.onboarding.flow.title'),
+      description: t('dashboard.onboarding.flow.description'),
+      actionLabel: t('dashboard.onboarding.flow.action'),
       action: openFlowOnboardingTarget,
     },
     {
       done: datasets.length > 0,
-      title: 'Formular ausgefüllt',
-      description: 'Lege Inhalte, Tags und Dateien für die Veröffentlichung fest.',
-      actionLabel: 'Formular öffnen',
+      title: t('dashboard.onboarding.form.title'),
+      description: t('dashboard.onboarding.form.description'),
+      actionLabel: t('dashboard.onboarding.form.action'),
       action: () => nav.go({ view: 'forms' }),
     },
     {
       done: runs.length > 0,
-      title: 'Erste Veröffentlichung gestartet',
-      description: 'Starte mindestens einen Lauf — bei einem Erfolg verschwindet diese Checkliste.',
-      actionLabel: 'Veröffentlichung starten',
+      title: t('dashboard.onboarding.publish.title'),
+      description: t('dashboard.onboarding.publish.description'),
+      actionLabel: t('dashboard.onboarding.publish.action'),
       action: () => nav.go({ view: 'publish' }),
     },
   ];
@@ -132,8 +135,8 @@ export function Dashboard({ nav }: ViewProps) {
     <div>
       <div className="page-header">
         <div>
-          <div className="page-title">Übersicht</div>
-          <div className="page-subtitle">Der aktuelle Stand deiner Multi-Site-Veröffentlichungen.</div>
+          <div className="page-title">{t('nav.dashboard')}</div>
+          <div className="page-subtitle">{t('dashboard.subtitle')}</div>
         </div>
       </div>
 
@@ -141,8 +144,7 @@ export function Dashboard({ nav }: ViewProps) {
 
       {loading ? (
         <div className="card flex-center gap-8">
-          <Spinner /> Lade Übersicht…
-        </div>
+          <Spinner /> {t('dashboard.loading')}</div>
       ) : (
         <>
           {showOnboarding && (
@@ -152,14 +154,13 @@ export function Dashboard({ nav }: ViewProps) {
             >
               <div className="flex-between wrap gap-12 mb-16">
                 <div>
-                  <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>Willkommen bei MultiPublish!</div>
+                  <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>{t('dashboard.welcome.title')}</div>
                   <div className="muted">
-                    Erledige diese Schritte einmal — danach bist du bereit für automatisierte Veröffentlichungen.
-                  </div>
+                    {t('dashboard.welcome.text')}</div>
                 </div>
                 <Badge color={completedOnboardingSteps === onboardingSteps.length ? 'amber' : 'blue'}>
-                  {completedOnboardingSteps} von {onboardingSteps.length} erledigt
-                  {completedOnboardingSteps === onboardingSteps.length ? ' – Erfolg ausstehend' : ''}
+                  {t('dashboard.welcome.progress', { done: completedOnboardingSteps, total: onboardingSteps.length })}
+                  {completedOnboardingSteps === onboardingSteps.length ? t('dashboard.welcome.successPending') : ''}
                 </Badge>
               </div>
 
@@ -197,15 +198,15 @@ export function Dashboard({ nav }: ViewProps) {
           )}
 
           <div className="grid-3">
-            <StatCard label="Seiten" value={sites.length.toLocaleString('de-DE')} />
-            <StatCard label="Gespeicherte Einträge" value={datasets.length.toLocaleString('de-DE')} />
+            <StatCard label={t('nav.sites')} value={sites.length.toLocaleString(currentLocale())} />
+            <StatCard label={t('dashboard.stats.entries')} value={datasets.length.toLocaleString(currentLocale())} />
             <StatCard
-              label="Erfolgsquote der letzten 20 Läufe"
+              label={t('dashboard.stats.successRate')}
               value={successRate === null ? '—' : `${successRate} %`}
               detail={
                 last20.length > 0
-                  ? `${successCount} von ${last20.length} erfolgreich · ${runs.length.toLocaleString('de-DE')} Läufe gesamt`
-                  : 'Noch keine Läufe vorhanden'
+                  ? t('dashboard.stats.successDetail', { success: successCount, total: last20.length, runs: runs.length.toLocaleString(currentLocale()) })
+                  : t('dashboard.stats.noRuns')
               }
             />
           </div>
@@ -213,26 +214,23 @@ export function Dashboard({ nav }: ViewProps) {
           <div className="card mt-16" style={{ borderColor: 'var(--accent)' }}>
             <div className="flex-between wrap gap-12">
               <div>
-                <div className="card-title">Schnellstart</div>
+                <div className="card-title">{t('dashboard.quickstart.title')}</div>
                 <div className="card-meta">
-                  Wähle einen gespeicherten Eintrag und mehrere Ziel-Flows — MultiPublish arbeitet sie nacheinander ab.
-                </div>
+                  {t('dashboard.quickstart.text')}</div>
               </div>
               <button className="btn primary" onClick={() => nav.go({ view: 'publish' })}>
-                Jetzt veröffentlichen
-              </button>
+                {t('dashboard.quickstart.action')}</button>
             </div>
           </div>
 
           <div className="card">
             <div className="card-header mb-8">
-              <div className="card-title">Letzte Läufe</div>
+              <div className="card-title">{t('dashboard.latestRuns.title')}</div>
               <button className="btn ghost small" onClick={() => nav.go({ view: 'history' })}>
-                Alle anzeigen
-              </button>
+                {t('dashboard.latestRuns.showAll')}</button>
             </div>
             {latestRuns.length === 0 ? (
-              <div className="muted">Noch keine Läufe vorhanden.</div>
+              <div className="muted">{t('dashboard.latestRuns.empty')}</div>
             ) : (
               latestRuns.map((run, index) => (
                 <div
@@ -246,7 +244,7 @@ export function Dashboard({ nav }: ViewProps) {
                   <div className="grow" style={{ minWidth: 0 }}>
                     <div className="flex-center gap-8 wrap">
                       <span className="mono faint">
-                        {new Date(run.startedAt).toLocaleString('de-DE')}
+                        {new Date(run.startedAt).toLocaleString(currentLocale())}
                       </span>
                       <strong>{run.datasetTitle}</strong>
                     </div>

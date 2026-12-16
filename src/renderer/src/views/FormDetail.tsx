@@ -4,31 +4,32 @@ import { STANDARD_FORM_FIELDS } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Spinner } from '../components';
 import { clearDirtyGuard, setDirtyGuard } from '../dirtyGuard';
-import { IMAGE_ROLE_ORDER, IMAGE_ROLE_SHORT_LABELS, imageRoleOf } from './EntryForm';
+import { IMAGE_ROLE_ORDER, imageRoleOf, imageRoleShortLabel } from './EntryForm';
 import type { ImageRole } from './EntryForm';
+import { staticT as t, staticTp, useI18n, currentLocale } from '../i18n';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 function formatDate(value: string): string {
-  return new Date(value).toLocaleString('de-DE');
+  return new Date(value).toLocaleString(currentLocale());
 }
 
 function fieldCountLabel(count: number): string {
-  return count === 1 ? '1 Feld' : `${count} Felder`;
+  return staticTp('count.field', count);
 }
 
 function entryCountLabel(count: number): string {
-  return count === 1 ? '1 gespeicherter Eintrag' : `${count} gespeicherte Einträge`;
+  return staticTp('count.entry', count);
 }
 
 function fileCountLabel(count: number): string {
-  return count === 1 ? '1 Datei' : `${count} Dateien`;
+  return staticTp('count.file', count);
 }
 
 function tagCountLabel(count: number): string {
-  return count === 1 ? '1 Tag' : `${count} Tags`;
+  return staticTp('count.tag', count);
 }
 
 /**
@@ -37,6 +38,7 @@ function tagCountLabel(count: number): string {
  * Eintrag keine Bilder hat.
  */
 function ImageRoleBadges({ files }: { files: DatasetFile[] }) {
+  const { t, tp, locale } = useI18n();
   const counts = new Map<ImageRole, number>();
   for (const file of files) {
     if (file.kind !== 'image') continue;
@@ -49,7 +51,7 @@ function ImageRoleBadges({ files }: { files: DatasetFile[] }) {
     <div className="flex wrap gap-4 mt-8">
       {IMAGE_ROLE_ORDER.filter((role) => counts.has(role)).map((role) => (
         <Badge key={role} color="blue">
-          {IMAGE_ROLE_SHORT_LABELS[role]} ×{counts.get(role)}
+          {imageRoleShortLabel(role)} ×{counts.get(role)}
         </Badge>
       ))}
     </div>
@@ -69,22 +71,22 @@ function isCustomField(field: FormFieldDef): boolean {
 }
 
 function fieldDescription(field: FormFieldDef): string {
-  if (isCustomField(field)) return 'Eigenes einzeiliges Textfeld';
+  if (isCustomField(field)) return t('fields.description.custom');
   switch (field.key) {
     case 'title':
-      return 'Der Name oder Titel des Eintrags';
+      return t('fields.description.title');
     case 'shortDescription':
-      return 'Eine kurze Zusammenfassung für Listen und Vorschauen';
+      return t('fields.description.shortDescription');
     case 'description':
-      return 'Ein ausführlicher Beschreibungstext';
+      return t('fields.description.description');
     case 'tags':
-      return 'Schlagworte, zum Beispiel „Halterung“ oder „Weihnachten“';
+      return t('fields.description.tags');
     case 'images':
-      return 'Bilder für Vorschauen und Galerien';
+      return t('fields.description.images');
     case 'files':
-      return '3D-Modelle, Druckdateien und sonstige Dateien';
+      return t('fields.description.files');
     default:
-      return 'Feld aus der Standard-Auswahl';
+      return t('fields.description.default');
   }
 }
 
@@ -99,7 +101,7 @@ export function createDefaultFormFields(): FormFieldDef[] {
 /** Gemeinsame Prüfung für Erstellen und Bearbeiten von Formularen. */
 export function validateFormFields(fields: FormFieldDef[]): string | null {
   if (fields.length === 0) {
-    return 'Bitte wähle mindestens ein Feld für das Formular aus.';
+    return t('validation.chooseAtLeastOneField');
   }
 
   const seenKeys = new Set<string>();
@@ -107,15 +109,15 @@ export function validateFormFields(fields: FormFieldDef[]): string | null {
   for (const field of fields) {
     const key = field.key.trim().toLowerCase();
     const label = field.label.trim().toLowerCase();
-    if (!key) return 'Eines der Felder ist unvollständig. Bitte entferne es und lege es neu an.';
-    if (!label) return 'Jedes Feld braucht einen Namen.';
-    if (seenKeys.has(key)) return `Das Feld „${field.label}“ ist doppelt vorhanden.`;
-    if (seenLabels.has(label)) return `Es gibt bereits ein Feld mit dem Namen „${field.label}“.`;
+    if (!key) return t('validation.incompleteField');
+    if (!label) return t('validation.fieldNeedsName');
+    if (seenKeys.has(key)) return t('validation.duplicateField', { name: field.label });
+    if (seenLabels.has(label)) return t('validation.duplicateFieldName', { name: field.label });
     seenKeys.add(key);
     seenLabels.add(label);
 
     if (field.key.startsWith('custom:') && field.key.slice('custom:'.length).trim().length === 0) {
-      return 'Ein eigenes Feld hat keinen Namen. Bitte entferne es oder lege es erneut an.';
+      return t('validation.customFieldNoName');
     }
   }
 
@@ -131,6 +133,7 @@ export function FormFieldsEditor(props: {
   onChange: (fields: FormFieldDef[]) => void;
   disabled?: boolean;
 }) {
+  const { t, tp, locale } = useI18n();
   const [customName, setCustomName] = useState('');
   const [customError, setCustomError] = useState<string | null>(null);
   const disabled = props.disabled ?? false;
@@ -171,17 +174,17 @@ export function FormFieldsEditor(props: {
     if (disabled) return;
     const name = customName.trim().replace(/\s+/g, ' ');
     if (!name) {
-      setCustomError('Bitte gib zuerst einen Namen für das eigene Textfeld ein.');
+      setCustomError(t('validation.customNameRequired'));
       return;
     }
 
     const key = `custom:${name}`;
     if (props.fields.some((field) => field.key.toLowerCase() === key.toLowerCase())) {
-      setCustomError(`Das eigene Feld „${name}“ ist bereits vorhanden.`);
+      setCustomError(t('validation.duplicateFieldName', { name }));
       return;
     }
     if (props.fields.some((field) => field.label.trim().toLowerCase() === name.toLowerCase())) {
-      setCustomError(`Es gibt bereits ein Feld mit dem Namen „${name}“.`);
+      setCustomError(t('validation.duplicateFieldName', { name: name }));
       return;
     }
 
@@ -201,21 +204,20 @@ export function FormFieldsEditor(props: {
   return (
     <div>
       <div className="faint mb-8">
-        Lege fest, welche Felder dieses Formular hat. Mit den Pfeilen änderst du die Reihenfolge beim Ausfüllen.
-      </div>
+        {t('formDetail.fields.intro')}</div>
 
       {props.fields.length === 0 ? (
-        <div className="faint mb-8">Noch keine Felder ausgewählt.</div>
+        <div className="faint mb-8">{t('formDetail.fields.empty')}</div>
       ) : (
         <div className="step-list mb-8">
           {props.fields.map((field, index) => (
             <div className="step-item" key={field.key}>
-              <label className="flex-center gap-8" title="Häkchen entfernen, um dieses Feld aus dem Formular zu nehmen">
+              <label className="flex-center gap-8" title={t('formDetail.fields.removeHint')}>
                 <input
                   type="checkbox"
                   checked
                   disabled={disabled}
-                  aria-label={`${field.label} im Formular verwenden`}
+                  aria-label={t('formDetail.fields.use', { label: field.label })}
                   onChange={(event) => {
                     if (!event.target.checked) removeField(index);
                   }}
@@ -224,8 +226,8 @@ export function FormFieldsEditor(props: {
               <div className="grow" style={{ minWidth: 0 }}>
                 <div className="flex-center gap-8 wrap">
                   <strong>{field.label}</strong>
-                  {field.required && <Badge color="amber">Pflichtfeld</Badge>}
-                  {isCustomField(field) && <Badge>Eigenes Textfeld</Badge>}
+                  {field.required && <Badge color="amber">{t('common.requiredField')}</Badge>}
+                  {isCustomField(field) && <Badge>{t('fields.customBadge')}</Badge>}
                 </div>
                 <div className="faint">{fieldDescription(field)}</div>
               </div>
@@ -236,16 +238,15 @@ export function FormFieldsEditor(props: {
                   disabled={disabled}
                   onChange={(event) => patchField(index, { required: event.target.checked })}
                 />
-                Pflichtfeld
-              </label>
+                {t('common.requiredField')}</label>
               <div className="step-actions">
                 <button
                   type="button"
                   className="btn small ghost"
                   onClick={() => moveField(index, -1)}
                   disabled={disabled || index === 0}
-                  title="Feld nach oben verschieben"
-                  aria-label={`${field.label} nach oben verschieben`}
+                  title={t('formDetail.fields.moveUpTitle')}
+                  aria-label={t('formDetail.fields.moveUp', { label: field.label })}
                 >
                   ↑
                 </button>
@@ -254,8 +255,8 @@ export function FormFieldsEditor(props: {
                   className="btn small ghost"
                   onClick={() => moveField(index, 1)}
                   disabled={disabled || index === props.fields.length - 1}
-                  title="Feld nach unten verschieben"
-                  aria-label={`${field.label} nach unten verschieben`}
+                  title={t('formDetail.fields.moveDownTitle')}
+                  aria-label={t('formDetail.fields.moveDown', { label: field.label })}
                 >
                   ↓
                 </button>
@@ -267,7 +268,7 @@ export function FormFieldsEditor(props: {
 
       {unusedStandardFields.length > 0 && (
         <div className="mt-16">
-          <div className="faint mb-8">Weitere Standardfelder hinzufügen</div>
+          <div className="faint mb-8">{t('formDetail.fields.addStandard')}</div>
           <div className="flex wrap gap-12">
             {unusedStandardFields.map((field) => (
               <label className="flex-center gap-4" key={field.key}>
@@ -289,8 +290,8 @@ export function FormFieldsEditor(props: {
       <hr className="divider" />
 
       <Field
-        label="Eigenes Textfeld hinzufügen"
-        hint="Zum Beispiel „Material“, „Druckzeit“ oder „Macher“. Das Feld erscheint beim Ausfüllen als normale Textzeile."
+        label={t('formDetail.custom.addLabel')}
+        hint={t('formDetail.custom.hint')}
       >
         <div className="flex gap-8">
           <input
@@ -307,7 +308,7 @@ export function FormFieldsEditor(props: {
                 addCustomField();
               }
             }}
-            placeholder="Name des eigenen Textfelds"
+            placeholder={t('formDetail.custom.placeholder')}
           />
           <button
             type="button"
@@ -315,8 +316,7 @@ export function FormFieldsEditor(props: {
             onClick={addCustomField}
             disabled={disabled || customName.trim().length === 0}
           >
-            + Hinzufügen
-          </button>
+            {t('formDetail.custom.add')}</button>
         </div>
         {customError && (
           <div className="faint mt-8" style={{ color: 'var(--red)' }}>
@@ -329,6 +329,7 @@ export function FormFieldsEditor(props: {
 }
 
 export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
+  const { t, tp, locale } = useI18n();
   const [savedForm, setSavedForm] = useState<FormTemplate | null>(null);
   const [draft, setDraft] = useState<FormTemplate | null>(null);
   const [entries, setEntries] = useState<Dataset[]>([]);
@@ -367,14 +368,14 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
         if (cancelled) return;
 
         if (!form) {
-          setError('Das Formular wurde nicht gefunden.');
+          setError(t('formDetail.notFound.error'));
         } else {
           setSavedForm(form);
           setDraft(form);
           setEntries(datasets.filter((entry) => entry.formId === formId));
         }
       } catch (err) {
-        if (!cancelled) setError(`Das Formular konnte nicht geladen werden: ${errorMessage(err)}`);
+        if (!cancelled) setError(t('errors.formLoad', { error: errorMessage(err) }));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -429,7 +430,7 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
     if (!current || saving || !dirty) return;
 
     if (!current.name.trim()) {
-      setError('Bitte gib dem Formular einen Namen.');
+      setError(t('validation.formNameRequired'));
       return;
     }
     const fieldsError = validateFormFields(current.fields);
@@ -459,7 +460,7 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
       }
       flashSavedBadge();
     } catch (err) {
-      setError(`Das Formular konnte nicht gespeichert werden: ${errorMessage(err)}`);
+      setError(t('errors.formSave', { error: errorMessage(err) }));
     } finally {
       setSaving(false);
     }
@@ -474,7 +475,7 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
     try {
       const created = await window.multifile.createDataset({
         formId: form.id,
-        title: 'Neuer Eintrag',
+        title: t('formDetail.newEntryTitle'),
         description: '',
         tags: [],
         files: [],
@@ -490,14 +491,14 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
         }
       } catch (linkError) {
         setError(
-          `Der Eintrag wurde angelegt, konnte aber nicht mit dem Formular verknüpft werden: ${errorMessage(linkError)}`,
+          t('errors.entryLink', { error: errorMessage(linkError) }),
         );
         return;
       }
 
       nav.go({ view: 'entryEditor', formId: form.id, datasetId: linked.id });
     } catch (err) {
-      setError(`Der Eintrag konnte nicht erstellt werden: ${errorMessage(err)}`);
+      setError(t('errors.entryCreate', { error: errorMessage(err) }));
     } finally {
       setCreatingEntry(false);
     }
@@ -515,7 +516,7 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
       setEntryToDelete(null);
     } catch (err) {
       setEntryToDelete(null);
-      setError(`Der Eintrag konnte nicht gelöscht werden: ${errorMessage(err)}`);
+      setError(t('errors.entryDelete', { error: errorMessage(err) }));
     } finally {
       setDeletingEntry(false);
     }
@@ -523,8 +524,7 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
 
   const backButton = (
     <button type="button" className="btn ghost mb-16" onClick={() => nav.goBack()}>
-      ← Zurück
-    </button>
+      {t('common.back')}</button>
   );
 
   if (loading) {
@@ -533,7 +533,7 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
         {backButton}
         <div className="card flex-center gap-8">
           <Spinner />
-          <span className="muted">Formular wird geladen…</span>
+          <span className="muted">{t('formDetail.loading')}</span>
         </div>
       </div>
     );
@@ -546,12 +546,11 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
         {error && <ErrorBox message={error} onClose={() => setError(null)} />}
         <EmptyState
           icon="📋"
-          title="Formular nicht gefunden"
-          text="Das angeforderte Formular existiert nicht mehr oder konnte nicht geladen werden."
+          title={t('formDetail.notFound.title')}
+          text={t('formDetail.notFound.text')}
           action={
             <button type="button" className="btn" onClick={() => nav.go({ view: 'forms' })}>
-              Zur Formularübersicht
-            </button>
+              {t('formDetail.notFound.action')}</button>
           }
         />
       </div>
@@ -565,22 +564,21 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
       <div className="page-header">
         <div>
           <div className="flex-center gap-8 wrap">
-            <div className="page-title">{draft.name.trim() || 'Formular ohne Namen'}</div>
+            <div className="page-title">{draft.name.trim() || t('formDetail.unnamed')}</div>
             {dirty ? (
-              <Badge color="amber">Ungespeichert</Badge>
+              <Badge color="amber">{t('common.unsaved')}</Badge>
             ) : (
-              showSavedBadge && <Badge color="green">Gespeichert</Badge>
+              showSavedBadge && <Badge color="green">{t('common.saved')}</Badge>
             )}
           </div>
           <div className="page-subtitle">
-            {fieldCountLabel(draft.fields.length)} · {entryCountLabel(entries.length)} · Zuletzt geändert:{' '}
-            {formatDate(draft.updatedAt)}
+            {fieldCountLabel(draft.fields.length)} · {entryCountLabel(entries.length)} · {t('common.lastChanged', { date: formatDate(draft.updatedAt) })}
           </div>
         </div>
         <div className="actions">
           <button type="button" className="btn primary" onClick={() => void saveForm()} disabled={!dirty || saving}>
             {saving && <Spinner />}
-            {saving ? 'Speichere…' : 'Formular speichern'}
+            {saving ? 'Speichere…' : t('formDetail.save')}
           </button>
         </div>
       </div>
@@ -590,30 +588,30 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
       <div className="card">
         <div className="card-header mb-16">
           <div>
-            <div className="card-title">Formular bearbeiten</div>
-            <div className="card-meta">Name, Beschreibung und Felder dieser Vorlage</div>
+            <div className="card-title">{t('formDetail.edit.title')}</div>
+            <div className="card-meta">{t('formDetail.edit.subtitle')}</div>
           </div>
         </div>
 
-        <Field label="Name des Formulars">
+        <Field label={t('forms.name')}>
           <input
             className="input"
             value={draft.name}
             onChange={(event) => patchDraft({ name: event.target.value })}
-            placeholder="z. B. 3D-Modell für Printables"
+            placeholder={t('forms.name.placeholder')}
           />
         </Field>
 
         <Field
-          label="Beschreibung (optional)"
-          hint="Nur für dich zur Orientierung, zum Beispiel wofür dieses Formular gedacht ist."
+          label={t('forms.description')}
+          hint={t('forms.description.hint')}
         >
           <textarea
             className="textarea"
             rows={3}
             value={draft.description ?? ''}
             onChange={(event) => patchDraft({ description: event.target.value })}
-            placeholder="Wofür benutzt du dieses Formular?"
+            placeholder={t('forms.description.placeholder')}
           />
         </Field>
 
@@ -624,28 +622,26 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
 
       <div className="flex-between mt-24 mb-8 wrap gap-8">
         <h3 className="section-title" style={{ margin: 0 }}>
-          Gespeicherte Einträge
-        </h3>
+          {t('dashboard.stats.entries')}</h3>
         <button
           type="button"
           className="btn primary"
           onClick={() => void createEntry()}
           disabled={creatingEntry || dirty}
-          title={dirty ? 'Speichere zuerst die Änderungen am Formular' : undefined}
+          title={dirty ? t('formDetail.saveBeforeEntryTitle') : undefined}
         >
           {creatingEntry && <Spinner />}
-          + Neuer Eintrag
-        </button>
+          {t('formDetail.newEntry')}</button>
       </div>
       {dirty && (
-        <div className="faint mb-8">Speichere zuerst die Änderungen am Formular, bevor du einen neuen Eintrag anlegst.</div>
+        <div className="faint mb-8">{t('formDetail.saveBeforeEntry')}</div>
       )}
 
       {sortedEntries.length === 0 ? (
         <EmptyState
           icon="📝"
-          title="Noch keine Einträge"
-          text="Lege einen Eintrag an und fülle dieses Formular aus. Danach kannst du den Eintrag beim Veröffentlichen verwenden."
+          title={t('formDetail.noEntries.title')}
+          text={t('formDetail.noEntries.text')}
           action={
             <button
               type="button"
@@ -654,8 +650,7 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
               disabled={creatingEntry || dirty}
             >
               {creatingEntry && <Spinner />}
-              Ersten Eintrag anlegen
-            </button>
+              {t('formDetail.noEntries.action')}</button>
           }
         />
       ) : (
@@ -663,9 +658,9 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
           <div className="card" key={entry.id}>
             <div className="card-header">
               <div>
-                <div className="card-title">{entry.title.trim() || 'Ohne Titel'}</div>
+                <div className="card-title">{entry.title.trim() || t('common.noTitle')}</div>
                 <div className="card-meta">
-                  Zuletzt geändert: {formatDate(entry.updatedAt)} · {fileCountLabel(entry.files.length)} ·{' '}
+                  {t('common.lastChanged', { date: formatDate(entry.updatedAt) })} · {fileCountLabel(entry.files.length)} ·{' '}
                   {tagCountLabel(entry.tags.length)}
                 </div>
                 <ImageRoleBadges files={entry.files} />
@@ -676,11 +671,9 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
                   className="btn small"
                   onClick={() => nav.go({ view: 'entryEditor', formId, datasetId: entry.id })}
                 >
-                  Bearbeiten
-                </button>
+                  {t('common.edit')}</button>
                 <button type="button" className="btn small danger" onClick={() => setEntryToDelete(entry)}>
-                  Löschen
-                </button>
+                  {t('common.delete')}</button>
               </div>
             </div>
           </div>
@@ -689,9 +682,9 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
 
       {entryToDelete && (
         <ConfirmDialog
-          title="Eintrag löschen"
-          message={`Möchtest du den Eintrag „${entryToDelete.title.trim() || 'Ohne Titel'}“ wirklich löschen? Alle zugehörigen Dateien werden ebenfalls entfernt.`}
-          confirmLabel={deletingEntry ? 'Lösche…' : 'Löschen'}
+          title={t('formDetail.deleteEntry.title')}
+          message={t('confirm.deleteEntry', { name: entryToDelete.title.trim() || 'Ohne Titel' })}
+          confirmLabel={deletingEntry ? t('common.deleting') : t('common.delete')}
           danger
           onConfirm={() => void confirmDeleteEntry()}
           onCancel={() => setEntryToDelete(null)}

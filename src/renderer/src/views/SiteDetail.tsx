@@ -3,6 +3,7 @@ import type { Flow, Site, SiteSessionStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { setDirtyGuard, clearDirtyGuard } from '../dirtyGuard';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
+import { staticT as t, staticTp, useI18n, currentLocale } from '../i18n';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -14,33 +15,34 @@ function isHttpUrl(value: string): boolean {
 
 function validateSiteInput(name: string, baseUrl: string, loginUrl: string): string | null {
   if (!name.trim() || !baseUrl.trim() || !loginUrl.trim()) {
-    return 'Bitte fülle alle Felder aus.';
+    return t('validation.fillAllFields');
   }
   if (!isHttpUrl(baseUrl) || !isHttpUrl(loginUrl)) {
-    return 'Basis-URL und Login-URL müssen mit http:// oder https:// beginnen.';
+    return t('validation.httpUrls');
   }
   return null;
 }
 
 function validateFlowInput(name: string, startUrl: string): string | null {
   if (!name.trim() || !startUrl.trim()) {
-    return 'Bitte fülle alle Felder aus.';
+    return t('validation.fillAllFields');
   }
   if (!isHttpUrl(startUrl)) {
-    return 'Die Start-URL muss mit http:// oder https:// beginnen.';
+    return t('validation.startHttpUrl');
   }
   return null;
 }
 
 function formatDate(value: string): string {
-  return new Date(value).toLocaleString('de-DE');
+  return new Date(value).toLocaleString(currentLocale());
 }
 
 function stepCountLabel(count: number): string {
-  return count === 1 ? '1 Schritt' : `${count} Schritte`;
+  return staticTp('count.step', count);
 }
 
 function LoginStatusBadge({ status, loading }: { status?: SiteSessionStatus; loading?: boolean }) {
+  const { t, tp, locale } = useI18n();
   if (loading || status?.checking) {
     return (
       <Badge>
@@ -48,15 +50,16 @@ function LoginStatusBadge({ status, loading }: { status?: SiteSessionStatus; loa
       </Badge>
     );
   }
-  if (status?.loggedIn === 'yes') return <Badge color="green">Angemeldet</Badge>;
+  if (status?.loggedIn === 'yes') return <Badge color="green">{t('sites.loggedIn')}</Badge>;
   return (
-    <span title="Genau wissen wir es erst, wenn du den Browser öffnest">
-      <Badge color="amber">Nicht eingeloggt?</Badge>
+    <span title={t('sites.loginUnknownHint')}>
+      <Badge color="amber">{t('sites.notLoggedIn')}</Badge>
     </span>
   );
 }
 
 export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
+  const { t, tp, locale } = useI18n();
   const [site, setSite] = useState<Site | null>(null);
   const [status, setStatus] = useState<SiteSessionStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -106,7 +109,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         const sites = await window.multifile.listSites();
         const found = sites.find((candidate) => candidate.id === siteId);
         if (!found) {
-          throw new Error('Die angeforderte Seite wurde nicht gefunden.');
+          throw new Error(t('siteDetail.notFound.error'));
         }
         if (cancelled) return;
         setSite(found);
@@ -114,7 +117,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       } catch (err) {
         siteLoadFailed = true;
         if (!cancelled) {
-          setError(`Seite konnte nicht geladen werden: ${errorMessage(err)}`);
+          setError(t('errors.siteLoad', { error: errorMessage(err) }));
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -133,7 +136,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         if (isCurrent()) {
           setStatus(null);
           if (!siteLoadFailed) {
-            setError(`Anmeldestatus konnte nicht geladen werden: ${errorMessage(err)}`);
+            setError(t('errors.sessionStatusLoad', { error: errorMessage(err) }));
           }
         }
       } finally {
@@ -172,7 +175,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
     } catch (err) {
       if (isCurrent()) {
         setStatus(null);
-        setError(`Anmeldestatus konnte nicht aktualisiert werden: ${errorMessage(err)}`);
+        setError(t('errors.sessionStatusRefresh', { error: errorMessage(err) }));
       }
     } finally {
       if (isCurrent()) setStatusLoading(false);
@@ -187,7 +190,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       await window.multifile.openLogin(siteId);
       await refreshSessionStatus();
     } catch (err) {
-      setError(`Login konnte nicht geöffnet werden: ${errorMessage(err)}`);
+      setError(t('errors.loginOpen', { error: errorMessage(err) }));
     } finally {
       setOpeningLogin(false);
     }
@@ -201,7 +204,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       await window.multifile.closeBrowser(siteId);
       await refreshSessionStatus();
     } catch (err) {
-      setError(`Browser konnte nicht geschlossen werden: ${errorMessage(err)}`);
+      setError(t('errors.browserClose', { error: errorMessage(err) }));
     } finally {
       setClosingBrowser(false);
     }
@@ -222,7 +225,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       setNotes(updated.notes ?? '');
       setNotesSaved(true);
     } catch (err) {
-      setError(`Notizen konnten nicht gespeichert werden: ${errorMessage(err)}`);
+      setError(t('errors.notesSave', { error: errorMessage(err) }));
     } finally {
       setSavingNotes(false);
     }
@@ -259,7 +262,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       setSite(updated);
       setEditOpen(false);
     } catch (err) {
-      setEditError(`Änderungen konnten nicht gespeichert werden: ${errorMessage(err)}`);
+      setEditError(t('errors.changesSave', { error: errorMessage(err) }));
     } finally {
       setSavingEdit(false);
     }
@@ -300,7 +303,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       setCreateFlowOpen(false);
       nav.go({ view: 'flowEditor', siteId, flowId: flow.id });
     } catch (err) {
-      setFlowError(`Ablauf konnte nicht erstellt werden: ${errorMessage(err)}`);
+      setFlowError(t('errors.flowCreate', { error: errorMessage(err) }));
     } finally {
       setCreatingFlow(false);
     }
@@ -330,7 +333,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       const updated = await window.multifile.saveFlow(siteId, copy);
       setSite(updated);
     } catch (err) {
-      setError(`Ablauf konnte nicht dupliziert werden: ${errorMessage(err)}`);
+      setError(t('errors.flowDuplicate', { error: errorMessage(err) }));
     } finally {
       setDuplicatingFlowId(null);
     }
@@ -348,7 +351,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       setFlowToDelete(null);
     } catch (err) {
       setFlowToDelete(null);
-      setError(`Ablauf konnte nicht gelöscht werden: ${errorMessage(err)}`);
+      setError(t('errors.flowDelete', { error: errorMessage(err) }));
     } finally {
       setDeletingFlow(false);
     }
@@ -356,8 +359,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
 
   const backButton = (
     <button className="btn ghost mb-16" onClick={() => nav.goBack()}>
-      ← Zurück
-    </button>
+      {t('common.back')}</button>
   );
 
   if (loading) {
@@ -367,7 +369,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         <div className="card">
           <div className="flex-center gap-8">
             <Spinner />
-            <span className="muted">Seite wird geladen…</span>
+            <span className="muted">{t('siteDetail.loading')}</span>
           </div>
         </div>
       </div>
@@ -381,12 +383,11 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         {error && <ErrorBox message={error} onClose={() => setError(null)} />}
         <EmptyState
           icon="🌐"
-          title="Seite nicht gefunden"
-          text="Die angeforderte Seite existiert nicht mehr oder konnte nicht geladen werden."
+          title={t('siteDetail.notFound.title')}
+          text={t('siteDetail.notFound.text')}
           action={
             <button className="btn" onClick={() => nav.go({ view: 'sites' })}>
-              Zur Seitenübersicht
-            </button>
+              {t('siteDetail.notFound.action')}</button>
           }
         />
       </div>
@@ -406,20 +407,19 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         </div>
         <div className="actions">
           <button className="btn" onClick={openEditModal}>
-            Bearbeiten
-          </button>
+            {t('common.edit')}</button>
           <button className="btn primary" onClick={() => void handleOpenLogin()} disabled={openingLogin}>
             {openingLogin && <Spinner />}
-            {openingLogin ? 'Öffne…' : 'Login öffnen'}
+            {openingLogin ? t('siteDetail.openingLogin') : t('siteDetail.openLogin')}
           </button>
           <button
             className="btn"
             onClick={() => void handleCloseBrowser()}
             disabled={closingBrowser || status?.browserOpen === false}
-            title="Der Login bleibt im Profil gespeichert"
+            title={t('siteDetail.closeBrowserHint')}
           >
             {closingBrowser && <Spinner />}
-            {closingBrowser ? 'Schließe…' : 'Browser schließen'}
+            {closingBrowser ? t('siteDetail.closingBrowser') : t('siteDetail.closeBrowser')}
           </button>
         </div>
       </div>
@@ -429,31 +429,31 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       <div className="card">
         <div className="card-header">
           <div>
-            <div className="card-title">Informationen</div>
-            <div className="card-meta">Anmeldung und Notizen dieser Seite</div>
+            <div className="card-title">{t('siteDetail.info.title')}</div>
+            <div className="card-meta">{t('siteDetail.info.subtitle')}</div>
           </div>
           <LoginStatusBadge status={status ?? undefined} loading={statusLoading} />
         </div>
 
         <div className="grid-2 mt-16">
           <div>
-            <div className="faint">Login-URL</div>
+            <div className="faint">{t('sites.loginUrl')}</div>
             <div className="mono" style={{ overflowWrap: 'anywhere' }}>
               {site.loginUrl}
             </div>
           </div>
           <div>
-            <div className="faint">Erstellt am</div>
+            <div className="faint">{t('siteDetail.createdAt')}</div>
             <div>{formatDate(site.createdAt)}</div>
           </div>
           <div>
-            <div className="faint">Anmeldestatus</div>
+            <div className="faint">{t('siteDetail.sessionStatus')}</div>
             <div className="mt-8">
               <LoginStatusBadge status={status ?? undefined} loading={statusLoading} />
             </div>
           </div>
           <div>
-            <div className="faint">Basis-URL</div>
+            <div className="faint">{t('sites.baseUrl')}</div>
             <div className="mono" style={{ overflowWrap: 'anywhere' }}>
               {site.baseUrl}
             </div>
@@ -462,7 +462,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
 
         <hr className="divider" />
 
-        <Field label="Notizen" hint="Halte Besonderheiten, manuelle Schritte oder Hinweise zum Login für diese Seite fest.">
+        <Field label={t('siteDetail.notes')} hint={t('siteDetail.notes.hint')}>
           <textarea
             className="textarea"
             value={notes}
@@ -470,16 +470,16 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
               setNotes(e.target.value);
               setNotesSaved(false);
             }}
-            placeholder="Optionale Notizen zu dieser Seite…"
+            placeholder={t('siteDetail.notes.placeholder')}
             rows={4}
           />
         </Field>
         <div className="flex-center gap-8">
           <button className="btn" onClick={() => void saveNotes()} disabled={!notesDirty || savingNotes}>
             {savingNotes && <Spinner />}
-            {savingNotes ? 'Speichere…' : 'Notizen speichern'}
+            {savingNotes ? 'Speichere…' : t('siteDetail.notes.save')}
           </button>
-          {notesSaved && !notesDirty && <span className="faint">Gespeichert</span>}
+          {notesSaved && !notesDirty && <span className="faint">{t('common.saved')}</span>}
         </div>
       </div>
 
@@ -487,34 +487,29 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         <div className="card" style={{ borderColor: 'var(--amber)', background: 'var(--amber-dim)' }}>
           <div className="flex-between gap-16 wrap">
             <div className="grow">
-              Wichtig: Logge dich zuerst ein, bevor du Abläufe aufzeichnest — sonst wird der Login statt des Uploads aufgezeichnet.
-            </div>
+              {t('siteDetail.loginWarning')}</div>
             <button className="btn primary" onClick={() => void handleOpenLogin()} disabled={openingLogin}>
               {openingLogin && <Spinner />}
-              Jetzt einloggen
-            </button>
+              {t('siteDetail.loginNow')}</button>
           </div>
         </div>
       )}
 
       <div className="flex-between mt-24 mb-8">
         <h3 className="section-title" style={{ margin: 0 }}>
-          Abläufe
-        </h3>
+          {t('siteDetail.flows')}</h3>
         <button className="btn primary" onClick={openCreateFlowModal}>
-          + Neuer Ablauf
-        </button>
+          {t('siteDetail.newFlow')}</button>
       </div>
 
       {site.flows.length === 0 ? (
         <EmptyState
           icon="⚙️"
-          title="Noch keine Abläufe"
-          text="Ein Ablauf ist eine aufgezeichnete Klickfolge, die MultiPublish später automatisch auf dieser Seite ausführt – zum Beispiel Formular öffnen, Felder ausfüllen, Dateien hochladen und veröffentlichen. Lege zuerst einen Ablauf mit der Upload-URL an und ergänze dann die Schritte im Editor."
+          title={t('siteDetail.noFlows.title')}
+          text={t('siteDetail.noFlows.text')}
           action={
             <button className="btn primary" onClick={openCreateFlowModal}>
-              Ersten Ablauf anlegen
-            </button>
+              {t('siteDetail.noFlows.action')}</button>
           }
         />
       ) : (
@@ -525,7 +520,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
                 <div className="flex-center gap-8 wrap">
                   <div className="card-title">{flow.name}</div>
                   <Badge color={flow.autoSubmit ? 'green' : undefined}>
-                    {flow.autoSubmit ? 'Auto-Submit' : 'Manueller Submit'}
+                    {flow.autoSubmit ? t('siteDetail.autoSubmit') : t('siteDetail.manualSubmit')}
                   </Badge>
                 </div>
                 <div className="card-meta mono" style={{ overflowWrap: 'anywhere' }}>
@@ -537,18 +532,16 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
               </div>
               <div className="card-actions">
                 <button className="btn small" onClick={() => nav.go({ view: 'flowEditor', siteId, flowId: flow.id })}>
-                  Bearbeiten
-                </button>
+                  {t('common.edit')}</button>
                 <button
                   className="btn small"
                   onClick={() => void duplicateFlow(flow)}
                   disabled={duplicatingFlowId !== null}
                 >
-                  {duplicatingFlowId === flow.id ? 'Dupliziere…' : 'Duplizieren'}
+                  {duplicatingFlowId === flow.id ? t('common.duplicating') : t('common.duplicate')}
                 </button>
                 <button className="btn small danger" onClick={() => setFlowToDelete(flow)}>
-                  Löschen
-                </button>
+                  {t('common.delete')}</button>
               </div>
             </div>
           </div>
@@ -557,33 +550,32 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
 
       {editOpen && (
         <Modal
-          title="Seite bearbeiten"
+          title={t('siteDetail.editModal.title')}
           onClose={() => {
             if (!savingEdit) setEditOpen(false);
           }}
           footer={
             <>
               <button className="btn ghost" onClick={() => setEditOpen(false)} disabled={savingEdit}>
-                Abbrechen
-              </button>
+                {t('common.cancel')}</button>
               <button className="btn primary" onClick={() => void submitEdit()} disabled={savingEdit}>
                 {savingEdit && <Spinner />}
-                {savingEdit ? 'Speichere…' : 'Änderungen speichern'}
+                {savingEdit ? 'Speichere…' : t('siteDetail.editModal.save')}
               </button>
             </>
           }
         >
           {editError && <ErrorBox message={editError} onClose={() => setEditError(null)} />}
-          <Field label="Name">
+          <Field label={t('sites.name')}>
             <input
               className="input"
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
-              placeholder="Name der Seite"
+              placeholder={t('siteDetail.name.placeholder')}
               autoFocus
             />
           </Field>
-          <Field label="Basis-URL">
+          <Field label={t('sites.baseUrl')}>
             <input
               className="input"
               value={editBaseUrl}
@@ -591,7 +583,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
               placeholder="https://www.example.com"
             />
           </Field>
-          <Field label="Login-URL">
+          <Field label={t('sites.loginUrl')}>
             <input
               className="input"
               value={editLoginUrl}
@@ -604,33 +596,32 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
 
       {createFlowOpen && (
         <Modal
-          title="Neuen Ablauf anlegen"
+          title={t('siteDetail.createFlow.title')}
           onClose={() => {
             if (!creatingFlow) setCreateFlowOpen(false);
           }}
           footer={
             <>
               <button className="btn ghost" onClick={() => setCreateFlowOpen(false)} disabled={creatingFlow}>
-                Abbrechen
-              </button>
+                {t('common.cancel')}</button>
               <button className="btn primary" onClick={() => void submitCreateFlow()} disabled={creatingFlow}>
                 {creatingFlow && <Spinner />}
-                {creatingFlow ? 'Erstelle…' : 'Ablauf erstellen'}
+                {creatingFlow ? t('common.creating') : t('siteDetail.createFlow.action')}
               </button>
             </>
           }
         >
           {flowError && <ErrorBox message={flowError} onClose={() => setFlowError(null)} />}
-          <Field label="Name">
+          <Field label={t('sites.name')}>
             <input
               className="input"
               value={flowName}
               onChange={(e) => setFlowName(e.target.value)}
-              placeholder="z. B. Modell hochladen"
+              placeholder={t('siteDetail.flowName.placeholder')}
               autoFocus
             />
           </Field>
-          <Field label="Start-URL" hint="Die direkte Upload- oder Erstellungs-URL auf dieser Seite.">
+          <Field label={t('siteDetail.startUrl')} hint={t('siteDetail.startUrl.hint')}>
             <input
               className="input"
               value={flowStartUrl}
@@ -643,9 +634,9 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
 
       {flowToDelete && (
         <ConfirmDialog
-          title="Ablauf löschen"
-          message={`Möchtest du den Ablauf „${flowToDelete.name}“ wirklich löschen? Dieser Vorgang kann nicht rückgängig gemacht werden.`}
-          confirmLabel={deletingFlow ? 'Lösche…' : 'Löschen'}
+          title={t('siteDetail.deleteFlow.title')}
+          message={t('confirm.deleteFlow', { name: flowToDelete.name })}
+          confirmLabel={deletingFlow ? t('common.deleting') : t('common.delete')}
           danger
           onConfirm={() => void confirmDeleteFlow()}
           onCancel={() => setFlowToDelete(null)}

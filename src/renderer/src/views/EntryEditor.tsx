@@ -4,16 +4,18 @@ import type { ViewProps } from '../nav';
 import { EmptyState, ErrorBox, Spinner } from '../components';
 import { clearDirtyGuard, setDirtyGuard } from '../dirtyGuard';
 import { EntryForm, isEntryFormDirty } from './EntryForm';
+import { staticT as t, useI18n, currentLocale } from '../i18n';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 function formatDate(value: string): string {
-  return new Date(value).toLocaleString('de-DE');
+  return new Date(value).toLocaleString(currentLocale());
 }
 
 export function EntryEditor({ nav, formId, datasetId }: ViewProps & { formId: string; datasetId: string }) {
+  const { t, tp, locale } = useI18n();
   const [form, setForm] = useState<FormTemplate | null>(null);
   const [dataset, setDataset] = useState<Dataset | null>(null);
   const [loading, setLoading] = useState(true);
@@ -37,17 +39,17 @@ export function EntryEditor({ nav, formId, datasetId }: ViewProps & { formId: st
         if (cancelled) return;
 
         if (!foundForm) {
-          setError('Das Formular zu diesem Eintrag wurde nicht gefunden.');
+          setError(t('entryEditor.formMissing'));
         } else if (!foundDataset) {
-          setError('Der Eintrag wurde nicht gefunden.');
+          setError(t('entryEditor.entryMissing'));
         } else if (foundDataset.formId !== formId) {
-          setError('Dieser Eintrag gehört nicht zu diesem Formular.');
+          setError(t('entryEditor.wrongForm'));
         } else {
           setForm(foundForm);
           setDataset(foundDataset);
         }
       } catch (err) {
-        if (!cancelled) setError(`Der Eintrag konnte nicht geladen werden: ${errorMessage(err)}`);
+        if (!cancelled) setError(t('errors.entryLoad', { error: errorMessage(err) }));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -66,8 +68,7 @@ export function EntryEditor({ nav, formId, datasetId }: ViewProps & { formId: st
 
   const backButton = (
     <button type="button" className="btn ghost mb-16" onClick={() => nav.goBack()}>
-      ← Zurück
-    </button>
+      {t('common.back')}</button>
   );
 
   if (loading) {
@@ -76,7 +77,7 @@ export function EntryEditor({ nav, formId, datasetId }: ViewProps & { formId: st
         {backButton}
         <div className="card flex-center gap-8">
           <Spinner />
-          <span className="muted">Eintrag wird geladen…</span>
+          <span className="muted">{t('entryEditor.loading')}</span>
         </div>
       </div>
     );
@@ -89,12 +90,11 @@ export function EntryEditor({ nav, formId, datasetId }: ViewProps & { formId: st
         {error && <ErrorBox message={error} onClose={() => setError(null)} />}
         <EmptyState
           icon="📝"
-          title="Eintrag nicht gefunden"
-          text="Der angeforderte Eintrag existiert nicht mehr, gehört zu einem anderen Formular oder konnte nicht geladen werden."
+          title={t('entryEditor.notFound.title')}
+          text={t('entryEditor.notFound.text')}
           action={
             <button type="button" className="btn" onClick={() => nav.go({ view: 'formDetail', formId })}>
-              Zum Formular
-            </button>
+              {t('entryEditor.notFound.action')}</button>
           }
         />
       </div>
@@ -107,9 +107,9 @@ export function EntryEditor({ nav, formId, datasetId }: ViewProps & { formId: st
 
       <div className="page-header">
         <div>
-          <div className="page-title">Eintrag bearbeiten</div>
+          <div className="page-title">{t('entryEditor.title')}</div>
           <div className="page-subtitle">
-            {form.name} · Zuletzt geändert: {formatDate(dataset.updatedAt)}
+            {form.name} · {t('common.lastChanged', { date: formatDate(dataset.updatedAt) })}
           </div>
         </div>
       </div>

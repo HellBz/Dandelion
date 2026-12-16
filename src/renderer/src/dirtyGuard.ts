@@ -23,12 +23,10 @@ export function clearDirtyGuard(): void {
 }
 
 /** true = Navigation darf fortgesetzt werden */
-export function confirmNavigationIfDirty(): boolean {
+export function confirmNavigationIfDirty(message: string): boolean {
   try {
     if (currentGuard?.()) {
-      return window.confirm(
-        'Es gibt ungespeicherte Änderungen.\n\nWirklich verlassen, ohne zu speichern?',
-      );
+      return window.confirm(message);
     }
   } catch { /* bei Fehlern nicht blockieren */ }
   return true;

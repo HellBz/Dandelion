@@ -4,6 +4,7 @@ import type { ViewProps } from '../nav';
 import { Badge, EmptyState, ErrorBox, Spinner } from '../components';
 import { clearDirtyGuard, setDirtyGuard } from '../dirtyGuard';
 import { EntryForm, isEntryFormDirty } from './EntryForm';
+import { staticT as t, staticTp, useI18n, currentLocale, type TranslationKey } from '../i18n';
 
 interface FlowTarget {
   site: Site;
@@ -47,11 +48,11 @@ let activePublishSession: PublishSession | null = null;
 type WizardStep = 1 | 2 | 3 | 4;
 type DataMode = 'saved' | 'new';
 
-const WIZARD_STEPS: Array<{ step: WizardStep; label: string }> = [
-  { step: 1, label: 'Formular' },
-  { step: 2, label: 'Daten' },
-  { step: 3, label: 'Ziele' },
-  { step: 4, label: 'Senden' },
+const WIZARD_STEPS: Array<{ step: WizardStep; labelKey: TranslationKey }> = [
+  { step: 1, labelKey: 'publish.wizard.form' },
+  { step: 2, labelKey: 'publish.wizard.data' },
+  { step: 3, labelKey: 'publish.wizard.targets' },
+  { step: 4, labelKey: 'publish.wizard.send' },
 ];
 
 function runKey(datasetId: string, siteId: string, flowId: string): string {
@@ -61,34 +62,34 @@ function runKey(datasetId: string, siteId: string, flowId: string): string {
 function statusBadge(status: RunStatus) {
   switch (status) {
     case 'running':
-      return <Badge color="amber">Läuft</Badge>;
+      return <Badge color="amber">{t('status.running')}</Badge>;
     case 'waiting_user':
-      return <Badge color="amber">Wartet auf dich</Badge>;
+      return <Badge color="amber">{t('status.waitingUser')}</Badge>;
     case 'success':
-      return <Badge color="green">Erfolgreich</Badge>;
+      return <Badge color="green">{t('status.success')}</Badge>;
     case 'error':
-      return <Badge color="red">Fehler</Badge>;
+      return <Badge color="red">{t('status.error')}</Badge>;
     case 'aborted':
-      return <Badge>Abgebrochen</Badge>;
+      return <Badge>{t('status.aborted')}</Badge>;
     case 'pending':
-      return <Badge color="blue">Wartet</Badge>;
+      return <Badge color="blue">{t('status.pending')}</Badge>;
   }
 }
 
 function stepCountLabel(count: number): string {
-  return count === 1 ? '1 Schritt' : `${count} Schritte`;
+  return staticTp('count.step', count);
 }
 
 function flowCountLabel(count: number): string {
-  return count === 1 ? '1 Ablauf' : `${count} Abläufe`;
+  return staticTp('count.flow', count);
 }
 
 function targetCountLabel(count: number): string {
-  return count === 1 ? '1 Ziel' : `${count} Ziele`;
+  return staticTp('count.target', count);
 }
 
 function entryCountLabel(count: number): string {
-  return count === 1 ? '1 gespeicherter Eintrag' : `${count} gespeicherte Einträge`;
+  return staticTp('count.entry', count);
 }
 
 function completedSteps(run: PublishRun | undefined, totalSteps: number): number {
@@ -114,13 +115,13 @@ function errorText(err: unknown): string {
 function formatDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('de-DE');
+  return date.toLocaleString(currentLocale());
 }
 
 function formatLogTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleTimeString('de-DE');
+  return date.toLocaleTimeString(currentLocale());
 }
 
 function imageCount(dataset: Dataset): number {
@@ -159,7 +160,7 @@ function isFieldValueMissing(field: FormFieldDef, dataset: Dataset): boolean {
 function missingRequiredField(form: FormTemplate, dataset: Dataset): FormFieldDef | null {
   const titleField = form.fields.find((field) => field.key === 'title');
   if (dataset.title.trim().length === 0) {
-    return titleField ?? { key: 'title', kind: 'text', label: 'Titel', required: true };
+    return titleField ?? { key: 'title', kind: 'text', label: t('fields.standard.title'), required: true };
   }
 
   for (const field of form.fields) {
@@ -170,7 +171,7 @@ function missingRequiredField(form: FormTemplate, dataset: Dataset): FormFieldDe
 }
 
 function missingFieldMessage(field: FormFieldDef): string {
-  return `Es fehlt noch das Pflichtfeld „${field.label}“. Bitte ergänze es in Schritt 2 und speichere den Eintrag.`;
+  return t('publish.missingField', { name: field.label });
 }
 
 const ACTIVE_RUN_MAX_AGE_MS = 30 * 60 * 1000;
@@ -261,6 +262,7 @@ function targetRunStateForSessionTarget(
 }
 
 function WizardProgress({ currentStep }: { currentStep: WizardStep }) {
+  const { t, tp, locale } = useI18n();
   return (
     <div className="card" style={{ padding: '12px 16px' }}>
       <div className="flex-center wrap gap-12">
@@ -292,7 +294,7 @@ function WizardProgress({ currentStep }: { currentStep: WizardStep }) {
                 >
                   {done ? '✓' : item.step}
                 </span>
-                <span style={{ fontWeight: active ? 700 : 500 }}>{item.label}</span>
+                <span style={{ fontWeight: active ? 700 : 500 }}>{t(item.labelKey)}</span>
               </div>
             </Fragment>
           );
@@ -303,6 +305,7 @@ function WizardProgress({ currentStep }: { currentStep: WizardStep }) {
 }
 
 export function PublishView({ nav }: ViewProps) {
+  const { t, tp, locale } = useI18n();
   const [forms, setForms] = useState<FormTemplate[]>([]);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
@@ -559,12 +562,12 @@ export function PublishView({ nav }: ViewProps) {
   };
 
   const unsavedEntryHint =
-    'Der Eintrag hat noch ungespeicherte Änderungen. Bitte klicke in Schritt 2 auf „Eintrag speichern“.';
+    t('publish.unsavedEntryHint');
 
   const confirmDiscardUnsavedEntryChanges = (): boolean => {
     if (!activeEntryHasUnsavedChanges()) return true;
     return window.confirm(
-      'Der Eintrag hat noch ungespeicherte Änderungen.\n\nWenn du jetzt fortfährst, werden diese Eingaben verworfen. Trotzdem fortfahren?',
+      t('confirm.discardUnsavedEntry'),
     );
   };
 
@@ -608,7 +611,7 @@ export function PublishView({ nav }: ViewProps) {
             // wird er in diesem Fehlerfall wieder entfernt, statt Datenmüll zu hinterlassen.
             await window.multifile.deleteDataset(created.id).catch(() => undefined);
             throw new Error(
-              `Der neue Eintrag konnte nicht mit dem Formular verknüpft werden: ${errorText(linkError)}`,
+              t('errors.newEntryLink', { error: errorText(linkError) }),
             );
           }
         }
@@ -623,7 +626,7 @@ export function PublishView({ nav }: ViewProps) {
         return completeEntry;
       } catch (err) {
         if (mountedRef.current) {
-          setDataError(`Der neue Eintrag konnte nicht angelegt werden: ${errorText(err)}`);
+          setDataError(t('errors.newEntryCreate', { error: errorText(err) }));
         }
         return null;
       } finally {
@@ -715,13 +718,13 @@ export function PublishView({ nav }: ViewProps) {
 
   const openExternal = (url: string) => {
     window.multifile.openExternal(url).catch((err) => {
-      if (mountedRef.current) setPublishError(`Link konnte nicht geöffnet werden: ${errorText(err)}`);
+      if (mountedRef.current) setPublishError(t('errors.linkOpen', { error: errorText(err) }));
     });
   };
 
   const abortRun = (runId: string) => {
     void window.multifile.abortRun(runId).catch((err) => {
-      if (mountedRef.current) setPublishError(`Lauf konnte nicht abgebrochen werden: ${errorText(err)}`);
+      if (mountedRef.current) setPublishError(t('errors.runAbort', { error: errorText(err) }));
     });
   };
 
@@ -739,7 +742,7 @@ export function PublishView({ nav }: ViewProps) {
 
     if (wizardStep === 1) {
       if (!selectedForm) {
-        setStepHint('Bitte wähle zuerst ein Formular aus.');
+        setStepHint(t('publish.selectFormFirst'));
         return;
       }
       setWizardStep(2);
@@ -749,15 +752,15 @@ export function PublishView({ nav }: ViewProps) {
 
     if (wizardStep === 2) {
       if (!selectedForm) {
-        setStepHint('Bitte wähle zuerst ein Formular aus.');
+        setStepHint(t('publish.selectFormFirst'));
         setWizardStep(1);
         return;
       }
       if (!activeDataset) {
         setStepHint(
           dataMode === 'saved'
-            ? 'Bitte wähle einen gespeicherten Eintrag aus.'
-            : 'Bitte warte, bis der neue Eintrag angelegt wurde, und fülle dann das Formular aus.',
+            ? t('publish.selectEntryFirst')
+            : t('publish.waitForNewEntry'),
         );
         return;
       }
@@ -776,7 +779,7 @@ export function PublishView({ nav }: ViewProps) {
 
     if (wizardStep === 3) {
       if (selectedTargets.length === 0) {
-        setStepHint('Bitte wähle mindestens eine Seite mit einem Ablauf aus.');
+        setStepHint(t('publish.selectTargetFirst'));
         return;
       }
       setWizardStep(4);
@@ -786,7 +789,7 @@ export function PublishView({ nav }: ViewProps) {
   const startPublishing = async () => {
     const publishDataset = activeDataset;
     if (!selectedForm || !publishDataset) {
-      setPublishError('Bitte wähle zuerst ein Formular und einen vollständig gespeicherten Eintrag.');
+      setPublishError(t('publish.selectCompleteEntry'));
       setWizardStep(2);
       return;
     }
@@ -805,7 +808,7 @@ export function PublishView({ nav }: ViewProps) {
     }
 
     if (selectedTargets.length === 0) {
-      setStepHint('Bitte wähle mindestens eine Seite mit einem Ablauf aus.');
+      setStepHint(t('publish.selectTargetFirst'));
       setWizardStep(3);
       return;
     }
@@ -902,10 +905,9 @@ export function PublishView({ nav }: ViewProps) {
     <div>
       <div className="page-header">
         <div>
-          <div className="page-title">Veröffentlichen</div>
+          <div className="page-title">{t('nav.publish')}</div>
           <div className="page-subtitle">
-            Wähle ein Formular, gib Daten ein oder lade gespeicherte Daten, wähle Ziele und starte die Abläufe.
-          </div>
+            {t('publish.subtitle')}</div>
         </div>
       </div>
 
@@ -915,24 +917,22 @@ export function PublishView({ nav }: ViewProps) {
 
       {loading ? (
         <div className="card flex-center gap-8">
-          <Spinner /> Formulare, gespeicherte Daten, Seiten und Läufe werden geladen…
-        </div>
+          <Spinner /> {t('publish.loading')}</div>
       ) : (
         <>
           <WizardProgress currentStep={wizardStep} />
 
           {wizardStep === 1 && (
             <>
-              <h3 className="section-title">1. Formular wählen</h3>
+              <h3 className="section-title">{t('publish.step1.title')}</h3>
               {forms.length === 0 ? (
                 <EmptyState
                   icon="📝"
-                  title="Noch keine Formulare vorhanden"
-                  text="Ein Formular legt fest, welche Angaben du für eine Veröffentlichung brauchst — zum Beispiel Titel, Beschreibung, Tags und Bilder."
+                  title={t('publish.noForms.title')}
+                  text={t('publish.noForms.text')}
                   action={
                     <button type="button" className="btn primary" onClick={goToForms}>
-                      Formular anlegen
-                    </button>
+                      {t('forms.create.action')}</button>
                   }
                 />
               ) : (
@@ -965,10 +965,10 @@ export function PublishView({ nav }: ViewProps) {
                           <div>
                             <div className="card-title">{form.name}</div>
                             <div className="card-meta">
-                              {form.fields.length === 1 ? '1 Feld' : `${form.fields.length} Felder`}
+                              {staticTp('count.field', form.fields.length)}
                             </div>
                           </div>
-                          {selected && <Badge color="blue">Ausgewählt</Badge>}
+                          {selected && <Badge color="blue">{t('common.selected')}</Badge>}
                         </div>
                         {form.description && <p className="muted mt-8">{form.description}</p>}
                         <div className="tag-list mt-8">
@@ -979,7 +979,7 @@ export function PublishView({ nav }: ViewProps) {
                             </span>
                           ))}
                         </div>
-                        {form.fields.some((field) => field.required) && <div className="faint mt-8">* Pflichtfeld</div>}
+                        {form.fields.some((field) => field.required) && <div className="faint mt-8">{t('common.requiredLegend')}</div>}
                       </div>
                     );
                   })}
@@ -990,7 +990,7 @@ export function PublishView({ nav }: ViewProps) {
 
           {wizardStep === 2 && selectedForm && (
             <>
-              <h3 className="section-title">2. Daten eingeben oder laden</h3>
+              <h3 className="section-title">{t('publish.step2.title')}</h3>
               <div className="grid-2">
                 <label
                   className="card hoverable"
@@ -1011,10 +1011,10 @@ export function PublishView({ nav }: ViewProps) {
                       onChange={() => chooseDataMode('saved')}
                     />
                     <div>
-                      <div className="card-title">Gespeicherte Daten laden</div>
+                      <div className="card-title">{t('publish.mode.saved')}</div>
                       <div className="card-meta">
                         {formEntries.length === 0
-                          ? 'Für dieses Formular gibt es noch keine gespeicherten Einträge.'
+                          ? t('publish.mode.saved.empty')
                           : entryCountLabel(formEntries.length)}
                       </div>
                     </div>
@@ -1038,8 +1038,8 @@ export function PublishView({ nav }: ViewProps) {
                       onChange={() => chooseDataMode('new')}
                     />
                     <div>
-                      <div className="card-title">Neu eingeben</div>
-                      <div className="card-meta">Lege einen neuen wiederverwendbaren Eintrag an.</div>
+                      <div className="card-title">{t('publish.mode.new')}</div>
+                      <div className="card-meta">{t('publish.mode.new.text')}</div>
                     </div>
                   </div>
                 </label>
@@ -1047,19 +1047,17 @@ export function PublishView({ nav }: ViewProps) {
 
               <div className="card">
                 <div className="flex-center gap-8 mb-8">
-                  <Badge color="blue">Formular</Badge>
+                  <Badge color="blue">{t('publish.wizard.form')}</Badge>
                   <span className="card-title">{selectedForm.name}</span>
                 </div>
                 <div className="faint">
-                  Die Eingaben werden automatisch gespeichert und können später wiederverwendet werden. Klicke dafür
-                  nach dem Ausfüllen auf „Eintrag speichern“; Dateien werden sofort übernommen.
-                </div>
+                  {t('publish.dataNote')}</div>
               </div>
 
               {dataMode === 'saved' ? (
                 <div className="card">
                   <div className="field">
-                    <label>Gespeicherten Eintrag wählen</label>
+                    <label>{t('publish.chooseEntry')}</label>
                     <select
                       className="select"
                       value={activeDataset?.id ?? ''}
@@ -1067,11 +1065,10 @@ export function PublishView({ nav }: ViewProps) {
                       onChange={(event) => selectSavedEntry(event.target.value)}
                     >
                       <option value="" disabled>
-                        Bitte Eintrag wählen…
-                      </option>
+                        {t('publish.chooseEntry.placeholder')}</option>
                       {formEntries.map((entry) => (
                         <option key={entry.id} value={entry.id}>
-                          {(entry.title.trim() || 'Ohne Titel') + ' — ' + formatDateTime(entry.updatedAt)}
+                          {(entry.title.trim() || t('common.noTitle')) + ' — ' + formatDateTime(entry.updatedAt)}
                         </option>
                       ))}
                     </select>
@@ -1082,14 +1079,11 @@ export function PublishView({ nav }: ViewProps) {
                       <div className="card" style={{ background: 'var(--bg-overlay)' }}>
                         <div className="card-header">
                           <div>
-                            <div className="card-title">{activeDataset.title.trim() || 'Ohne Titel'}</div>
+                            <div className="card-title">{activeDataset.title.trim() || t('common.noTitle')}</div>
                             <div className="card-meta">
-                              {activeDataset.tags.length === 1 ? '1 Tag' : `${activeDataset.tags.length} Tags`} ·{' '}
-                              {imageCount(activeDataset) === 1 ? '1 Bild' : `${imageCount(activeDataset)} Bilder`} ·{' '}
-                              {nonImageFileCount(activeDataset) === 1
-                                ? '1 Datei'
-                                : `${nonImageFileCount(activeDataset)} Dateien`}{' '}
-                              · geändert am {formatDateTime(activeDataset.updatedAt)}
+                              {staticTp('count.tag', activeDataset.tags.length)} · {staticTp('count.image', imageCount(activeDataset))} ·{' '}
+                              {staticTp('count.file', nonImageFileCount(activeDataset))} ·{' '}
+                              {t('publish.entrySummary.updated', { date: formatDateTime(activeDataset.updatedAt) })}
                             </div>
                           </div>
                           <button
@@ -1098,7 +1092,7 @@ export function PublishView({ nav }: ViewProps) {
                             disabled={inputsLocked}
                             onClick={toggleEditingSavedEntry}
                           >
-                            {editingSavedEntry ? 'Bearbeiten schließen' : 'Eintrag bearbeiten'}
+                            {editingSavedEntry ? t('publish.closeEditing') : t('entryEditor.title')}
                           </button>
                         </div>
                       </div>
@@ -1108,29 +1102,27 @@ export function PublishView({ nav }: ViewProps) {
                       )}
                     </>
                   ) : (
-                    <div className="faint">Wähle oben einen Eintrag aus, um seine Zusammenfassung zu sehen.</div>
+                    <div className="faint">{t('publish.chooseEntryHint')}</div>
                   )}
                 </div>
               ) : (
                 <div>
                   {creatingNewEntry && (
                     <div className="card flex-center gap-8">
-                      <Spinner /> Neuer Eintrag wird vorbereitet…
-                    </div>
+                      <Spinner /> {t('publish.preparingEntry')}</div>
                   )}
 
                   {!creatingNewEntry && !activeDataset && (
                     <div className="card">
                       <div className="flex-between wrap gap-12">
-                        <span className="muted">Der neue Eintrag konnte noch nicht vorbereitet werden.</span>
+                        <span className="muted">{t('publish.entryNotPrepared')}</span>
                         <button
                           type="button"
                           className="btn"
                           disabled={inputsLocked}
                           onClick={() => void ensureNewEntry(selectedForm)}
                         >
-                          Erneut versuchen
-                        </button>
+                          {t('common.retry')}</button>
                       </div>
                     </div>
                   )}
@@ -1147,16 +1139,15 @@ export function PublishView({ nav }: ViewProps) {
 
           {wizardStep === 3 && (
             <>
-              <h3 className="section-title">3. Ziele wählen</h3>
+              <h3 className="section-title">{t('publish.step3.title')}</h3>
               {sites.length === 0 ? (
                 <EmptyState
                   icon="🌐"
-                  title="Keine Seiten vorhanden"
-                  text="Lege zuerst eine Seite an, logge dich ein und zeichne einen Ablauf auf."
+                  title={t('publish.noSites.title')}
+                  text={t('publish.noSites.text')}
                   action={
                     <button className="btn primary" onClick={() => nav.go({ view: 'sites' })}>
-                      Seite anlegen
-                    </button>
+                      {t('dashboard.onboarding.site.action')}</button>
                   }
                 />
               ) : (
@@ -1187,25 +1178,24 @@ export function PublishView({ nav }: ViewProps) {
                             color: 'var(--amber)',
                           }}
                         >
-                          <span>Diese Seite hat noch keinen Ablauf und kann deshalb nicht gewählt werden.</span>
+                          <span>{t('publish.siteNoFlow')}</span>
                           <button
                             type="button"
                             className="btn small"
                             onClick={() => nav.go({ view: 'siteDetail', siteId: site.id })}
                           >
-                            Ablauf anlegen →
-                          </button>
+                            {t('publish.createFlow')}</button>
                         </div>
                       ) : site.flows.length === 1 ? (
                         <div className="mt-8" style={{ paddingLeft: 26 }}>
                           <span className={selected ? '' : 'faint'}>
-                            Ablauf: {site.flows[0].name} ({stepCountLabel(site.flows[0].steps.length)})
+                            {t('publish.flowLabel', { name: site.flows[0].name, steps: stepCountLabel(site.flows[0].steps.length) })}
                           </span>
                         </div>
                       ) : (
                         <div className="mt-8" style={{ paddingLeft: 26, maxWidth: 460 }}>
                           <div className="field" style={{ marginBottom: 0 }}>
-                            <label>Ablauf für diese Seite</label>
+                            <label>{t('publish.flowForSite')}</label>
                             <select
                               className="select"
                               value={chosenFlow?.id ?? ''}
@@ -1218,7 +1208,7 @@ export function PublishView({ nav }: ViewProps) {
                                 </option>
                               ))}
                             </select>
-                            {!selected && <div className="hint">Haken setzen, um einen Ablauf zu wählen.</div>}
+                            {!selected && <div className="hint">{t('publish.enableFlowHint')}</div>}
                           </div>
                         </div>
                       )}
@@ -1231,24 +1221,27 @@ export function PublishView({ nav }: ViewProps) {
 
           {wizardStep === 4 && (
             <>
-              <h3 className="section-title">4. Senden</h3>
+              <h3 className="section-title">{t('publish.step4.title')}</h3>
               <div className="card">
                 <div className="card-header">
                   <div>
-                    <div className="card-title">Bereit zum Veröffentlichen?</div>
+                    <div className="card-title">{t('publish.ready.title')}</div>
                     <div className="card-meta">
-                      Formular: {selectedForm?.name ?? 'nicht gewählt'} · Eintrag:{' '}
-                      {activeDataset?.title.trim() || 'nicht gewählt'} · {targetCountLabel(selectedTargets.length)}
+                      {t('publish.ready.summary', {
+                        form: selectedForm?.name ?? t('common.notSelected'),
+                        entry: activeDataset?.title.trim() || t('common.notSelected'),
+                        targets: targetCountLabel(selectedTargets.length),
+                      })}
                     </div>
                   </div>
                   <Badge color={inputsLocked ? 'blue' : canPublish ? 'green' : 'amber'}>
-                    {inputsLocked ? 'Läuft' : canPublish ? 'Bereit' : 'Noch nicht vollständig'}
+                    {inputsLocked ? t('status.running') : canPublish ? t('publish.ready.ready') : t('publish.ready.incomplete')}
                   </Badge>
                 </div>
 
                 {selectedTargets.length > 0 && (
                   <div className="mt-8">
-                    <div className="faint mb-8">Gewählte Ziele:</div>
+                    <div className="faint mb-8">{t('publish.ready.targets')}</div>
                     <div className="flex wrap gap-8">
                       {selectedTargets.map((target) => (
                         <span className="tag-chip" key={`${target.site.id}:${target.flow.id}`}>
@@ -1264,25 +1257,22 @@ export function PublishView({ nav }: ViewProps) {
                   style={{ borderColor: 'var(--amber)', background: 'var(--amber-dim)', marginBottom: 0 }}
                 >
                   <div className="flex-center gap-8 wrap">
-                    <Badge color="amber">Wichtig</Badge>
+                    <Badge color="amber">{t('publish.ready.important')}</Badge>
                     <span>
-                      Der letzte Absenden-Klick wird nicht automatisch ausgeführt. Du kannst jede Seite vorher prüfen
-                      und bestätigst den finalen Klick selbst. Die Browser-Tabs bleiben nach den Läufen geöffnet.
-                    </span>
+                      {t('publish.ready.manualSubmit')}</span>
                   </div>
                 </div>
 
                 <div className="flex-between wrap gap-12 mt-16">
                   <div className="faint">
-                    Die Abläufe starten nacheinander. Du siehst darunter sofort den live aktualisierten Status.
-                  </div>
+                    {t('publish.ready.sequence')}</div>
                   <button
                     type="button"
                     className="btn primary large"
                     disabled={!canPublish}
                     onClick={() => void startPublishing()}
                   >
-                    {inputsLocked ? 'Veröffentlichung läuft…' : 'Jetzt veröffentlichen'}
+                    {inputsLocked ? t('publish.publishing') : t('dashboard.quickstart.action')}
                   </button>
                 </div>
               </div>
@@ -1291,21 +1281,19 @@ export function PublishView({ nav }: ViewProps) {
 
           <div className="card flex-between wrap gap-12">
             <button type="button" className="btn ghost" disabled={wizardStep === 1} onClick={goBack}>
-              ← Zurück
-            </button>
+              {t('common.back')}</button>
             <div className="flex-center gap-8 wrap">
               {stepHint && <span style={{ color: 'var(--amber)' }}>{stepHint}</span>}
               {wizardStep < 4 && (
                 <button type="button" className="btn primary" disabled={nextDisabled} onClick={goNext}>
-                  Weiter →
-                </button>
+                  {t('common.next')}</button>
               )}
             </div>
           </div>
 
           {targetRuns.length > 0 && (
             <>
-              <h3 className="section-title">Live-Status</h3>
+              <h3 className="section-title">{t('publish.liveStatus')}</h3>
               {allTargetRunsFinished && (
                 <div
                   className="card"
@@ -1315,9 +1303,9 @@ export function PublishView({ nav }: ViewProps) {
                   }}
                 >
                   <div className="flex-center gap-8">
-                    <Badge color={summaryColor}>Zusammenfassung</Badge>
+                    <Badge color={summaryColor}>{t('publish.summary')}</Badge>
                     <span>
-                      {successfulTargetRunCount} von {targetRuns.length} Veröffentlichungen erfolgreich
+                      {t('publish.summary.success', { success: successfulTargetRunCount, total: targetRuns.length })}
                     </span>
                   </div>
                 </div>
@@ -1325,11 +1313,9 @@ export function PublishView({ nav }: ViewProps) {
               {targetRuns.some((entry) => entry.status === 'waiting_user') && (
                 <div className="card" style={{ borderColor: 'var(--amber)', background: 'var(--amber-dim)' }}>
                   <div className="flex-center gap-8">
-                    <Badge color="amber">Hinweis</Badge>
+                    <Badge color="amber">{t('publish.waitingNotice.title')}</Badge>
                     <span>
-                      Läufe im Wartestatus kannst du im Browser-Fenster manuell fortsetzen —
-                      Bestätigungsdialoge erscheinen automatisch.
-                    </span>
+                      {t('publish.waitingNotice.text')}</span>
                   </div>
                 </div>
               )}
@@ -1348,7 +1334,7 @@ export function PublishView({ nav }: ViewProps) {
                           {entry.siteName} — {entry.flowName}
                         </div>
                         <div className="card-meta">
-                          Schritt {progress}/{entry.totalSteps}
+                          {t('common.step')}{progress}/{entry.totalSteps}
                           {latestLog?.message ? ` · ${latestLog.message}` : ''}
                         </div>
                       </div>
@@ -1356,8 +1342,7 @@ export function PublishView({ nav }: ViewProps) {
                         {statusBadge(entry.status)}
                         {isActive && entry.run && (
                           <button className="btn small danger" onClick={() => abortRun(entry.run!.id)}>
-                            Abbrechen
-                          </button>
+                            {t('common.cancel')}</button>
                         )}
                       </div>
                     </div>
@@ -1396,7 +1381,7 @@ export function PublishView({ nav }: ViewProps) {
                           <div className={`log-line ${logEntry.status}`} key={`${logEntry.at}-${logEntry.stepId}-${index}`}>
                             <span className="time">{formatLogTime(logEntry.at)}</span>
                             <span className="msg">
-                              {logEntry.stepIndex >= 0 ? `Schritt ${logEntry.stepIndex + 1}: ` : ''}
+                              {logEntry.stepIndex >= 0 ? `${t('common.stepNumber', { number: logEntry.stepIndex + 1 })}: ` : ''}
                               {logEntry.message ?? logEntry.stepType}
                             </span>
                           </div>
@@ -1406,7 +1391,7 @@ export function PublishView({ nav }: ViewProps) {
 
                     {entry.status === 'success' && urls.length > 0 && (
                       <div className="mt-8">
-                        <div className="faint mb-8">Erkannte URLs:</div>
+                        <div className="faint mb-8">{t('publish.detectedUrls')}</div>
                         <div className="flex wrap gap-8">
                           {urls.map(({ key, url }) => (
                             <a
@@ -1431,7 +1416,7 @@ export function PublishView({ nav }: ViewProps) {
 
                     {(entry.status === 'error' || entry.errorMessage) && (
                       <div className="mt-8" style={{ color: 'var(--red)' }}>
-                        {entry.errorMessage ?? entry.run?.errorMessage ?? 'Unbekannter Fehler'}
+                        {entry.errorMessage ?? entry.run?.errorMessage ?? t('common.unknownError')}
                       </div>
                     )}
                   </div>

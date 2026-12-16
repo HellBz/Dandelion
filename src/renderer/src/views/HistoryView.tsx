@@ -2,26 +2,29 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { PublishRun, RunStatus, StepLogEntry } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Spinner } from '../components';
-import { STEP_TYPE_LABELS } from '../stepUtils';
+import { stepTypeLabel } from '../stepUtils';
+import { staticT as t, useI18n, currentLocale } from '../i18n';
 
 type RunFilter = 'all' | 'success' | 'error';
 
-const percentFormatter = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
+function formatPercent(value: number): string {
+  return new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 1 }).format(value);
+}
 
 function statusBadge(status: RunStatus) {
   switch (status) {
     case 'running':
-      return <Badge color="amber">Läuft</Badge>;
+      return <Badge color="amber">{t('status.running')}</Badge>;
     case 'waiting_user':
-      return <Badge color="amber">Wartet auf dich</Badge>;
+      return <Badge color="amber">{t('status.waitingUser')}</Badge>;
     case 'success':
-      return <Badge color="green">Erfolgreich</Badge>;
+      return <Badge color="green">{t('status.success')}</Badge>;
     case 'error':
-      return <Badge color="red">Fehler</Badge>;
+      return <Badge color="red">{t('status.error')}</Badge>;
     case 'aborted':
-      return <Badge>Abgebrochen</Badge>;
+      return <Badge>{t('status.aborted')}</Badge>;
     case 'pending':
-      return <Badge color="blue">Wartet</Badge>;
+      return <Badge color="blue">{t('status.pending')}</Badge>;
   }
 }
 
@@ -49,21 +52,22 @@ function shortenMiddle(text: string, maxLength: number): string {
 function logStatusLabel(status: StepLogEntry['status']): string {
   switch (status) {
     case 'ok':
-      return 'OK';
+      return t('logStatus.ok');
     case 'error':
-      return 'Fehler';
+      return t('status.error');
     case 'skipped':
-      return 'Übersprungen';
+      return t('logStatus.skipped');
   }
 }
 
 function LogLine({ entry }: { entry: StepLogEntry }) {
-  const stepLabel = entry.stepIndex >= 0 ? `Schritt ${entry.stepIndex + 1}` : 'Schritt –';
-  const typeLabel = STEP_TYPE_LABELS[entry.stepType] ?? entry.stepType;
-  const duration = entry.durationMs !== undefined ? `${entry.durationMs} ms` : 'Dauer unbekannt';
+  const { t, tp, locale } = useI18n();
+  const stepLabel = entry.stepIndex >= 0 ? t('common.stepNumber', { number: entry.stepIndex + 1 }) : t('common.start');
+  const typeLabel = stepTypeLabel(entry.stepType, t);
+  const duration = entry.durationMs !== undefined ? `${entry.durationMs} ms` : t('common.durationUnknown');
   return (
     <div className={`log-line ${entry.status}`}>
-      <span className="time">{new Date(entry.at).toLocaleTimeString('de-DE')}</span>
+      <span className="time">{new Date(entry.at).toLocaleTimeString(currentLocale())}</span>
       <span className="msg">
         {stepLabel} · {typeLabel} · {logStatusLabel(entry.status)} · {duration}
         {entry.message ? ` — ${entry.message}` : ''}
@@ -73,6 +77,7 @@ function LogLine({ entry }: { entry: StepLogEntry }) {
 }
 
 export function HistoryView(_props: ViewProps) {
+  const { t, tp, locale } = useI18n();
   const [runs, setRuns] = useState<PublishRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -154,7 +159,7 @@ export function HistoryView(_props: ViewProps) {
       setRunToDelete(null);
     } catch (err) {
       setRunToDelete(null);
-      setError(`Lauf konnte nicht gelöscht werden: ${errorText(err)}`);
+      setError(t('errors.runDelete', { error: errorText(err) }));
     } finally {
       setDeleteBusy(false);
     }
@@ -162,7 +167,7 @@ export function HistoryView(_props: ViewProps) {
 
   const openExternal = (url: string) => {
     window.multifile.openExternal(url).catch((err) => {
-      setError(`Link konnte nicht geöffnet werden: ${errorText(err)}`);
+      setError(t('errors.linkOpen', { error: errorText(err) }));
     });
   };
 
@@ -170,8 +175,8 @@ export function HistoryView(_props: ViewProps) {
     <div>
       <div className="page-header">
         <div>
-          <div className="page-title">Verlauf</div>
-          <div className="page-subtitle">Alle Veröffentlichungsläufe — neueste zuerst.</div>
+          <div className="page-title">{t('nav.history')}</div>
+          <div className="page-subtitle">{t('history.subtitle')}</div>
         </div>
         <div className="actions">
           <select
@@ -179,11 +184,11 @@ export function HistoryView(_props: ViewProps) {
             style={{ width: 190 }}
             value={filter}
             onChange={(e) => setFilter(e.target.value as RunFilter)}
-            aria-label="Verlauf filtern"
+            aria-label={t('history.filter.aria')}
           >
-            <option value="all">Alle</option>
-            <option value="success">Nur Erfolgreiche</option>
-            <option value="error">Nur Fehler</option>
+            <option value="all">{t('history.filter.all')}</option>
+            <option value="success">{t('history.filter.success')}</option>
+            <option value="error">{t('history.filter.error')}</option>
           </select>
         </div>
       </div>
@@ -191,30 +196,30 @@ export function HistoryView(_props: ViewProps) {
       {error && <ErrorBox message={error} onClose={() => setError(null)} />}
 
       {!loading && (
-        <div className="history-stats" aria-label="Statistik aller Läufe">
+        <div className="history-stats" aria-label={t('history.stats.aria')}>
           <div className="history-stat">
-            <span className="label">Läufe gesamt</span>
-            <span className="value">{runStats.total.toLocaleString('de-DE')}</span>
+            <span className="label">{t('history.stats.total')}</span>
+            <span className="value">{runStats.total.toLocaleString(currentLocale())}</span>
           </div>
           <div className="history-stat success">
-            <span className="label">Erfolgreich</span>
-            <span className="value">{runStats.successful.toLocaleString('de-DE')}</span>
+            <span className="label">{t('status.success')}</span>
+            <span className="value">{runStats.successful.toLocaleString(currentLocale())}</span>
           </div>
           <div className="history-stat error">
-            <span className="label">Fehlgeschlagen</span>
-            <span className="value">{runStats.failed.toLocaleString('de-DE')}</span>
+            <span className="label">{t('history.stats.failed')}</span>
+            <span className="value">{runStats.failed.toLocaleString(currentLocale())}</span>
           </div>
           <div className="history-stat aborted">
-            <span className="label">Abgebrochen</span>
-            <span className="value">{runStats.aborted.toLocaleString('de-DE')}</span>
+            <span className="label">{t('status.aborted')}</span>
+            <span className="value">{runStats.aborted.toLocaleString(currentLocale())}</span>
           </div>
           <div
             className="history-stat rate"
-            title="Anteil erfolgreicher Läufe an allen gespeicherten Läufen"
+            title={t('history.stats.rateHint')}
           >
-            <span className="label">Erfolgsquote</span>
+            <span className="label">{t('history.stats.rate')}</span>
             <span className="value">
-              {runStats.successRate === null ? '—' : `${percentFormatter.format(runStats.successRate)} %`}
+              {runStats.successRate === null ? '—' : `${formatPercent(runStats.successRate)} %`}
             </span>
           </div>
         </div>
@@ -222,27 +227,26 @@ export function HistoryView(_props: ViewProps) {
 
       {loading ? (
         <div className="card flex-center gap-8">
-          <Spinner /> Lade Verlauf…
-        </div>
+          <Spinner /> {t('history.loading')}</div>
       ) : runs.length === 0 ? (
         <EmptyState
           icon="📋"
-          title="Noch keine Veröffentlichungen"
-          text="Sobald du etwas veröffentlichst, erscheinen hier alle Läufe mit Status und Log."
+          title={t('history.empty.title')}
+          text={t('history.empty.text')}
         />
       ) : filteredRuns.length === 0 ? (
-        <div className="card muted">Keine Läufe für den gewählten Filter.</div>
+        <div className="card muted">{t('history.emptyFilter')}</div>
       ) : (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <table className="table">
             <thead>
               <tr>
-                <th>Zeitpunkt</th>
-                <th>Eintrag</th>
-                <th>Seite/Ablauf</th>
-                <th>Status</th>
-                <th>Ergebnis</th>
-                <th>Fehler</th>
+                <th>{t('history.table.time')}</th>
+                <th>{t('history.table.entry')}</th>
+                <th>{t('history.table.siteFlow')}</th>
+                <th>{t('history.table.status')}</th>
+                <th>{t('history.table.result')}</th>
+                <th>{t('status.error')}</th>
                 <th></th>
               </tr>
             </thead>
@@ -268,7 +272,7 @@ export function HistoryView(_props: ViewProps) {
                       aria-expanded={isExpanded}
                       style={{ cursor: 'pointer' }}
                     >
-                      <td className="mono">{new Date(run.startedAt).toLocaleString('de-DE')}</td>
+                      <td className="mono">{new Date(run.startedAt).toLocaleString(currentLocale())}</td>
                       <td>{run.datasetTitle}</td>
                       <td>
                         {run.siteName} — {run.flowName}
@@ -287,8 +291,7 @@ export function HistoryView(_props: ViewProps) {
                               }}
                               style={{ color: 'var(--accent)', fontWeight: 600, whiteSpace: 'nowrap' }}
                             >
-                              Zum veröffentlichten Modell ↗
-                            </a>
+                              {t('history.openModel')}</a>
                             {otherUrls.length > 0 && <Badge color="blue">+{otherUrls.length} weitere</Badge>}
                           </span>
                         ) : firstUrl ? (
@@ -339,8 +342,7 @@ export function HistoryView(_props: ViewProps) {
                             setRunToDelete(run);
                           }}
                         >
-                          Löschen
-                        </button>
+                          {t('common.delete')}</button>
                       </td>
                     </tr>
                     {isExpanded && (
@@ -363,8 +365,7 @@ export function HistoryView(_props: ViewProps) {
                                     }}
                                     style={{ color: 'var(--accent)', fontWeight: 600, whiteSpace: 'nowrap' }}
                                   >
-                                    Zum veröffentlichten Modell ↗
-                                  </a>
+                                    {t('history.openModel')}</a>
                                   <span className="faint mono" style={{ overflowWrap: 'anywhere' }}>
                                     {resultUrl}
                                   </span>
@@ -372,7 +373,7 @@ export function HistoryView(_props: ViewProps) {
                               )}
                               {otherUrls.length > 0 && (
                                 <div>
-                                  <div className="faint mb-8">Erkannte URLs</div>
+                                  <div className="faint mb-8">{t('history.detectedUrls')}</div>
                                   <div className="flex wrap gap-8">
                                     {otherUrls.map(({ key, url }) => (
                                       <div className="file-pill" key={key}>
@@ -399,7 +400,7 @@ export function HistoryView(_props: ViewProps) {
                           <div className="log-view">
                             {run.log.length === 0 ? (
                               <div className="log-line info">
-                                <span className="msg">Keine Log-Einträge vorhanden.</span>
+                                <span className="msg">{t('history.noLogs')}</span>
                               </div>
                             ) : (
                               run.log.map((entry, index) => (
@@ -420,9 +421,9 @@ export function HistoryView(_props: ViewProps) {
 
       {runToDelete && (
         <ConfirmDialog
-          title="Lauf löschen"
-          message={`Möchtest du den Lauf „${runToDelete.datasetTitle}“ auf ${runToDelete.siteName} wirklich löschen? Das Log und alle erfassten Ergebnisse gehen verloren.`}
-          confirmLabel={deleteBusy ? 'Löschen…' : 'Löschen'}
+          title={t('history.delete.title')}
+          message={t('confirm.deleteRun', { title: runToDelete.datasetTitle, site: runToDelete.siteName })}
+          confirmLabel={deleteBusy ? t('common.deleting') : t('common.delete')}
           danger
           onConfirm={() => void confirmDeleteRun()}
           onCancel={() => {

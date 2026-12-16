@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Site, SiteSessionStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
+import { staticT as t, staticTp, useI18n } from '../i18n';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -13,19 +14,20 @@ function isHttpUrl(value: string): boolean {
 
 function validateSiteInput(name: string, baseUrl: string, loginUrl: string): string | null {
   if (!name.trim() || !baseUrl.trim() || !loginUrl.trim()) {
-    return 'Bitte fülle alle Felder aus.';
+    return t('validation.fillAllFields');
   }
   if (!isHttpUrl(baseUrl) || !isHttpUrl(loginUrl)) {
-    return 'Basis-URL und Login-URL müssen mit http:// oder https:// beginnen.';
+    return t('validation.httpUrls');
   }
   return null;
 }
 
 function flowCountLabel(count: number): string {
-  return count === 1 ? '1 Ablauf' : `${count} Abläufe`;
+  return staticTp('count.flow', count);
 }
 
 function LoginStatusBadge({ status, loading }: { status?: SiteSessionStatus; loading?: boolean }) {
+  const { t, tp, locale } = useI18n();
   if (loading || status?.checking) {
     return (
       <Badge>
@@ -33,15 +35,16 @@ function LoginStatusBadge({ status, loading }: { status?: SiteSessionStatus; loa
       </Badge>
     );
   }
-  if (status?.loggedIn === 'yes') return <Badge color="green">Angemeldet</Badge>;
+  if (status?.loggedIn === 'yes') return <Badge color="green">{t('sites.loggedIn')}</Badge>;
   return (
-    <span title="Genau wissen wir es erst, wenn du den Browser öffnest">
-      <Badge color="amber">Nicht eingeloggt?</Badge>
+    <span title={t('sites.loginUnknownHint')}>
+      <Badge color="amber">{t('sites.notLoggedIn')}</Badge>
     </span>
   );
 }
 
 export function SitesView({ nav }: ViewProps) {
+  const { t, tp, locale } = useI18n();
   const [sites, setSites] = useState<Site[]>([]);
   const [statuses, setStatuses] = useState<Record<string, SiteSessionStatus>>({});
   const [statusesLoading, setStatusesLoading] = useState<Record<string, boolean>>({});
@@ -93,7 +96,7 @@ export function SitesView({ nav }: ViewProps) {
             setStatuses((current) => ({ ...current, [site.id]: nextStatus }));
           } catch (err) {
             if (!isCurrent()) return;
-            statusErrors.push(`${site.name}: ${errorMessage(err)}`);
+            statusErrors.push(t('errors.sessionStatusItem', { name: site.name, error: errorMessage(err) }));
             setStatuses((current) => {
               const next = { ...current };
               delete next[site.id];
@@ -108,11 +111,11 @@ export function SitesView({ nav }: ViewProps) {
       );
       if (!isCurrent()) return;
       if (statusErrors.length > 0) {
-        setError(`Anmeldestatus konnte nicht für alle Seiten geladen werden: ${statusErrors.join('; ')}`);
+        setError(t('errors.sessionStatusPartial', { details: statusErrors.join('; ') }));
       }
     } catch (err) {
       if (isCurrent()) {
-        setError(`Seiten konnten nicht geladen werden: ${errorMessage(err)}`);
+        setError(t('errors.sitesLoad', { error: errorMessage(err) }));
       }
     } finally {
       if (isCurrent()) setLoading(false);
@@ -154,7 +157,7 @@ export function SitesView({ nav }: ViewProps) {
       setCreateOpen(false);
       await loadSites();
     } catch (err) {
-      setCreateError(`Seite konnte nicht erstellt werden: ${errorMessage(err)}`);
+      setCreateError(t('errors.siteCreate', { error: errorMessage(err) }));
     } finally {
       setCreating(false);
     }
@@ -172,7 +175,7 @@ export function SitesView({ nav }: ViewProps) {
       await loadSites();
     } catch (err) {
       setSiteToDelete(null);
-      setError(`Seite konnte nicht gelöscht werden: ${errorMessage(err)}`);
+      setError(t('errors.siteDelete', { error: errorMessage(err) }));
     } finally {
       setDeleting(false);
     }
@@ -186,13 +189,12 @@ export function SitesView({ nav }: ViewProps) {
     <div>
       <div className="page-header">
         <div>
-          <div className="page-title">Seiten</div>
-          <div className="page-subtitle">Verwalte die Webseiten, auf denen du veröffentlichen möchtest</div>
+          <div className="page-title">{t('nav.sites')}</div>
+          <div className="page-subtitle">{t('sites.subtitle')}</div>
         </div>
         <div className="actions">
           <button className="btn primary" onClick={openCreateModal}>
-            + Neue Seite
-          </button>
+            {t('sites.new')}</button>
         </div>
       </div>
 
@@ -202,18 +204,17 @@ export function SitesView({ nav }: ViewProps) {
         <div className="card">
           <div className="flex-center gap-8">
             <Spinner />
-            <span className="muted">Seiten werden geladen…</span>
+            <span className="muted">{t('sites.loading')}</span>
           </div>
         </div>
       ) : sites.length === 0 ? (
         <EmptyState
           icon="🌐"
-          title="Noch keine Seiten"
-          text="Lege deine erste Seite an, um Anmeldung und Abläufe für eine Webseite zentral zu verwalten."
+          title={t('sites.empty.title')}
+          text={t('sites.empty.text')}
           action={
             <button className="btn primary" onClick={openCreateModal}>
-              Erste Seite anlegen
-            </button>
+              {t('sites.empty.action')}</button>
           }
         />
       ) : (
@@ -250,8 +251,7 @@ export function SitesView({ nav }: ViewProps) {
                     openSite(site);
                   }}
                 >
-                  Öffnen
-                </button>
+                  {t('common.open')}</button>
                 <button
                   className="btn small danger"
                   onClick={(e) => {
@@ -259,8 +259,7 @@ export function SitesView({ nav }: ViewProps) {
                     setSiteToDelete(site);
                   }}
                 >
-                  Löschen
-                </button>
+                  {t('common.delete')}</button>
               </div>
             </div>
           </div>
@@ -269,33 +268,32 @@ export function SitesView({ nav }: ViewProps) {
 
       {createOpen && (
         <Modal
-          title="Neue Seite anlegen"
+          title={t('sites.create.title')}
           onClose={() => {
             if (!creating) setCreateOpen(false);
           }}
           footer={
             <>
               <button className="btn ghost" onClick={() => setCreateOpen(false)} disabled={creating}>
-                Abbrechen
-              </button>
+                {t('common.cancel')}</button>
               <button className="btn primary" onClick={() => void submitCreate()} disabled={creating}>
                 {creating && <Spinner />}
-                {creating ? 'Erstelle…' : 'Seite anlegen'}
+                {creating ? t('common.creating') : t('dashboard.onboarding.site.action')}
               </button>
             </>
           }
         >
           {createError && <ErrorBox message={createError} onClose={() => setCreateError(null)} />}
-          <Field label="Name">
+          <Field label={t('sites.name')}>
             <input
               className="input"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="z. B. Creality Cloud"
+              placeholder={t('sites.name.placeholder')}
               autoFocus
             />
           </Field>
-          <Field label="Basis-URL" hint="Die Startadresse der Webseite, z. B. https://www.crealitycloud.com">
+          <Field label={t('sites.baseUrl')} hint={t('sites.baseUrl.hint')}>
             <input
               className="input"
               value={baseUrl}
@@ -303,7 +301,7 @@ export function SitesView({ nav }: ViewProps) {
               placeholder="https://www.crealitycloud.com"
             />
           </Field>
-          <Field label="Login-URL" hint="Diese Seite wird geöffnet, damit du dich einmal im Browser einloggen kannst.">
+          <Field label={t('sites.loginUrl')} hint={t('sites.loginUrl.hint')}>
             <input
               className="input"
               value={loginUrl}
@@ -316,9 +314,9 @@ export function SitesView({ nav }: ViewProps) {
 
       {siteToDelete && (
         <ConfirmDialog
-          title="Seite löschen"
-          message={`Möchtest du die Seite „${siteToDelete.name}“ wirklich löschen? Alle zugehörigen Abläufe werden ebenfalls entfernt.`}
-          confirmLabel={deleting ? 'Lösche…' : 'Löschen'}
+          title={t('sites.delete.title')}
+          message={t('confirm.deleteSite', { name: siteToDelete.name })}
+          confirmLabel={deleting ? t('common.deleting') : t('common.delete')}
           danger
           onConfirm={() => void confirmDeleteSite()}
           onCancel={() => setSiteToDelete(null)}

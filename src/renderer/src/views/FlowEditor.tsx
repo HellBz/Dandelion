@@ -14,9 +14,10 @@ import type {
   StepType,
   ValueSource,
 } from '@shared/types';
+import { staticT as t, staticTp, useI18n, currentLocale } from '../i18n';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
-import { describeStep, STEP_TYPE_LABELS } from '../stepUtils';
+import { describeStep, stepTypeHint, stepTypeLabel } from '../stepUtils';
 import { recorderEventsToSteps } from './recorderConvert';
 
 /**
@@ -42,40 +43,37 @@ const STEP_TYPES: StepType[] = [
   'expectNavigation',
 ];
 
-const STEP_TYPE_HINTS: Record<StepType, string> = {
-  navigate: 'Eine URL direkt öffnen',
-  click: 'Ein Element anklicken',
-  type: 'Text in ein Feld eintragen',
-  press: 'Eine Taste drücken',
-  upload: 'Dateien in ein Upload-Feld legen',
-  select: 'Eine Dropdown-Option wählen',
-  check: 'Checkbox oder Radio setzen',
-  waitFor: 'Auf ein Element warten',
-  wait: 'Eine feste Zeit warten',
-  captureUrl: 'Die aktuelle Adresse speichern',
-  extractText: 'Text aus einem Element übernehmen',
-  assertText: 'Prüfen, ob Text enthalten ist',
-  expectNavigation: 'Auf einen Seitenwechsel warten',
-};
+function stepTypeHintText(type: StepType): string {
+  return stepTypeHint(type, t);
+}
 
-const DATASET_FIELD_LABELS: Record<string, string> = {
-  title: 'Titel',
-  description: 'Beschreibung',
-  shortDescription: 'Kurzbeschreibung',
-  tags: 'Tags',
-};
+function datasetFieldLabel(key: string): string {
+  return standardFieldLabelForEditor(key);
+}
+
+function standardFieldLabelForEditor(key: string): string {
+  switch (key) {
+    case 'title': return t('fields.standard.title');
+    case 'description': return t('fields.standard.description');
+    case 'shortDescription': return t('fields.standard.shortDescription');
+    case 'tags': return t('fields.standard.tags');
+    default: return key;
+  }
+}
 
 const PRESS_KEYS = ['Enter', 'Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'Space'];
 
-const RECORDER_KIND_LABELS: Record<RecorderEvent['kind'], string> = {
-  click: 'Klick',
-  type: 'Texteingabe',
-  press: 'Tastendruck',
-  upload: 'Upload',
-  navigate: 'Navigation',
-  select: 'Auswahl',
-  check: 'Checkbox',
-};
+function recorderKindLabel(kind: RecorderEvent['kind']): string {
+  switch (kind) {
+    case 'click': return t('stepTypes.click');
+    case 'type': return t('stepTypes.type');
+    case 'press': return t('stepTypes.press');
+    case 'upload': return t('flowEditor.recorderKind.upload');
+    case 'navigate': return t('stepTypes.navigate');
+    case 'select': return t('flowEditor.recorderKind.select');
+    case 'check': return t('stepTypes.check');
+  }
+}
 
 const TARGET_EDITOR_TYPES: StepType[] = [
   'click',
@@ -364,7 +362,7 @@ function prepareRecordedSteps(recordedSteps: Step[]): { steps: Step[]; submitMar
 
 function formatSecondsInput(ms: number | undefined): string {
   if (ms === undefined || !Number.isFinite(ms)) return '';
-  return (ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 3 });
+  return (ms / 1000).toLocaleString(currentLocale(), { maximumFractionDigits: 3 });
 }
 
 function parseSecondsInput(value: string): number | undefined {
@@ -420,28 +418,28 @@ function createDefaultStep(type: StepType, startUrl: string): Step {
 
 function validateStep(step: Step): string | null {
   if (REQUIRED_TARGET_TYPES.includes(step.type) && !hasUsableTarget(targetOf(step))) {
-    return 'Bitte wähle für diesen Schritt zuerst ein Zielelement mit dem Picker aus.';
+    return t('validation.targetRequired');
   }
-  if (step.type === 'navigate' && !step.url.trim()) return 'Die Navigations-URL darf nicht leer sein.';
+  if (step.type === 'navigate' && !step.url.trim()) return t('validation.navigationUrlRequired');
   if (step.type === 'wait' && (!Number.isFinite(step.ms) || step.ms < 0)) {
-    return 'Die Wartezeit muss 0 oder größer sein.';
+    return t('validation.waitPositive');
   }
   if (
     (step.type === 'waitFor' || step.type === 'expectNavigation') &&
     step.timeoutMs !== undefined &&
     (!Number.isFinite(step.timeoutMs) || step.timeoutMs < 0)
   ) {
-    return 'Das Zeitlimit muss 0 oder größer sein.';
+    return t('validation.timeoutPositive');
   }
   if ((step.type === 'captureUrl' || step.type === 'extractText') && !step.resultKey.trim()) {
-    return 'Der Name für das gespeicherte Ergebnis darf nicht leer sein.';
+    return t('validation.resultKeyRequired');
   }
-  if (step.type === 'press' && !step.key.trim()) return 'Bitte wähle eine Taste aus.';
+  if (step.type === 'press' && !step.key.trim()) return t('validation.keyRequired');
   if (step.type === 'assertText' && step.source.kind === 'prompt') {
-    return 'Nutzereingaben werden für Textprüfungen nicht unterstützt. Bitte wähle ein Formularfeld oder einen festen Text.';
+    return t('validation.promptUnsupportedAssert');
   }
   if ((step.type === 'type' || step.type === 'select') && step.source.kind === 'prompt' && !step.source.promptLabel.trim()) {
-    return 'Die Beschriftung der Eingabeaufforderung darf nicht leer sein.';
+    return t('validation.promptLabelRequired');
   }
   return null;
 }
@@ -449,7 +447,7 @@ function validateStep(step: Step): string | null {
 function formatTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleTimeString('de-DE', { hour12: false });
+  return d.toLocaleTimeString(currentLocale(), { hour12: false });
 }
 
 function targetName(target: ElementRef | undefined): string {
@@ -458,39 +456,39 @@ function targetName(target: ElementRef | undefined): string {
 }
 
 function describeRecorderEvent(ev: RecorderEvent): string {
-  const t = targetName(ev.target);
+  const target = targetName(ev.target);
   switch (ev.kind) {
     case 'navigate':
-      return `Navigation zu ${ev.url ?? '(unbekannte URL)'}`;
+      return t('flowEditor.recorder.navigate', { url: ev.url ?? t('flowEditor.recorder.unknownUrl') });
     case 'click':
-      return `Klick auf ${t || 'Element'}`;
+      return t('stepDesc.click', { target: target || t('stepDesc.element') });
     case 'type':
-      return `Texteingabe in ${t || 'Feld'}: „${ev.value ?? ''}"`;
+      return t('flowEditor.recorder.type', { target: target || t('stepDesc.field'), value: ev.value ?? '' });
     case 'press':
-      return `Taste ${ev.key ?? '?'}${t ? ` in ${t}` : ''}`;
+      return target ? t('flowEditor.recorder.pressIn', { key: ev.key ?? '?', target }) : t('flowEditor.recorder.press', { key: ev.key ?? '?' });
     case 'upload':
-      return `Upload über ${t || 'Dateifeld'}`;
+      return t('flowEditor.recorder.upload', { target: target || t('flowEditor.recorder.fileField') });
     case 'select':
-      return `Auswahl „${ev.value ?? ''}" in ${t || 'Dropdown'}`;
+      return t('flowEditor.recorder.select', { value: ev.value ?? '', target: target || t('stepTypes.select') });
     case 'check':
-      return `${t || 'Checkbox'} ${ev.value === 'true' ? 'aktiviert' : 'deaktiviert'}`;
+      return t(ev.value === 'true' ? 'flowEditor.recorder.check.activate' : 'flowEditor.recorder.check.deactivate', { target: target || t('stepTypes.check') });
   }
 }
 
 function runStatusMeta(status: RunStatus): { label: string; color?: 'green' | 'red' | 'amber' | 'blue' } {
   switch (status) {
     case 'pending':
-      return { label: 'Wartet', color: 'blue' };
+      return { label: t('status.pending'), color: 'blue' };
     case 'running':
-      return { label: 'Läuft', color: 'amber' };
+      return { label: t('status.running'), color: 'amber' };
     case 'waiting_user':
-      return { label: 'Wartet auf Eingabe', color: 'amber' };
+      return { label: t('status.waitingInput'), color: 'amber' };
     case 'success':
-      return { label: 'Erfolgreich', color: 'green' };
+      return { label: t('status.success'), color: 'green' };
     case 'error':
-      return { label: 'Fehler', color: 'red' };
+      return { label: t('status.error'), color: 'red' };
     case 'aborted':
-      return { label: 'Abgebrochen' };
+      return { label: t('status.aborted') };
   }
 }
 
@@ -505,6 +503,7 @@ function CheckRow(props: {
   hint?: string;
   disabled?: boolean;
 }) {
+  const { t, tp, locale } = useI18n();
   return (
     <label className="fe-check-row">
       <input
@@ -528,6 +527,7 @@ function RadioRow(props: {
   label: string;
   hint?: string;
 }) {
+  const { t, tp, locale } = useI18n();
   return (
     <label className="fe-radio-row">
       <input type="radio" name={props.name} checked={props.checked} onChange={props.onChange} />
@@ -545,6 +545,7 @@ function SecondsInput(props: {
   placeholder?: string;
   onChange: (ms: number | undefined) => void;
 }) {
+  const { t, tp, locale } = useI18n();
   const allowEmpty = props.allowEmpty ?? false;
   const [text, setText] = useState(() => formatSecondsInput(props.valueMs));
   const [focused, setFocused] = useState(false);
@@ -591,14 +592,14 @@ function SecondsInput(props: {
       />
       {invalid && (
         <div className="fe-inline-note" style={{ color: 'var(--red)' }}>
-          Bitte eine gültige Zahl in Sekunden eingeben, z. B. 1,5.
-        </div>
+          {t('validation.invalidSeconds')}</div>
       )}
     </>
   );
 }
 
 function Notice(props: { kind: 'success' | 'warning' | 'info'; children: React.ReactNode }) {
+  const { t, tp, locale } = useI18n();
   const color = props.kind === 'success' ? 'var(--green)' : props.kind === 'warning' ? 'var(--amber)' : 'var(--accent)';
   const bg = props.kind === 'success' ? 'var(--green-dim)' : props.kind === 'warning' ? 'var(--amber-dim)' : 'var(--accent-dim)';
   return (
@@ -619,6 +620,7 @@ function DatasetFieldSourceEditor(props: {
   source: Extract<ValueSource, { kind: 'datasetField' }>;
   onChange: (source: ValueSource) => void;
 }) {
+  const { t, tp, locale } = useI18n();
   const { source } = props;
   const standardFields = ['title', 'description', 'shortDescription', 'tags'];
   const extraField = standardFields.includes(source.field) ? null : source.field;
@@ -633,22 +635,21 @@ function DatasetFieldSourceEditor(props: {
 
   return (
     <div className="mt-8">
-      <Field label="Formularfeld">
+      <Field label={t('flowEditor.formField')}>
         <select
           className="select"
           value={source.field}
           onChange={(e) => props.onChange({ ...source, field: e.target.value as DatasetFieldKey })}
         >
-          <option value="title">{DATASET_FIELD_LABELS.title}</option>
-          <option value="description">{DATASET_FIELD_LABELS.description}</option>
-          <option value="shortDescription">{DATASET_FIELD_LABELS.shortDescription}</option>
-          <option value="tags">{DATASET_FIELD_LABELS.tags}</option>
-          {extraField && <option value={extraField}>{extraField.replace(/^custom:/, 'Eigenes Feld: ')}</option>}
+          <option value="title">{datasetFieldLabel('title')}</option>
+          <option value="description">{datasetFieldLabel('description')}</option>
+          <option value="shortDescription">{datasetFieldLabel('shortDescription')}</option>
+          <option value="tags">{datasetFieldLabel('tags')}</option>
+          {extraField && <option value={extraField}>{t('flowEditor.customFieldPrefix', { name: extraField.replace(/^custom:/, '') })}</option>}
         </select>
         {extraField && extraField.startsWith('custom:') && (
           <div className="fe-inline-note">
-            Eigenes Feld, z. B. custom:Material — muss zum Feld im Formular passen.
-          </div>
+            {t('flowEditor.customFieldHint')}</div>
         )}
       </Field>
 
@@ -657,18 +658,18 @@ function DatasetFieldSourceEditor(props: {
           <CheckRow
             checked={transform.hashtagPrefix ?? false}
             onChange={(checked) => updateTransform({ hashtagPrefix: checked })}
-            label="# vor Tags setzen"
-            hint="Aus „druck“ wird beispielsweise „#druck“."
+            label={t('flowEditor.hashtagPrefix')}
+            hint={t('flowEditor.hashtagPrefix.hint')}
           />
-          <Field label="Tag-Einfügemodus">
+          <Field label={t('flowEditor.tagMode')}>
             <select
               className="select"
               value={transform.tagMode ?? 'comma'}
               onChange={(e) => updateTransform({ tagMode: e.target.value as 'comma' | 'enter' | 'space' })}
             >
-              <option value="comma">Kommagetrennt in einem Text</option>
-              <option value="enter">Einzeln mit Enter bestätigen</option>
-              <option value="space">Mit Leerzeichen trennen</option>
+              <option value="comma">{t('flowEditor.tagMode.comma')}</option>
+              <option value="enter">{t('flowEditor.tagMode.enter')}</option>
+              <option value="space">{t('flowEditor.tagMode.space')}</option>
             </select>
           </Field>
         </>
@@ -683,6 +684,7 @@ function ValueSourceEditor(props: {
   allowPrompt?: boolean;
   multilineFixed?: boolean;
 }) {
+  const { t, tp, locale } = useI18n();
   const { source } = props;
   const allowPrompt = props.allowPrompt ?? true;
   const multilineFixed = props.multilineFixed ?? true;
@@ -694,7 +696,7 @@ function ValueSourceEditor(props: {
     } else if (kind === 'fixed') {
       props.onChange({ kind: 'fixed', value: '' });
     } else {
-      props.onChange({ kind: 'prompt', promptLabel: 'Wert eingeben' });
+      props.onChange({ kind: 'prompt', promptLabel: t('flowEditor.value.prompt.default') });
     }
   };
 
@@ -705,23 +707,23 @@ function ValueSourceEditor(props: {
           name="value-source"
           checked={source.kind === 'datasetField'}
           onChange={() => switchKind('datasetField')}
-          label="Formularfeld"
-          hint="Der Wert kommt beim Ausführen aus dem gewählten Eintrag."
+          label={t('flowEditor.formField')}
+          hint={t('flowEditor.value.datasetField.hint')}
         />
         <RadioRow
           name="value-source"
           checked={source.kind === 'fixed'}
           onChange={() => switchKind('fixed')}
-          label="Fester Text"
-          hint="Dieser Text wird bei jedem Lauf unverändert eingetragen."
+          label={t('flowEditor.value.fixed')}
+          hint={t('flowEditor.value.fixed.hint')}
         />
         {allowPrompt && (
           <RadioRow
             name="value-source"
             checked={source.kind === 'prompt'}
             onChange={() => switchKind('prompt')}
-            label="Nutzereingabe"
-            hint="Während des Laufs erscheint eine Eingabeaufforderung."
+            label={t('flowEditor.value.prompt')}
+            hint={t('flowEditor.value.prompt.hint')}
           />
         )}
       </div>
@@ -730,20 +732,20 @@ function ValueSourceEditor(props: {
 
       {source.kind === 'fixed' && (
         <div className="mt-8">
-          <Field label="Fester Text">
+          <Field label={t('flowEditor.value.fixed')}>
             {multilineFixed ? (
               <textarea
                 className="textarea"
                 value={source.value}
                 onChange={(e) => props.onChange({ ...source, value: e.target.value })}
-                placeholder="Text, der eingetragen oder ausgewählt werden soll"
+                placeholder={t('flowEditor.value.fixed.placeholder')}
               />
             ) : (
               <input
                 className="input"
                 value={source.value}
                 onChange={(e) => props.onChange({ ...source, value: e.target.value })}
-                placeholder="Text, der eingetragen oder ausgewählt werden soll"
+                placeholder={t('flowEditor.value.fixed.placeholder')}
               />
             )}
           </Field>
@@ -752,12 +754,12 @@ function ValueSourceEditor(props: {
 
       {source.kind === 'prompt' && allowPrompt && (
         <div className="mt-8">
-          <Field label="Beschriftung der Eingabeaufforderung">
+          <Field label={t('flowEditor.value.prompt.label')}>
             <input
               className="input"
               value={source.promptLabel}
               onChange={(e) => props.onChange({ ...source, promptLabel: e.target.value })}
-              placeholder="z. B. Angebotspreis eingeben"
+              placeholder={t('flowEditor.value.prompt.placeholder')}
             />
           </Field>
         </div>
@@ -765,8 +767,7 @@ function ValueSourceEditor(props: {
 
       {source.kind === 'prompt' && !allowPrompt && (
         <div className="fe-inline-note" style={{ color: 'var(--amber)' }}>
-          Nutzereingaben werden für diesen Schritt nicht unterstützt. Bitte wähle oben eine andere Wertquelle.
-        </div>
+          {t('flowEditor.value.prompt.unsupported')}</div>
       )}
     </div>
   );
@@ -776,23 +777,23 @@ function ValueSourceEditor(props: {
 const DATASET_KIND_OPTIONS: { fileKind: DatasetFileKind; label: string; hint: string }[] = [
   {
     fileKind: 'model',
-    label: 'Modelle des Eintrags',
-    hint: 'Reine 3D-Modelle wie STL, OBJ oder STEP — ohne Slicer-Einstellungen.',
+    label: t('flowEditor.fileKind.model'),
+    hint: t('flowEditor.fileKind.model.hint'),
   },
   {
     fileKind: 'gcode',
-    label: 'Druckkonfigurationen des Eintrags',
-    hint: 'Slicer-Projektdateien wie 3MF mit Druckeinstellungen.',
+    label: t('flowEditor.fileKind.gcode'),
+    hint: t('flowEditor.fileKind.gcode.hint'),
   },
   {
     fileKind: 'image',
-    label: 'Bilder des Eintrags',
-    hint: 'Alle Bilddateien des Eintrags, z. B. Fotos, Renderings oder Titelbilder.',
+    label: t('flowEditor.fileKind.image'),
+    hint: t('flowEditor.fileKind.image.hint'),
   },
   {
     fileKind: 'other',
-    label: 'Sonstige Dateien',
-    hint: 'Alle Dateien, die weder Bild, Modell noch Druckkonfiguration sind.',
+    label: t('flowEditor.fileKind.other'),
+    hint: t('flowEditor.fileKind.other.hint'),
   },
 ];
 
@@ -800,10 +801,11 @@ function FileSourceEditor(props: {
   source: FileSource;
   onChange: (source: FileSource) => void;
 }) {
+  const { t, tp, locale } = useI18n();
   const { source } = props;
   return (
     <div className="fe-radio-group">
-      <div className="fe-radio-caption">Nach Dateiart des Eintrags</div>
+      <div className="fe-radio-caption">{t('flowEditor.fileSource.byKind')}</div>
       {DATASET_KIND_OPTIONS.map((option) => (
         <RadioRow
           key={option.fileKind}
@@ -815,12 +817,12 @@ function FileSourceEditor(props: {
         />
       ))}
 
-      <div className="fe-radio-caption">Bilder nach Rolle (im Eintrag zugeordnet)</div>
+      <div className="fe-radio-caption">{t('flowEditor.fileSource.byRole')}</div>
       {([
-        { role: 'coverWide', label: 'Cover quer (4:3)', hint: 'Titelbild im Querformat, z. B. für die Web-Ansicht.' },
-        { role: 'coverTall', label: 'Cover hochkant (3:4)', hint: 'Titelbild im Hochformat, z. B. für die App-Ansicht.' },
-        { role: 'gallery', label: 'Galeriebilder', hint: 'Alle als Galerie zugeordneten Bilder des Eintrags.' },
-        { role: 'print', label: 'Druckfotos', hint: 'Fotos vom echten Druck — wirken auf Plattformen am vertrauensvollsten.' },
+        { role: 'coverWide', label: t('imageRole.coverWide'), hint: t('flowEditor.fileSource.coverWide.hint') },
+        { role: 'coverTall', label: t('imageRole.coverTall'), hint: t('flowEditor.fileSource.coverTall.hint') },
+        { role: 'gallery', label: t('flowEditor.fileSource.gallery'), hint: t('flowEditor.fileSource.gallery.hint') },
+        { role: 'print', label: t('flowEditor.fileSource.print'), hint: t('flowEditor.fileSource.print.hint') },
       ] as const).map((option) => (
         <RadioRow
           key={option.role}
@@ -832,26 +834,25 @@ function FileSourceEditor(props: {
         />
       ))}
 
-      <div className="fe-radio-caption">Ältere Quellen (Kompatibilität)</div>
+      <div className="fe-radio-caption">{t('flowEditor.fileSource.legacy')}</div>
       <RadioRow
         name="file-source"
         checked={source.kind === 'datasetImages'}
         onChange={() => props.onChange({ kind: 'datasetImages' })}
-        label="Alle Bilder"
-        hint="Ältere Quelle — lädt alle Bilddateien hoch, genau wie „Bilder des Eintrags“. Bestehende Abläufe funktionieren unverändert weiter."
+        label={t('flowEditor.fileSource.allImages')}
+        hint={t('flowEditor.fileSource.allImages.hint')}
       />
       <RadioRow
         name="file-source"
         checked={source.kind === 'datasetFiles'}
         onChange={() => props.onChange({ kind: 'datasetFiles' })}
-        label="Alle Nicht-Bilder (veraltet)"
-        hint="Modelle, Druckkonfigurationen und Sonstiges gemischt in einem Upload. Für neue Schritte bitte eine gezielte Quelle oben wählen."
+        label={t('flowEditor.fileSource.allNonImages')}
+        hint={t('flowEditor.fileSource.allNonImages.hint')}
       />
 
       {source.kind === 'fixedFiles' && (
         <div className="fe-inline-note" style={{ color: 'var(--amber)', padding: '0 0 6px' }}>
-          Aktuell sind {source.paths.length} feste Datei{source.paths.length === 1 ? '' : 'en'} hinterlegt.
-          Die Auswahl oben ersetzt diese Quelle.
+          {t('flowEditor.fileSource.fixedCurrent', { files: staticTp('count.fixedFile', source.paths.length) })}
         </div>
       )}
     </div>
@@ -870,6 +871,7 @@ function StepEditModal(props: {
   onClose: () => void;
   onSave: (step: Step) => Promise<boolean>;
 }) {
+  const { t, tp, locale } = useI18n();
   const [draft, setDraft] = useState<Step>(() => cloneStep(props.step));
   const [pickerBusy, setPickerBusy] = useState(false);
   const pickerBusyRef = useRef(false);
@@ -897,14 +899,14 @@ function StepEditModal(props: {
       const ref = await window.multifile.pickElement(props.siteId, props.startUrl);
       if (ref && ref.strategies.length > 0) {
         setDraft((prev) => withTarget(prev, ref));
-        setPickerMessage('Element übernommen.');
+        setPickerMessage(t('flowEditor.target.picked'));
       } else if (ref) {
-        setPickerMessage('Das gewählte Element lieferte keine verwertbaren Wiedererkennungs-Strategien.');
+        setPickerMessage(t('flowEditor.target.noStrategies'));
       } else {
-        setPickerMessage('Keine Auswahl getroffen – der Picker wurde abgebrochen oder ist abgelaufen.');
+        setPickerMessage(t('flowEditor.target.cancelled'));
       }
     } catch (err) {
-      setPickerMessage(`Picker fehlgeschlagen: ${errorText(err)}`);
+      setPickerMessage(t('errors.picker', { error: errorText(err) }));
     } finally {
       pickerBusyRef.current = false;
       setPickerBusy(false);
@@ -926,7 +928,7 @@ function StepEditModal(props: {
       if (ok) {
         props.onClose();
       } else {
-        setLocalError('Der Schritt konnte nicht gespeichert werden. Bitte versuche es erneut.');
+        setLocalError(t('errors.stepSave'));
       }
     } finally {
       savingRef.current = false;
@@ -936,22 +938,20 @@ function StepEditModal(props: {
 
   return (
     <Modal
-      title={`${props.isNew ? 'Neuer Schritt' : 'Schritt bearbeiten'}: ${STEP_TYPE_LABELS[draft.type]}`}
+      title={t('flowEditor.stepModal.title', { mode: props.isNew ? t('flowEditor.stepModal.new') : t('flowEditor.stepModal.edit'), type: stepTypeLabel(draft.type, t) })}
       onClose={props.onClose}
       wide
       closable={!saving}
       footer={
         <>
           <button className="btn ghost" onClick={props.onClose} disabled={saving}>
-            Abbrechen
-          </button>
+            {t('common.cancel')}</button>
           <button className="btn primary" onClick={() => void save()} disabled={saving}>
             {saving ? (
               <>
-                <Spinner /> Speichern…
-              </>
+                <Spinner /> {t('common.saving')}</>
             ) : (
-              'Schritt speichern'
+              t('flowEditor.stepModal.save')
             )}
           </button>
         </>
@@ -961,8 +961,8 @@ function StepEditModal(props: {
 
       {supportsTarget && (
         <Field
-          label="Zielelement"
-          hint="Ein Browser-Fenster mit der Seite öffnet sich (ggf. im Hintergrund — Taskleiste prüfen). Klicke dort direkt auf das gewünschte Element. ESC im Browser bricht ab."
+          label={t('flowEditor.target')}
+          hint={t('flowEditor.target.hint')}
         >
           {hasUsableTarget(target) ? (
             <>
@@ -970,11 +970,11 @@ function StepEditModal(props: {
                 <div className="flex-between gap-8 wrap">
                   <div className="grow">
                     <div style={{ fontWeight: 600 }}>
-                      {target.label || target.textSnippet || 'Element ohne Beschriftung'}
+                      {target.label || target.textSnippet || t('flowEditor.target.unlabeled')}
                     </div>
                     <div className="faint mono mt-8">
                       {(target.tagName ?? 'element').toLowerCase()}
-                      {target.frameChain && target.frameChain.length > 0 ? ' · im Frame' : ''}
+                      {target.frameChain && target.frameChain.length > 0 ? t('flowEditor.target.inFrame') : ''}
                     </div>
                     {target.strategies[0] && (
                       <div className="faint mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -987,38 +987,34 @@ function StepEditModal(props: {
               </div>
               <div className="flex gap-8 wrap">
                 <button className="btn" onClick={() => void pickTarget()} disabled={pickerBusy}>
-                  Element neu wählen (Picker)
-                </button>
+                  {t('flowEditor.target.repick')}</button>
                 {draft.type === 'press' && (
                   <button className="btn ghost" onClick={() => patchDraft({ target: undefined })} disabled={pickerBusy}>
-                    Ziel entfernen (global drücken)
-                  </button>
+                    {t('flowEditor.target.remove')}</button>
                 )}
               </div>
             </>
           ) : (
             <button className="btn" onClick={() => void pickTarget()} disabled={pickerBusy}>
-              Element wählen (Picker)
-            </button>
+              {t('flowEditor.target.pick')}</button>
           )}
 
           {pickerBusy && (
             <div className="fe-picker-hint">
               <Spinner />
-              <span>Klicke im Browser auf das gewünschte Element (ESC = Abbrechen)</span>
+              <span>{t('flowEditor.target.pickActive')}</span>
             </div>
           )}
           {pickerMessage && !pickerBusy && <div className="fe-inline-note">{pickerMessage}</div>}
           {missingRequiredTarget && !pickerMessage && (
             <div className="fe-inline-note" style={{ color: 'var(--amber)' }}>
-              Dieser Schritt benötigt ein Zielelement, bevor er gespeichert werden kann.
-            </div>
+              {t('flowEditor.target.required')}</div>
           )}
         </Field>
       )}
 
       {draft.type === 'navigate' && (
-        <Field label="URL">
+        <Field label={t('flowEditor.url')}>
           <input
             className="input mono"
             value={draft.url}
@@ -1029,20 +1025,20 @@ function StepEditModal(props: {
       )}
 
       {draft.type === 'click' && (
-        <Field label="Klick-Verhalten">
+        <Field label={t('flowEditor.clickBehavior')}>
           <CheckRow
             checked={draft.isSubmit ?? false}
             onChange={(checked) => patchDraft({ isSubmit: checked })}
-            label="Das ist der finale Absenden-Button"
-            hint="Wenn Auto-Submit deaktiviert ist, wartet der Ablauf an dieser Stelle auf deine Entscheidung."
+            label={t('flowEditor.finalSubmit')}
+            hint={t('flowEditor.finalSubmit.hint')}
           />
         </Field>
       )}
 
       {(draft.type === 'type' || draft.type === 'select' || draft.type === 'assertText') && (
         <Field
-          label={draft.type === 'assertText' ? 'Erwarteter Text' : 'Wertquelle'}
-          hint={draft.type === 'select' ? 'Der Wert wird zuerst als sichtbare Option und dann als technischer Wert versucht.' : undefined}
+          label={draft.type === 'assertText' ? t('flowEditor.expectedText') : t('flowEditor.valueSource')}
+          hint={draft.type === 'select' ? t('flowEditor.selectHint') : undefined}
         >
           <ValueSourceEditor
             source={draft.source}
@@ -1057,13 +1053,13 @@ function StepEditModal(props: {
         <CheckRow
           checked={draft.clearFirst ?? true}
           onChange={(checked) => patchDraft({ clearFirst: checked })}
-          label="Vorhandenen Inhalt zuerst löschen"
-          hint="Empfohlen bei Titel-, Beschreibungs- und Tag-Feldern."
+          label={t('flowEditor.clearFirst')}
+          hint={t('flowEditor.clearFirst.hint')}
         />
       )}
 
       {draft.type === 'press' && (
-        <Field label="Taste" hint="Ohne Zielelement wird die Taste global auf der aktuellen Seite gedrückt.">
+        <Field label={t('flowEditor.key')} hint={t('flowEditor.key.hint')}>
           <select className="select" value={draft.key} onChange={(e) => patchDraft({ key: e.target.value })}>
             {PRESS_KEYS.map((key) => (
               <option key={key} value={key}>
@@ -1077,12 +1073,12 @@ function StepEditModal(props: {
 
       {draft.type === 'upload' && (
         <>
-          <Field label="Dateiquelle">
+          <Field label={t('flowEditor.fileSource')}>
             <FileSourceEditor source={draft.source} onChange={(source) => patchDraft({ source })} />
           </Field>
           <Field
-            label="Slot-Name (optional)"
-            hint="Damit weißt du später, welcher Upload wohin gehört — und er erscheint so im Verlauf."
+            label={t('flowEditor.slotName')}
+            hint={t('flowEditor.slotName.hint')}
           >
             <input
               className="input"
@@ -1091,42 +1087,42 @@ function StepEditModal(props: {
                 const value = e.target.value;
                 patchDraft({ slotName: value.trim() ? value : undefined });
               }}
-              placeholder="z. B. STL-Upload, 3MF-Upload, Coverbild"
+              placeholder={t('flowEditor.slotName.placeholder')}
             />
           </Field>
         </>
       )}
 
       {draft.type === 'check' && (
-        <Field label="Zustand">
+        <Field label={t('flowEditor.state')}>
           <CheckRow
             checked={draft.checked}
             onChange={(checked) => patchDraft({ checked })}
-            label="Checkbox aktivieren"
-            hint="Ausgeschaltet bedeutet: Die Checkbox wird beim Lauf explizit deaktiviert."
+            label={t('flowEditor.checkboxEnable')}
+            hint={t('flowEditor.checkboxEnable.hint')}
           />
         </Field>
       )}
 
       {draft.type === 'wait' && (
-        <Field label="Wartezeit (Sekunden)" hint="Kommazahlen sind erlaubt, z. B. 1,5.">
+        <Field label={t('flowEditor.waitSeconds')} hint={t('flowEditor.decimalHint')}>
           <SecondsInput valueMs={draft.ms} onChange={(ms) => patchDraft({ ms: ms ?? Number.NaN })} />
         </Field>
       )}
 
       {draft.type === 'waitFor' && (
-        <Field label="Zeitlimit (Sekunden, optional)" hint="Kommazahlen sind erlaubt, z. B. 1,5. Leer lassen für den Standard.">
+        <Field label={t('flowEditor.timeoutSeconds')} hint={t('flowEditor.timeoutHint')}>
           <SecondsInput
             valueMs={draft.timeoutMs}
             allowEmpty
             onChange={(ms) => patchDraft({ timeoutMs: ms })}
-            placeholder="Standard: doppeltes Schritt-Timeout"
+            placeholder={t('flowEditor.defaultTimeout')}
           />
         </Field>
       )}
 
       {draft.type === 'expectNavigation' && (
-        <Field label="Zeitlimit (Sekunden, optional)" hint="Kommazahlen sind erlaubt, z. B. 1,5. Leer lassen für den Standard.">
+        <Field label={t('flowEditor.timeoutSeconds')} hint={t('flowEditor.timeoutHint')}>
           <SecondsInput
             valueMs={draft.timeoutMs}
             allowEmpty
@@ -1138,8 +1134,8 @@ function StepEditModal(props: {
 
       {(draft.type === 'captureUrl' || draft.type === 'extractText') && (
         <Field
-          label="Name für das gespeicherte Ergebnis"
-          hint="Unter diesem Namen siehst du den Wert später im Verlauf, z. B. den Link zum veröffentlichten Modell. Üblich: resultUrl"
+          label={t('flowEditor.resultKey')}
+          hint={t('flowEditor.resultKey.hint')}
         >
           <input
             className="input mono"
@@ -1152,12 +1148,12 @@ function StepEditModal(props: {
 
       <hr className="divider" />
 
-      <Field label="Notiz">
+      <Field label={t('flowEditor.note')}>
         <textarea
           className="textarea"
           value={draft.note ?? ''}
           onChange={(e) => patchDraft({ note: e.target.value })}
-          placeholder="Optional: Was macht dieser Schritt? Worauf muss man achten?"
+          placeholder={t('flowEditor.note.placeholder')}
           style={{ minHeight: 64 }}
         />
       </Field>
@@ -1165,14 +1161,14 @@ function StepEditModal(props: {
       <CheckRow
         checked={draft.optional ?? false}
         onChange={(checked) => patchDraft({ optional: checked })}
-        label="Bei Fehler überspringen"
-        hint="Optionale Schritte brechen den Lauf nicht ab, wenn sie fehlschlagen."
+        label={t('flowEditor.skipOnError')}
+        hint={t('flowEditor.skipOnError.hint')}
       />
       <CheckRow
         checked={draft.disabled ?? false}
         onChange={(checked) => patchDraft({ disabled: checked })}
-        label="Schritt deaktivieren"
-        hint="Deaktivierte Schritte bleiben im Ablauf erhalten, werden aber beim Ausführen übersprungen."
+        label={t('flowEditor.disableStep')}
+        hint={t('flowEditor.disableStep.hint')}
       />
     </Modal>
   );
@@ -1183,11 +1179,11 @@ function StepEditModal(props: {
 // ---------------------------------------------------------------------------
 
 function describeStepForDisplay(step: Step): string {
-  const base = describeStep(step);
+  const base = describeStep(step, t, staticTp);
   // Bei Upload-Schritten den Slot-Namen anhängen, damit man in der Liste sofort
   // sieht, welcher Upload wohin gehört (z. B. STL- vs. 3MF-Box).
   if (step.type === 'upload' && step.slotName?.trim()) {
-    return `${base} — Slot „${step.slotName.trim()}“`;
+    return t('stepDesc.slot', { base: base, slot: step.slotName.trim() });
   }
   return base;
 }
@@ -1198,6 +1194,7 @@ function SelectAllCheckbox(props: {
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  const { t, tp, locale } = useI18n();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -1211,7 +1208,7 @@ function SelectAllCheckbox(props: {
       checked={props.checked}
       disabled={props.disabled}
       onChange={(e) => props.onChange(e.target.checked)}
-      aria-label="Alle Schritte auswählen"
+      aria-label={t('flowEditor.selectAllAria')}
     />
   );
 }
@@ -1232,16 +1229,16 @@ function StepList(props: {
   onDelete: (stepId: string) => void;
   onAdd: () => void;
 }) {
+  const { t, tp, locale } = useI18n();
   if (props.steps.length === 0) {
     return (
       <EmptyState
         icon="↯"
-        title="Noch keine Schritte"
-        text="Zeichne den Ablauf einmal im Browser auf oder füge manuell den ersten Schritt hinzu. Sobald Schritte vorhanden sind, kannst du unten einen Testlauf starten."
+        title={t('flowEditor.emptySteps.title')}
+        text={t('flowEditor.emptySteps.text')}
         action={
           <button className="btn primary" onClick={props.onAdd}>
-            + Schritt
-          </button>
+            {t('flowEditor.addStep')}</button>
         }
       />
     );
@@ -1273,18 +1270,18 @@ function StepList(props: {
             indeterminate={partiallySelected}
             onChange={(checked) => (checked ? props.onSelectAll() : props.onClearSelection())}
           />
-          <span>Alle auswählen</span>
+          <span>{t('flowEditor.selectAll')}</span>
         </label>
 
         {selectedCount > 0 && (
           <div className="fe-step-selection-actions">
-            <span className="fe-step-selection-count">{selectedCount} ausgewählt</span>
+            <span className="fe-step-selection-count">{tp('count.selected', selectedCount)}</span>
             <button
               className="btn ghost small"
               onClick={() => props.onMoveSelected(-1)}
               disabled={props.busy || !canMoveSelectedUp}
-              title="Ausgewählte Schritte nach oben verschieben"
-              aria-label="Ausgewählte Schritte nach oben verschieben"
+              title={t('flowEditor.moveSelectedUp')}
+              aria-label={t('flowEditor.moveSelectedUp')}
             >
               ↑
             </button>
@@ -1292,17 +1289,15 @@ function StepList(props: {
               className="btn ghost small"
               onClick={() => props.onMoveSelected(1)}
               disabled={props.busy || !canMoveSelectedDown}
-              title="Ausgewählte Schritte nach unten verschieben"
-              aria-label="Ausgewählte Schritte nach unten verschieben"
+              title={t('flowEditor.moveSelectedDown')}
+              aria-label={t('flowEditor.moveSelectedDown')}
             >
               ↓
             </button>
             <button className="btn danger small" onClick={props.onDeleteSelected} disabled={props.busy}>
-              Löschen
-            </button>
+              {t('common.delete')}</button>
             <button className="btn ghost small" onClick={props.onClearSelection}>
-              Auswahl aufheben
-            </button>
+              {t('flowEditor.clearSelection')}</button>
           </div>
         )}
       </div>
@@ -1314,8 +1309,8 @@ function StepList(props: {
           const visibleNote = reviewNote.visibleNote;
           const reviewTitle =
             step.type === 'upload'
-              ? 'Aus der Aufnahme übernommen — prüfe, ob die Dateiquelle passt.'
-              : 'Fester Text — soll hier stattdessen ein Formularfeld verwendet werden?';
+              ? t('flowEditor.reviewUpload')
+              : t('flowEditor.reviewFixedText');
           const isSelected = props.selectedStepIds.has(step.id);
           return (
             <div
@@ -1327,11 +1322,11 @@ function StepList(props: {
                 type="checkbox"
                 checked={isSelected}
                 onChange={(e) => props.onToggleSelected(step.id, e.target.checked)}
-                title="Schritt auswählen"
-                aria-label={`Schritt ${index + 1} auswählen`}
+                title={t('flowEditor.selectStep')}
+                aria-label={t('flowEditor.selectStepNumber', { number: index + 1 })}
               />
               <div className="step-num">{index + 1}</div>
-              <div className={stepTypeClass(step.type)}>{STEP_TYPE_LABELS[step.type]}</div>
+              <div className={stepTypeClass(step.type)}>{stepTypeLabel(step.type, t)}</div>
               <div className="step-desc" title={`${desc}${visibleNote ? ` — ${visibleNote}` : ''}`}>
                 {desc}
                 {visibleNote && <span className="faint"> · {visibleNote}</span>}
@@ -1339,26 +1334,24 @@ function StepList(props: {
               <div className="fe-step-flags">
                 {reviewNote.needsReview && (
                   <span title={reviewTitle}>
-                    <Badge color="amber">prüfen</Badge>
+                    <Badge color="amber">{t('common.review')}</Badge>
                   </span>
                 )}
-                {step.optional && <Badge color="amber">optional</Badge>}
-                {step.type === 'click' && step.isSubmit && <Badge color="red">Absenden</Badge>}
-                {step.disabled && <Badge>deaktiviert</Badge>}
+                {step.optional && <Badge color="amber">{t('common.optional')}</Badge>}
+                {step.type === 'click' && step.isSubmit && <Badge color="red">{t('common.submit')}</Badge>}
+                {step.disabled && <Badge>{t('common.disabled')}</Badge>}
               </div>
               <div className="step-actions">
                 <button className="btn ghost small" onClick={() => props.onEdit(index)}>
-                  Bearbeiten
-                </button>
+                  {t('common.edit')}</button>
                 <button className="btn ghost small" onClick={() => props.onDuplicate(index)} disabled={props.busy}>
-                  Duplizieren
-                </button>
+                  {t('common.duplicate')}</button>
                 <button
                   className="btn ghost small"
                   onClick={() => props.onMove(index, -1)}
                   disabled={props.busy || index === 0}
-                  title="Schritt nach oben verschieben"
-                  aria-label="Schritt nach oben verschieben"
+                  title={t('flowEditor.moveStepUp')}
+                  aria-label={t('flowEditor.moveStepUp')}
                 >
                   ↑
                 </button>
@@ -1366,17 +1359,16 @@ function StepList(props: {
                   className="btn ghost small"
                   onClick={() => props.onMove(index, 1)}
                   disabled={props.busy || index === props.steps.length - 1}
-                  title="Schritt nach unten verschieben"
-                  aria-label="Schritt nach unten verschieben"
+                  title={t('flowEditor.moveStepDown')}
+                  aria-label={t('flowEditor.moveStepDown')}
                 >
                   ↓
                 </button>
                 <button className="btn ghost small" onClick={() => props.onToggleDisabled(index)} disabled={props.busy}>
-                  {step.disabled ? 'Aktivieren' : 'Deaktivieren'}
+                  {step.disabled ? t('common.activate') : t('common.deactivate')}
                 </button>
                 <button className="btn danger small" onClick={() => props.onDelete(step.id)} disabled={props.busy}>
-                  Löschen
-                </button>
+                  {t('common.delete')}</button>
               </div>
             </div>
           );
@@ -1387,14 +1379,15 @@ function StepList(props: {
 }
 
 function AddStepModal(props: { onClose: () => void; onSelect: (type: StepType) => void }) {
+  const { t, tp, locale } = useI18n();
   return (
-    <Modal title="Schritt hinzufügen" onClose={props.onClose} wide>
-      <p className="muted mb-16">Wähle den Typ des neuen Schritts. Die Details kannst du direkt danach festlegen.</p>
+    <Modal title={t('flowEditor.addStepModal.title')} onClose={props.onClose} wide>
+      <p className="muted mb-16">{t('flowEditor.addStepModal.text')}</p>
       <div className="fe-step-type-grid">
         {STEP_TYPES.map((type) => (
           <button key={type} className="fe-step-type-choice" onClick={() => props.onSelect(type)}>
-            <span className={stepTypeClass(type)}>{STEP_TYPE_LABELS[type]}</span>
-            <span className="fe-step-type-hint">{STEP_TYPE_HINTS[type]}</span>
+            <span className={stepTypeClass(type)}>{stepTypeLabel(type, t)}</span>
+            <span className="fe-step-type-hint">{stepTypeHintText(type)}</span>
           </button>
         ))}
       </div>
@@ -1416,6 +1409,7 @@ function RecorderPanel(props: {
   onStart: () => void;
   onStop: () => void;
 }) {
+  const { t, tp, locale } = useI18n();
   const logRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -1425,42 +1419,35 @@ function RecorderPanel(props: {
 
   return (
     <>
-      <h3 className="section-title">Aufzeichnen</h3>
+      <h3 className="section-title">{t('flowEditor.recorder.title')}</h3>
       <div className="card">
         <div className="flex-between gap-12 wrap">
           <div className="grow">
-            <div className="card-title">Browser-Ablauf aufzeichnen</div>
+            <div className="card-title">{t('flowEditor.recorder.cardTitle')}</div>
             <div className="card-meta">
-              Klicke den Upload-Prozess im Browser einmal komplett durch. Du kannst die Schritte danach hier
-              bearbeiten und Formularfelder zuweisen.
-            </div>
+              {t('flowEditor.recorder.cardText')}</div>
           </div>
           {props.recording ? (
             <button className="btn danger" onClick={props.onStop} disabled={props.busy}>
-              {props.busy ? <Spinner /> : null} Aufnahme stoppen
-            </button>
+              {props.busy ? <Spinner /> : null} {t('flowEditor.recorder.stop')}</button>
           ) : (
             <button
               className="btn primary"
               onClick={props.onStart}
               disabled={props.busy || props.testRunBusy}
-              title={props.testRunBusy ? 'Während eines Testlaufs kann keine Aufnahme gestartet werden' : undefined}
+              title={props.testRunBusy ? t('flowEditor.recorder.noWhileTest') : undefined}
             >
-              {props.busy ? <Spinner /> : null} Aufzeichnen
-            </button>
+              {props.busy ? <Spinner /> : null} {t('flowEditor.recorder.title')}</button>
           )}
         </div>
 
         {props.settingsDirty && (
           <div className="fe-inline-note" style={{ color: 'var(--amber)' }}>
-            Hinweis: Die Aufzeichnung verwendet die zuletzt gespeicherte Start-URL. Speichere die Ablauf-Einstellungen,
-            um eine geänderte URL zu nutzen.
-          </div>
+            {t('flowEditor.recorder.unsavedStartUrl')}</div>
         )}
         {props.testRunBusy && !props.recording && (
           <div className="fe-inline-note" style={{ color: 'var(--amber)' }}>
-            Während eines Testlaufs kann keine Aufnahme gestartet werden.
-          </div>
+            {t('flowEditor.recorder.noWhileTestSentence')}</div>
         )}
 
         {props.recording && (
@@ -1468,11 +1455,9 @@ function RecorderPanel(props: {
             <span className="fe-rec-dot" />
             <div>
               <div style={{ color: 'var(--red)', fontWeight: 700 }}>
-                Aufnahme läuft — führe den Ablauf im Browser aus
-              </div>
+                {t('flowEditor.recorder.running')}</div>
               <div className="muted" style={{ fontSize: 12 }}>
-                Jede erkannte Aktion erscheint unten live. Wenn du fertig bist, klicke auf „Aufnahme stoppen“.
-              </div>
+                {t('flowEditor.recorder.runningHint')}</div>
             </div>
           </div>
         )}
@@ -1487,20 +1472,19 @@ function RecorderPanel(props: {
           <div className="mt-16">
             <div className="flex-between mb-8">
               <div className="faint">
-                {props.recording ? 'Live-Aufzeichnung' : 'Zuletzt aufgezeichnete Events'} · {props.events.length} Event
-                {props.events.length === 1 ? '' : 's'}
+                {props.recording ? t('flowEditor.recorder.live') : t('flowEditor.recorder.lastEvents')} · {staticTp('count.event', props.events.length)}
               </div>
             </div>
             <div className="log-view" ref={logRef}>
               {props.events.length === 0 ? (
                 <div className="log-line info">
-                  <span className="msg">Noch keine Events – warte auf deine erste Aktion im Browser…</span>
+                  <span className="msg">{t('flowEditor.recorder.noEvents')}</span>
                 </div>
               ) : (
                 props.events.map((ev, index) => (
                   <div className="log-line info" key={`${ev.at}-${index}`}>
                     <span className="time">{formatTime(ev.at)}</span>
-                    <span className="fe-log-meta">{RECORDER_KIND_LABELS[ev.kind]}</span>
+                    <span className="fe-log-meta">{recorderKindLabel(ev.kind)}</span>
                     <span className="msg">{describeRecorderEvent(ev)}</span>
                   </div>
                 ))
@@ -1537,6 +1521,7 @@ function TestRunSection(props: {
   onOpenDatasets: () => void;
   onBusyChange: (busy: boolean) => void;
 }) {
+  const { t, tp, locale } = useI18n();
   const [selectedDatasetId, setSelectedDatasetId] = useState('');
   const [autoSubmit, setAutoSubmit] = useState(props.flowAutoSubmit);
   const [run, setRun] = useState<PublishRun | null>(null);
@@ -1630,7 +1615,7 @@ function TestRunSection(props: {
       if (mounted.current) setRun(result);
     } catch (err) {
       runFilter.current = null;
-      if (mounted.current) setRunError(`Testlauf konnte nicht gestartet werden: ${errorText(err)}`);
+      if (mounted.current) setRunError(t('errors.testRunStart', { error: errorText(err) }));
     } finally {
       startingRef.current = false;
       if (mounted.current) setStarting(false);
@@ -1645,22 +1630,22 @@ function TestRunSection(props: {
     try {
       await window.multifile.abortRun(run.id);
     } catch (err) {
-      setRunError(`Abbrechen fehlgeschlagen: ${errorText(err)}`);
+      setRunError(t('errors.abort', { error: errorText(err) }));
     } finally {
       abortingRef.current = false;
       setAborting(false);
     }
   };
 
-  const status = run ? runStatusMeta(run.status) : starting ? { label: 'Startet', color: 'blue' as const } : null;
+  const status = run ? runStatusMeta(run.status) : starting ? { label: t('status.starting'), color: 'blue' as const } : null;
   const selectedDataset = props.datasets.find((d) => d.id === selectedDatasetId);
 
   return (
     <div className="card">
       <div className="card-header fe-test-header" onClick={props.onToggle}>
         <div>
-          <div className="card-title">Testlauf</div>
-          <div className="card-meta">Führe den gespeicherten Ablauf probehalber mit einem Eintrag aus.</div>
+          <div className="card-title">{t('flowEditor.testRun')}</div>
+          <div className="card-meta">{t('flowEditor.test.subtitle')}</div>
         </div>
         <div className="card-actions">
           {status && <Badge color={status.color}>{status.label}</Badge>}
@@ -1671,7 +1656,7 @@ function TestRunSection(props: {
               props.onToggle();
             }}
           >
-            {props.open ? 'Einklappen' : 'Ausklappen'}
+            {props.open ? t('common.collapse') : t('common.expand')}
           </button>
         </div>
       </div>
@@ -1681,18 +1666,17 @@ function TestRunSection(props: {
           {props.datasets.length === 0 ? (
             <EmptyState
               icon="□"
-              title="Keine Einträge vorhanden"
-              text="Für einen Testlauf brauchst du mindestens einen Eintrag mit Titel, Beschreibung und Dateien."
+              title={t('flowEditor.test.noEntries.title')}
+              text={t('flowEditor.test.noEntries.text')}
               action={
                 <button className="btn primary" onClick={props.onOpenDatasets}>
-                  Formulare öffnen
-                </button>
+                  {t('flowEditor.test.openForms')}</button>
               }
             />
           ) : (
             <>
               <div className="form-row">
-                <Field label="Eintrag wählen">
+                <Field label={t('flowEditor.test.chooseEntry')}>
                   <select
                     className="select"
                     value={selectedDatasetId}
@@ -1701,17 +1685,17 @@ function TestRunSection(props: {
                   >
                     {props.datasets.map((dataset) => (
                       <option key={dataset.id} value={dataset.id}>
-                        {dataset.title || 'Ohne Titel'} ({dataset.files.length} Datei{dataset.files.length === 1 ? '' : 'en'})
+                        {dataset.title || t('common.noTitle')} ({staticTp('count.file', dataset.files.length)})
                       </option>
                     ))}
                   </select>
                 </Field>
-                <Field label="Auto-Submit für diesen Test">
+                <Field label={t('flowEditor.test.autoSubmit')}>
                   <CheckRow
                     checked={autoSubmit}
                     onChange={setAutoSubmit}
-                    label="Absenden-Klick automatisch ausführen"
-                    hint="Wenn deaktiviert, wartet der Ablauf vor dem finalen Absenden auf deine Bestätigung."
+                    label={t('flowEditor.test.autoSubmit.click')}
+                    hint={t('flowEditor.test.autoSubmit.hint')}
                     disabled={starting || active}
                   />
                 </Field>
@@ -1719,9 +1703,11 @@ function TestRunSection(props: {
 
               {selectedDataset && (
                 <div className="faint mb-8">
-                  Gewählt: {selectedDataset.title || 'Ohne Titel'} · {selectedDataset.tags.length} Tag
-                  {selectedDataset.tags.length === 1 ? '' : 's'} · {selectedDataset.files.length} Datei
-                  {selectedDataset.files.length === 1 ? '' : 'en'}
+                  {t('flowEditor.test.chosen', {
+                    title: selectedDataset.title || t('common.noTitle'),
+                    tags: staticTp('count.tag', selectedDataset.tags.length),
+                    files: staticTp('count.file', selectedDataset.files.length),
+                  })}
                 </div>
               )}
 
@@ -1732,42 +1718,39 @@ function TestRunSection(props: {
                   disabled={!selectedDatasetId || starting || active || props.flowSaving || props.recording}
                   title={
                     props.flowSaving
-                      ? 'Ablauf-Änderungen werden noch gespeichert'
+                      ? t('flowEditor.test.flowSavingTitle')
                       : props.recording
-                        ? 'Während einer Aufnahme kann kein Testlauf gestartet werden'
+                        ? t('flowEditor.test.noWhileRecordingTitle')
                         : undefined
                   }
                 >
                   {starting && !run ? (
                     <>
-                      <Spinner /> Starte Testlauf…
-                    </>
+                      <Spinner /> {t('flowEditor.test.starting')}</>
                   ) : active ? (
                     <>
-                      <Spinner /> Testlauf läuft…
-                    </>
+                      <Spinner /> {t('flowEditor.test.running')}</>
                   ) : (
-                    'Testlauf starten'
+                    t('flowEditor.test.start')
                   )}
                 </button>
                 {run && active && (
                   <button className="btn danger" onClick={() => void abort()} disabled={aborting}>
                     {aborting ? (
                       <>
-                        <Spinner /> Breche ab…
-                      </>
+                        <Spinner /> {t('flowEditor.test.aborting')}</>
                     ) : (
-                      'Testlauf abbrechen'
+                      t('flowEditor.test.abort')
                     )}
                   </button>
                 )}
               </div>
 
               {props.flowSaving && (
-                <div className="faint mb-8">Ablauf-Änderungen werden noch gespeichert; der Testlauf ist gleich verfügbar.</div>
+                <div className="faint mb-8">{t('flowEditor.test.flowSaving')}</div>
               )}
               {props.recording && (
-                <div className="faint mb-8">Während einer Aufnahme kann kein Testlauf gestartet werden.</div>
+                <div className="faint mb-8">{t('flowEditor.test.noWhileRecording')}</div>
               )}
 
               {runError && <ErrorBox message={runError} onClose={() => setRunError(null)} />}
@@ -1779,23 +1762,23 @@ function TestRunSection(props: {
                   <div className="flex gap-8 wrap mb-8">
                     <Badge color={status?.color}>{status?.label}</Badge>
                     <span className="faint">
-                      Lauf {run.id.slice(0, 8)} · gestartet {new Date(run.startedAt).toLocaleString('de-DE')}
+                      Lauf {run.id.slice(0, 8)} · gestartet {new Date(run.startedAt).toLocaleString(currentLocale())}
                     </span>
                   </div>
                   <div className="log-view" ref={logRef}>
                     {run.log.length === 0 ? (
                       <div className="log-line info">
-                        <span className="msg">Noch keine Log-Einträge…</span>
+                        <span className="msg">{t('flowEditor.test.noLogs')}</span>
                       </div>
                     ) : (
                       run.log.map((entry, index) => {
-                        const stepLabel = entry.stepIndex >= 0 ? `Schritt ${entry.stepIndex + 1}` : 'Start';
+                        const stepLabel = entry.stepIndex >= 0 ? t('common.stepNumber', { number: entry.stepIndex + 1 }) : t('common.start');
                         return (
                           <div className={`log-line ${entry.status}`} key={`${entry.at}-${entry.stepId}-${index}`}>
                             <span className="time">{formatTime(entry.at)}</span>
                             <span className="fe-log-meta">{stepLabel}</span>
                             <span className="msg">
-                              {entry.message ?? STEP_TYPE_LABELS[entry.stepType]}
+                              {entry.message ?? stepTypeLabel(entry.stepType, t)}
                               {entry.durationMs !== undefined && <span className="faint"> · {entry.durationMs} ms</span>}
                             </span>
                           </div>
@@ -1806,7 +1789,7 @@ function TestRunSection(props: {
 
                   {Object.keys(run.captured).length > 0 && (
                     <div className="mt-8">
-                      <div className="faint mb-8">Erkannte Ergebnisse</div>
+                      <div className="faint mb-8">{t('flowEditor.test.captured')}</div>
                       {Object.entries(run.captured).map(([key, value]) => (
                         <div className="file-pill mb-8" key={key} style={{ marginRight: 6 }}>
                           <span className="kind">{key}</span>
@@ -1830,6 +1813,7 @@ function TestRunSection(props: {
 // ---------------------------------------------------------------------------
 
 export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }) {
+  const { t, tp, locale } = useI18n();
   const { nav, siteId, flowId } = props;
 
   const [loading, setLoading] = useState(true);
@@ -1923,8 +1907,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
         const foundFlow = foundSite?.flows.find((f) => f.id === flowId) ?? null;
         setDatasets(datasetList);
 
-        if (!foundSite) throw new Error('Die Seite zu diesem Flow wurde nicht gefunden.');
-        if (!foundFlow) throw new Error('Der Flow wurde nicht gefunden. Möglicherweise wurde er gelöscht.');
+        if (!foundSite) throw new Error(t('flowEditor.siteMissing'));
+        if (!foundFlow) throw new Error(t('flowEditor.flowMissing'));
 
         setSite(foundSite);
         setFlow(foundFlow);
@@ -2023,7 +2007,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           flowRef.current = rollback;
           setFlow(rollback);
         }
-        setError(`Speichern fehlgeschlagen: ${errorText(err)}`);
+        setError(t('errors.flowSave', { error: errorText(err) }));
         return false;
       } finally {
         if (revision === flowRevisionRef.current) setSavingFlow(false);
@@ -2069,7 +2053,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     const current = flowRef.current;
     if (!current) return;
     if (!settings.name.trim()) {
-      setError('Der Flow-Name darf nicht leer sein.');
+      setError(t('validation.flowNameRequired'));
       return;
     }
     const cleaned = {
@@ -2089,7 +2073,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           ? cleaned
           : current,
       );
-      setSettingsSavedMessage('Ablauf-Einstellungen gespeichert.');
+      setSettingsSavedMessage(t('flowEditor.settings.saved'));
       if (settingsSavedTimerRef.current !== null) window.clearTimeout(settingsSavedTimerRef.current);
       settingsSavedTimerRef.current = window.setTimeout(() => {
         if (mountedRef.current) setSettingsSavedMessage(null);
@@ -2122,7 +2106,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     } catch (err) {
       recordingRef.current = false;
       setRecording(false);
-      setError(`Aufnahme konnte nicht gestartet werden: ${errorText(err)}`);
+      setError(t('errors.recordingStart', { error: errorText(err) }));
     } finally {
       recordingBusyRef.current = false;
       setRecordingBusy(false);
@@ -2150,7 +2134,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       if (newSteps.length === 0) {
         setRecorderMessage({
           kind: 'warning',
-          text: 'Aufnahme beendet, aber es wurden keine verwertbaren Schritte erkannt. Events ohne eindeutiges Zielelement werden verworfen.',
+          text: t('flowEditor.recorder.noneDetected'),
         });
         return;
       }
@@ -2161,17 +2145,19 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       const ok = await persistFlow({ ...current, steps: mergedSteps });
       if (ok) {
         const submitHint = prepared.submitMarked
-          ? ' Der letzte Klick wurde als Absenden-Button markiert — bitte prüfen.'
+          ? t('flowEditor.recorder.submitHint')
           : '';
         setRecorderMessage({
           kind: 'success',
-          text: `Aufnahme beendet: ${newSteps.length} Schritt${newSteps.length === 1 ? '' : 'e'} ${
-            current.steps.length === 0 ? 'übernommen' : 'angehängt'
-          }. Weise nun bei Text- und Upload-Schritten die passenden Formularfelder und Dateiquellen zu.${submitHint}`,
+          text: t('flowEditor.recorder.finished', {
+            steps: staticTp('count.step', newSteps.length),
+            action: current.steps.length === 0 ? t('flowEditor.recorder.action.adopted') : t('flowEditor.recorder.action.appended'),
+            submitHint,
+          }),
         });
       }
     } catch (err) {
-      setError(`Aufnahme konnte nicht beendet werden: ${errorText(err)}`);
+      setError(t('errors.recordingStop', { error: errorText(err) }));
     } finally {
       recordingBusyRef.current = false;
       setRecordingBusy(false);
@@ -2292,7 +2278,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
   if (loading) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 40 }}>
-        <Spinner /> <span className="muted">Flow wird geladen…</span>
+        <Spinner /> <span className="muted">{t('flowEditor.loading')}</span>
       </div>
     );
   }
@@ -2301,17 +2287,15 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     return (
       <div>
         <button className="btn ghost" onClick={nav.goBack}>
-          ← Zurück
-        </button>
+          {t('common.back')}</button>
         <div className="mt-16">{error ? <ErrorBox message={error} /> : null}</div>
         <EmptyState
           icon="?"
-          title="Flow nicht gefunden"
-          text="Der angeforderte Flow oder die zugehörige Seite existiert nicht mehr."
+          title={t('flowEditor.notFound.title')}
+          text={t('flowEditor.notFound.text')}
           action={
             <button className="btn primary" onClick={() => nav.go({ view: 'sites' })}>
-              Zu den Seiten
-            </button>
+              {t('flowEditor.notFound.action')}</button>
           }
         />
       </div>
@@ -2324,8 +2308,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
   const deleteStep = deleteSteps.length === 1 ? deleteSteps[0] : undefined;
   const deleteDialogMessage =
     deleteStep && deleteStepIndex >= 0
-      ? `Schritt ${deleteStepIndex + 1} „${describeStepForDisplay(deleteStep)}“ wirklich löschen? Das kann nicht rückgängig gemacht werden.`
-      : `${deleteSteps.length} ausgewählte Schritte wirklich löschen? Das kann nicht rückgängig gemacht werden.`;
+      ? t('confirm.deleteStep', { number: deleteStepIndex + 1, description: describeStepForDisplay(deleteStep) })
+      : t('confirm.deleteSteps', { count: deleteSteps.length });
 
   return (
     <div>
@@ -2334,23 +2318,20 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       <div className="page-header">
         <div className="flex gap-12" style={{ alignItems: 'flex-start' }}>
           <button className="btn ghost" onClick={nav.goBack}>
-            ← Zurück
-          </button>
+            {t('common.back')}</button>
           <div>
             <div className="page-title">{flow.name}</div>
             <div className="page-subtitle">
-              {site.name} · {flow.steps.length} Schritt{flow.steps.length === 1 ? '' : 'e'}
-              {savingFlow && <span> · wird gespeichert…</span>}
+              {site.name} · {staticTp('count.step', flow.steps.length)}
+              {savingFlow && <span> · {t('flowEditor.stepCountSaving')}</span>}
             </div>
           </div>
         </div>
         <div className="actions wrap">
           <button className="btn" onClick={() => setAddStepOpen(true)}>
-            + Schritt
-          </button>
+            {t('flowEditor.addStep')}</button>
           <button className="btn" onClick={openTestRun}>
-            Testlauf
-          </button>
+            {t('flowEditor.testRun')}</button>
         </div>
       </div>
 
@@ -2359,23 +2340,22 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       <div className="card">
         <div className="card-header mb-8">
           <div>
-            <div className="card-title">Ablauf-Einstellungen</div>
-            <div className="card-meta">Grundeinstellungen für Aufnahme und Ausführung.</div>
+            <div className="card-title">{t('flowEditor.settings.title')}</div>
+            <div className="card-meta">{t('flowEditor.settings.subtitle')}</div>
           </div>
           <div className="card-actions">
-            {settingsDirty && <Badge color="amber">ungespeichert</Badge>}
-            {!settingsDirty && settingsSavedMessage && <Badge color="green">gespeichert</Badge>}
+            {settingsDirty && <Badge color="amber">{t('flowEditor.settings.unsaved')}</Badge>}
+            {!settingsDirty && settingsSavedMessage && <Badge color="green">{t('flowEditor.settings.savedBadge')}</Badge>}
             <button
               className="btn primary"
               onClick={() => void saveSettings()}
               disabled={!settingsDirty || savingFlow || !settings.name.trim()}
             >
-              {savingFlow ? <Spinner /> : null} Speichern
-            </button>
+              {savingFlow ? <Spinner /> : null} {t('common.save')}</button>
           </div>
         </div>
         <div className="grid-2">
-          <Field label="Name">
+          <Field label={t('sites.name')}>
             <input
               className="input"
               value={settings.name}
@@ -2383,10 +2363,10 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
                 setSettings((prev) => ({ ...prev, name: e.target.value }));
                 setSettingsSavedMessage(null);
               }}
-              placeholder="z. B. Modell hochladen"
+              placeholder={t('siteDetail.flowName.placeholder')}
             />
           </Field>
-          <Field label="Start-URL" hint="Diese Seite wird vor Aufnahme und Ausführung geöffnet.">
+          <Field label={t('siteDetail.startUrl')} hint={t('flowEditor.settings.startUrl.hint')}>
             <input
               className="input mono"
               value={settings.startUrl}
@@ -2404,8 +2384,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
             setSettings((prev) => ({ ...prev, autoSubmit: checked }));
             setSettingsSavedMessage(null);
           }}
-          label="Letzten Absenden-Klick automatisch ausführen"
-          hint="Wenn deaktiviert, stoppt der Flow vor einem als Absenden markierten Klick und wartet auf deine Bestätigung. Damit das greift, markiere den finalen Absenden-Klick im jeweiligen Klick-Schritt (Checkbox „Das ist der finale Absenden-Button“)."
+          label={t('flowEditor.settings.autoSubmit')}
+          hint={t('flowEditor.settings.autoSubmit.hint')}
         />
       </div>
 
@@ -2420,7 +2400,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
         onStop={() => void stopRecording()}
       />
 
-      <h3 className="section-title">Schritte</h3>
+      <h3 className="section-title">{t('flowEditor.steps')}</h3>
 
       <StepList
         steps={flow.steps}
@@ -2472,9 +2452,9 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
 
       {deleteSteps.length > 0 && (
         <ConfirmDialog
-          title={deleteSteps.length === 1 ? 'Schritt löschen' : 'Schritte löschen'}
+          title={deleteSteps.length === 1 ? t('flowEditor.deleteStep.title') : t('flowEditor.deleteSteps.title')}
           message={deleteDialogMessage}
-          confirmLabel="Löschen"
+          confirmLabel={t('common.delete')}
           danger
           onCancel={() => setDeleteStepIds(null)}
           onConfirm={() => void confirmDelete()}
