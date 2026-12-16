@@ -172,7 +172,20 @@ class SessionManager {
         return open[0];
       }
     }
-    return context.newPage();
+    try {
+      return await context.newPage();
+    } catch (err) {
+      // Wenn der letzte Tab geschlossen wird, beendet Windows den ganzen
+      // Chrome-Prozess — der Kontext ist dann halbtot. Session verwerfen und
+      // einmalig mit frischem Kontext erneut versuchen.
+      const message = err instanceof Error ? err.message : String(err);
+      if (/new tab|closed|crash|target/i.test(message)) {
+        this.sessions.delete(siteId);
+        const fresh = await this.getContext(siteId);
+        return fresh.newPage();
+      }
+      throw err;
+    }
   }
 
   async close(siteId: string): Promise<void> {

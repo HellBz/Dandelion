@@ -1475,7 +1475,17 @@ var SessionManager = class {
         return open[0];
       }
     }
-    return context.newPage();
+    try {
+      return await context.newPage();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/new tab|closed|crash|target/i.test(message)) {
+        this.sessions.delete(siteId);
+        const fresh = await this.getContext(siteId);
+        return fresh.newPage();
+      }
+      throw err;
+    }
   }
   async close(siteId) {
     const session = this.sessions.get(siteId);
@@ -2289,7 +2299,8 @@ async function main() {
   console.log("=== Schleife: 10 schnelle Durchl\xE4ufe ===");
   let green = 0;
   const results = [];
-  for (let i = 1; i <= 10; i++) {
+  const LOOPS = Number(process.env.REPLICA_LOOPS || 10);
+  for (let i = 1; i <= LOOPS; i++) {
     const started = Date.now();
     const run = await runFlow(dataset, "replica-test-site", flow, { autoSubmit: true, stepTimeoutMs: 8e3 }, cbs(false));
     const ok = evaluate(run);
@@ -2307,7 +2318,7 @@ async function main() {
   console.log(`Schleife: ${green}/10 gr\xFCn  [${results.map((r) => r ? "+" : "-").join(" ")}]`);
   await sessionManager.closeAll().catch(() => void 0);
   await server.close();
-  process.exit(firstRun.green && green === 10 ? 0 : 1);
+  process.exit(firstRun.green && green === Number(process.env.REPLICA_LOOPS || 10) ? 0 : 1);
 }
 main().catch((err) => {
   console.error("TESTLAUF ABGEBROCHEN:", err);

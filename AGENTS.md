@@ -154,3 +154,8 @@ Gewinner-Selektoren Schritt 2 (verifiziert live):
 - Einreichen: .step-two-btn .submit — WICHTIG: isSubmit:true muss am finalen Step gesetzt sein, sonst klickt der Runner die Veroeffentlichung wirklich durch! (passiert im Test — zum Glueck hat die Seiten-Validierung nichts publiziert)
 - Modellquelle/Preis-Radios sind sinnvoll voreingestellt (Original/Kostenlos) — keine Schritte noetig
 - Verarbeitung nach Upload dauert 4-8s — wait 8000 ist sicher
+
+## Engine-Robustheit (2026-12-15, Agent D-Erkenntnis)
+- Windows beendet den persistenten Chrome-Prozess komplett, wenn der LETZTE Tab geschlossen wird — runFlow schliesst seinen Tab nach Erfolg, der naechste Run erwischte einen halbtoten Kontext ("Failed to open a new tab"). Fix in sessionManager.newPage: bei tab/closed/crash-Fehler Session verwerfen + einmalig frisch retry.
+- Replik-Massentest: REPLICA_LOOPS=100 node scripts/test-replica.js (ca. 13,5s/Lauf). Negativpfade getestet: Toast ohne Upload, NO-SLICER-Ablehnung, disabled Submit.
+- Replik baut alles exakt nach: versteckte Checkbox-Inputs, cascader-Kategorie, Cropper, beide Cover-Formate, is-done Verarbeitungsmarker.

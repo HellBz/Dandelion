@@ -252,6 +252,48 @@ export interface PublishRun {
 }
 
 // ---------------------------------------------------------------------------
+// Einstellungen: lokale API, MCP-Server und Browser-Ausführung.
+// Werden als settings.json im userData/data-Verzeichnis gespeichert.
+// ---------------------------------------------------------------------------
+
+export interface AppSettings {
+  /** Lokale HTTP-API aktivieren (nur localhost, x-api-key Auth) */
+  apiEnabled: boolean;
+  /** API-Schlüssel — wird beim ersten Aktivieren automatisch generiert (UUID) */
+  apiKey: string;
+  /** Port der lokalen HTTP-API (Standard: 4173) */
+  apiPort: number;
+  /** MCP-Server aktivieren (JSON-RPC 2.0 über HTTP POST /mcp) */
+  mcpEnabled: boolean;
+  /** Port des MCP-Servers (Standard: 4174) */
+  mcpPort: number;
+  /** Browser für Veröffentlichungs-Läufe unsichtbar (headless) starten */
+  headless: boolean;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  apiEnabled: false,
+  apiKey: '',
+  apiPort: 4173,
+  mcpEnabled: false,
+  mcpPort: 4174,
+  headless: false,
+};
+
+/** Laufzeit-Status eines der beiden lokalen Server */
+export interface ServerEndpointStatus {
+  running: boolean;
+  port: number;
+  /** z. B. „Port bereits belegt" */
+  error?: string;
+}
+
+export interface ServerStatus {
+  api: ServerEndpointStatus;
+  mcp: ServerEndpointStatus;
+}
+
+// ---------------------------------------------------------------------------
 // IPC-API-Vertrag (Preload <-> Main). Dieselbe API wird später auch
 // über MCP exponiert – deshalb bewusst prozess-/framework-neutral gehalten.
 // ---------------------------------------------------------------------------
@@ -317,6 +359,12 @@ export interface MultiFileApi {
   // Historie
   listRuns(): Promise<PublishRun[]>;
   deleteRun(runId: string): Promise<void>;
+
+  // Einstellungen (lokale API / MCP / Headless)
+  getSettings(): Promise<AppSettings>;
+  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  regenerateApiKey(): Promise<AppSettings>;
+  getServerStatus(): Promise<ServerStatus>;
 
   // Sonstiges
   openExternal(url: string): Promise<void>;

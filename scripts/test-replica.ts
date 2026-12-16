@@ -414,7 +414,7 @@ async function main() {
   console.log('=== Schleife: 10 schnelle Durchläufe ===');
   let green = 0;
   const results: boolean[] = [];
-  for (let i = 1; i <= 10; i++) {
+  const LOOPS = Number(process.env.REPLICA_LOOPS || 10); for (let i = 1; i <= LOOPS; i++) {
     const started = Date.now();
     const run = await runFlow(dataset, 'replica-test-site', flow, { autoSubmit: true, stepTimeoutMs: 8_000 }, cbs(false));
     const ok = evaluate(run);
@@ -434,7 +434,7 @@ async function main() {
 
   await sessionManager.closeAll().catch(() => undefined);
   await server.close();
-  process.exit(firstRun.green && green === 10 ? 0 : 1);
+  process.exit(firstRun.green && green === Number(process.env.REPLICA_LOOPS || 10) ? 0 : 1);
 }
 
 main().catch((err) => {

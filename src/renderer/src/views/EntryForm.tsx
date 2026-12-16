@@ -11,6 +11,155 @@ const FILE_KIND_LABELS: Record<FileKind, string> = {
   other: 'Sonstige',
 };
 
+// ---------------------------------------------------------------------------
+// Semantische Bildtypen (Rollen)
+//
+// Das Datenmodell hat kein eigenes Rollen-Feld. Die Rolle wird deshalb im
+// vorhandenen `caption`-Feld von DatasetFile kodiert:
+//
+//    role:coverWide            -> Cover quer (Web, 4:3)
+//    role:coverTall            -> Cover hochkant (App, 3:4)
+//    role:gallery              -> Galerie (Standard)
+//    role:print                -> Druckfoto
+//
+// Optional kann dahinter ein freier Bildtext stehen, z. B.:
+//    role:coverWide Aufnahme von der Seite
+//
+// Captions ohne dieses Präfix gelten als Galerie-Bilder; ihr Text wird beim
+// Zuordnen einer Rolle als Freitext hinter der Rolle erhalten.
+// ---------------------------------------------------------------------------
+
+export type ImageRole = 'coverWide' | 'coverTall' | 'gallery' | 'print';
+
+/** Anzeigereihenfolge der Gruppen im Editor */
+export const IMAGE_ROLE_ORDER: ImageRole[] = ['coverWide', 'coverTall', 'gallery', 'print'];
+
+export const IMAGE_ROLE_LABELS: Record<ImageRole, string> = {
+  coverWide: 'Cover quer (4:3)',
+  coverTall: 'Cover hochkant (3:4)',
+  gallery: 'Galerie',
+  print: 'Druckfoto',
+};
+
+/** Kurzform für Badges und kompakte Übersichten */
+export const IMAGE_ROLE_SHORT_LABELS: Record<ImageRole, string> = {
+  coverWide: 'Cover quer',
+  coverTall: 'Cover hochkant',
+  gallery: 'Galerie',
+  print: 'Druckfoto',
+};
+
+/** Erklärtexte je Kategorie (Plattform-Bezug, z. B. Creality Cloud) */
+const IMAGE_ROLE_HINTS: Record<ImageRole, string> = {
+  coverWide: 'Titelbild im Querformat, z. B. für die Web-Ansicht',
+  coverTall: 'Titelbild im Hochformat, z. B. für die App-Ansicht',
+  gallery: 'Weitere Bilder des Modells',
+  print: 'Fotos vom fertig gedruckten Ergebnis',
+};
+
+const IMAGE_ROLE_CAPTION_PATTERN = /^role:(coverWide|coverTall|gallery|print)(?:\s+([\s\S]*))?$/;
+
+/** Liest Rolle und optionalen Freitext aus einem caption-Wert. Default: Galerie. */
+export function parseImageCaption(caption: string | undefined): { role: ImageRole; text: string } {
+  if (!caption) return { role: 'gallery', text: '' };
+  const match = IMAGE_ROLE_CAPTION_PATTERN.exec(caption.trim());
+  if (match) {
+    return { role: match[1] as ImageRole, text: (match[2] ?? '').trim() };
+  }
+  // Fremde/ältere Captions: als Freitext behandeln, Rolle ist der Standard.
+  return { role: 'gallery', text: caption.trim() };
+}
+
+/** Baut den caption-String aus Rolle und optionalem Freitext. */
+export function encodeImageCaption(role: ImageRole, text = ''): string {
+  const trimmed = text.trim();
+  return trimmed ? `role:${role} ${trimmed}` : `role:${role}`;
+}
+
+/** Die zugeordnete Kategorie eines Bildes (nie null, Default: Galerie). */
+export function imageRoleOf(file: DatasetFile): ImageRole {
+  return parseImageCaption(file.caption).role;
+}
+
+// ---------------------------------------------------------------------------
+// Bildvorschau
+//
+// Der Renderer kann Dateien nicht direkt vom Dateisystem lesen (Electron-
+// Sicherheitsmodell, file:// ist nicht nutzbar). Sobald der Main-Prozess den
+// IPC-Endpunkt `getFileDataUrl(datasetId, file) -> Promise<string>` anbietet,
+// werden echte Thumbnails geladen. Die Rückgabe ist eine im <img>-Tag ladbare
+// URL (z. B. data:-URL). Bis dahin zeigt die Vorschau Platzhalter-Kacheln.
+// ---------------------------------------------------------------------------
+
+type FileDataUrlApi = {
+  getFileDataUrl?: (datasetId: string, file: string) => Promise<string>;
+};
+
+function fileDataUrlEndpoint(): FileDataUrlApi['getFileDataUrl'] {
+  return (window.multifile as typeof window.multifile & FileDataUrlApi).getFileDataUrl;
+}
+
+/** Gibt es bereits einen IPC-Endpunkt für Bilddaten? */
+export function imagePreviewAvailable(): boolean {
+  return typeof fileDataUrlEndpoint() === 'function';
+}
+
+/** Session-weiter Cache für geladene Vorschau-URLs (data:-URLs können groß sein). */
+const previewUrlCache = new Map<string, string>();
+
+function previewCacheKey(datasetId: string, file: string): string {
+  return `${datasetId}/${file}`;
+}
+
+function fileExtension(name: string): string {
+  const dot = name.lastIndexOf('.');
+  if (dot < 0 || dot === name.length - 1) return '';
+  return name.slice(dot + 1).toUpperCase();
+}
+
+/**
+ * Vorschau-Box für ein Bild. Lädt die Bilddaten über den (noch zu
+ * ergänzenden) IPC-Endpunkt, solange er fehlt: Platzhalter mit Icon.
+ */
+function ImageThumb(props: { datasetId: string; file: DatasetFile }) {
+  const { datasetId, file } = props;
+  const cacheKey = previewCacheKey(datasetId, file.file);
+  const [url, setUrl] = useState<string | null>(() => previewUrlCache.get(cacheKey) ?? null);
+
+  useEffect(() => {
+    if (url) return;
+    const endpoint = fileDataUrlEndpoint();
+    if (!endpoint) return;
+
+    let cancelled = false;
+    endpoint
+      .call(window.multifile, datasetId, file.file)
+      .then((dataUrl) => {
+        if (cancelled || !dataUrl) return;
+        previewUrlCache.set(cacheKey, dataUrl);
+        setUrl(dataUrl);
+      })
+      .catch(() => {
+        // Kein Bild verfügbar -> Platzhalter bleibt stehen.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cacheKey, datasetId, file.file, url]);
+
+  if (url) {
+    return <img src={url} alt={file.originalName} draggable={false} />;
+  }
+
+  const extension = fileExtension(file.originalName);
+  return (
+    <div className="image-thumb-placeholder" aria-hidden="true">
+      <span className="icon">🖼</span>
+      {extension && <span className="ext">{extension}</span>}
+    </div>
+  );
+}
+
 const fileRemoveButtonStyle: React.CSSProperties = {
   background: 'none',
   border: 'none',
