@@ -335,6 +335,52 @@ async function main() {
         );
       }
     }
+
+    // Zusätzliche kritische Zustände, die in den sieben Hauptansichten sonst nicht
+    // sichtbar sind: aktivierte API/MCP-Karten mit Eingaben und Mono-/Code-Blöcken,
+    // ein echtes Modal sowie Checkboxen/Radios im Veröffentlichen-Wizard.
+    const captureExtraState = async (key) => {
+      const file = path.join(SHOTS, `${theme}-${key}.png`);
+      await win.screenshot({ path: file });
+      console.log(`  [shot] ${path.basename(file)}`);
+      report[theme][key] = await contrastReport(win);
+      if (report[theme][key].minimum) {
+        console.log(
+          `  [kontrast] min ${report[theme][key].minimum.ratio.toFixed(2)}:1 — ${report[theme][key].minimum.className} — ${report[theme][key].minimum.text}`,
+        );
+      }
+    };
+
+    await navTo(win, VIEWS.find((view) => view.key === 'settings'));
+    for (const label of ['Lokale API aktivieren', 'MCP-Server aktivieren']) {
+      const toggle = win.locator(`button.toggle[aria-label="${label}"]`).first();
+      if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-checked')) !== 'true') {
+        await toggle.click();
+        await sleep(900);
+      }
+    }
+    await captureExtraState('settings-integrations');
+
+    await navTo(win, VIEWS.find((view) => view.key === 'sites'));
+    await win.locator('button').filter({ hasText: '+ Neue Seite' }).first().click();
+    await win.locator('.modal-title').filter({ hasText: 'Neue Seite anlegen' }).waitFor({ timeout: 6000 });
+    await sleep(300);
+    await captureExtraState('modal-site');
+    await win.locator('.modal-footer button').filter({ hasText: 'Abbrechen' }).first().click();
+    await sleep(300);
+
+    await navTo(win, VIEWS.find((view) => view.key === 'publish'));
+    await win.locator('.grid-3 > .card').first().click();
+    await sleep(300);
+    await win.locator('button').filter({ hasText: 'Weiter →' }).first().click();
+    await win.locator('.section-title').filter({ hasText: '2. Daten eingeben oder laden' }).waitFor({ timeout: 6000 });
+    await win.locator('select.select').first().selectOption('theme-dataset-1');
+    await sleep(300);
+    await win.locator('button').filter({ hasText: 'Weiter →' }).first().click();
+    await win.locator('.section-title').filter({ hasText: '3. Ziele wählen' }).waitFor({ timeout: 6000 });
+    await win.locator('input[type="checkbox"]').first().check();
+    await sleep(300);
+    await captureExtraState('publish-targets');
   }
 
   fs.writeFileSync(path.join(SHOTS, 'contrast-report.json'), JSON.stringify(report, null, 2), 'utf-8');

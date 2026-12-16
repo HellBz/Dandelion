@@ -1,13 +1,18 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import * as fs from 'fs';
+import * as path from 'path';
 import type {
   AppSettings,
+  CustomLanguagePackage,
   Dataset,
   DatasetFile,
   ElementRef,
   Flow,
   FormFieldDef,
   FormTemplate,
+  LanguageExportRequest,
+  LanguageExportResult,
+  LanguagePackageFileResult,
   MultiFileApi,
   PublishRun,
   RecorderEvent,
@@ -343,6 +348,56 @@ export const apiImpl = {
 
   async getServerStatus(): Promise<ServerStatus> {
     return getServerStatus();
+  },
+
+  // ---- Eigene Sprachpakete ----
+  async listCustomLanguages(): Promise<CustomLanguagePackage[]> {
+    return storage.listCustomLanguages();
+  },
+
+  async saveCustomLanguage(language: CustomLanguagePackage): Promise<CustomLanguagePackage> {
+    return storage.saveCustomLanguage(language);
+  },
+
+  async deleteCustomLanguage(code: string): Promise<void> {
+    storage.deleteCustomLanguage(code);
+  },
+
+  async exportLanguagePackage(input: LanguageExportRequest): Promise<LanguageExportResult> {
+    if (!input || typeof input.content !== 'string' || input.content.trim().length === 0) {
+      throw new Error('Leeres Sprachpaket kann nicht exportiert werden');
+    }
+    if (Buffer.byteLength(input.content, 'utf-8') > 2 * 1024 * 1024) {
+      throw new Error('Sprachpaket ist zu groß');
+    }
+    const win = BrowserWindow.getAllWindows()[0];
+    const requestedName = path.basename(input.suggestedFileName || 'sprachpaket.json');
+    const safeName = requestedName.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-');
+    const withExtension = safeName.toLowerCase().endsWith('.json') ? safeName : `${safeName}.json`;
+    const result = await dialog.showSaveDialog(win, {
+      title: typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 120) : 'Sprache exportieren',
+      defaultPath: withExtension,
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    let filePath = result.filePath;
+    if (!filePath.toLowerCase().endsWith('.json')) filePath += '.json';
+    fs.writeFileSync(filePath, input.content, 'utf-8');
+    return { canceled: false, filePath };
+  },
+
+  async pickLanguagePackageFile(title?: string): Promise<LanguagePackageFileResult> {
+    const win = BrowserWindow.getAllWindows()[0];
+    const result = await dialog.showOpenDialog(win, {
+      title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Sprachpaket importieren',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    const filePath = result.filePaths[0];
+    if (result.canceled || !filePath) return { canceled: true };
+    const stat = fs.statSync(filePath);
+    if (stat.size > 2 * 1024 * 1024) throw new Error('Sprachpaket ist zu groß');
+    return { canceled: false, filePath, content: fs.readFileSync(filePath, 'utf-8') };
   },
 
   // ---- Sonstiges ----

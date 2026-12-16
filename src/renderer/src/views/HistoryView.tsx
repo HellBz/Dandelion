@@ -289,7 +289,7 @@ export function HistoryView(_props: ViewProps) {
                                 e.stopPropagation();
                                 openExternal(resultUrl);
                               }}
-                              style={{ color: 'var(--accent)', fontWeight: 600, whiteSpace: 'nowrap' }}
+                              style={{ color: 'var(--accent-text)', fontWeight: 600, whiteSpace: 'nowrap' }}
                             >
                               {t('history.openModel')}</a>
                             {otherUrls.length > 0 && <Badge color="blue">+{otherUrls.length} weitere</Badge>}
@@ -304,7 +304,7 @@ export function HistoryView(_props: ViewProps) {
                                 e.stopPropagation();
                                 openExternal(firstUrl.url);
                               }}
-                              style={{ color: 'var(--accent)' }}
+                              style={{ color: 'var(--accent-text)' }}
                             >
                               {shortenMiddle(firstUrl.url, 48)}
                             </a>
@@ -363,7 +363,7 @@ export function HistoryView(_props: ViewProps) {
                                       e.stopPropagation();
                                       openExternal(resultUrl);
                                     }}
-                                    style={{ color: 'var(--accent)', fontWeight: 600, whiteSpace: 'nowrap' }}
+                                    style={{ color: 'var(--accent-text)', fontWeight: 600, whiteSpace: 'nowrap' }}
                                   >
                                     {t('history.openModel')}</a>
                                   <span className="faint mono" style={{ overflowWrap: 'anywhere' }}>
@@ -386,7 +386,7 @@ export function HistoryView(_props: ViewProps) {
                                             e.stopPropagation();
                                             openExternal(url);
                                           }}
-                                          style={{ color: 'var(--accent)', overflowWrap: 'anywhere' }}
+                                          style={{ color: 'var(--accent-text)', overflowWrap: 'anywhere' }}
                                         >
                                           {shortenMiddle(url, 64)}
                                         </a>

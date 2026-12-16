@@ -1,11 +1,76 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AppSettings, ServerStatus } from '@shared/types';
+import type { AppSettings, CustomLanguagePackage, ServerStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, ErrorBox, Spinner } from '../components';
-import { LANGUAGE_CODES, LANGUAGE_NATIVE_NAMES, staticT as t, useI18n } from '../i18n';
+import {
+  LANGUAGE_CODES,
+  TRANSLATION_KEYS,
+  useI18n,
+  type TranslationKey,
+  type TranslationParams,
+} from '../i18n';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+const MASTER_KEY_SET = new Set<string>(TRANSLATION_KEYS);
+const CUSTOM_CODE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+type LanguageValidation =
+  | { ok: true; package: CustomLanguagePackage; unknownKeys: string[] }
+  | { ok: false; key: TranslationKey; params?: TranslationParams };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Renderer-seitige Formatprüfung gegen den deutschen Master, bevor Main persistiert. */
+function validateLanguagePackageText(text: string): LanguageValidation {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, key: 'settings.language.invalidJson' };
+  }
+  if (!isRecord(parsed)) return { ok: false, key: 'settings.language.invalidShape' };
+
+  const rawName = parsed.name;
+  const rawCode = parsed.code;
+  const rawKeys = parsed.keys;
+  if (typeof rawName !== 'string' || !rawName.trim() || rawName.trim().length > 100 ||
+      typeof rawCode !== 'string' || !rawCode.trim() || !isRecord(rawKeys)) {
+    return { ok: false, key: 'settings.language.invalidShape' };
+  }
+
+  const code = rawCode.trim().toLowerCase();
+  const collidesWithBuiltIn = LANGUAGE_CODES.some((builtIn) => builtIn.toLowerCase() === code);
+  if (!CUSTOM_CODE_PATTERN.test(code) || code.length > 64 || collidesWithBuiltIn) {
+    return { ok: false, key: 'settings.language.invalidCode', params: { code: rawCode.trim() } };
+  }
+
+  const keys: Record<string, string> = {};
+  for (const [key, value] of Object.entries(rawKeys)) {
+    if (!key || key.length > 160 || typeof value !== 'string') {
+      return { ok: false, key: 'settings.language.invalidKeys', params: { key: key || '?' } };
+    }
+    keys[key] = value;
+  }
+
+  const unknownKeys = Object.keys(keys).filter((key) => !MASTER_KEY_SET.has(key));
+  if (unknownKeys.length === Object.keys(keys).length) {
+    return { ok: false, key: 'settings.language.noKnownKeys' };
+  }
+
+  return {
+    ok: true,
+    package: { name: rawName.trim(), code, keys },
+    unknownKeys,
+  };
+}
+
+function unknownPackageKeys(pack: CustomLanguagePackage): string[] {
+  return Object.keys(pack.keys).filter((key) => !MASTER_KEY_SET.has(key));
 }
 
 /** Umschalter im Switch-Stil */
@@ -81,7 +146,14 @@ function PortField(props: {
 }
 
 export function SettingsView({ nav: _nav }: ViewProps) {
-  const { t, tp, locale, language, setLanguage } = useI18n();
+  const {
+    t,
+    language,
+    setLanguage,
+    customLanguages,
+    languageOptions,
+    refreshCustomLanguages,
+  } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -89,6 +161,9 @@ export function SettingsView({ nav: _nav }: ViewProps) {
   const [copied, setCopied] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [languageBusy, setLanguageBusy] = useState(false);
+  const [languageNotice, setLanguageNotice] = useState<{ kind: 'success' | 'warning' | 'error'; text: string } | null>(null);
+  const [deleteLanguagePack, setDeleteLanguagePack] = useState<CustomLanguagePackage | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -148,6 +223,84 @@ export function SettingsView({ nav: _nav }: ViewProps) {
     }
   };
 
+  const exportCurrentLanguage = async () => {
+    if (languageBusy) return;
+    setLanguageBusy(true);
+    setLanguageNotice(null);
+    try {
+      const keys: Record<string, string> = {};
+      for (const key of TRANSLATION_KEYS) keys[key] = t(key);
+      const currentOption = languageOptions.find((option) => option.code === language);
+      const isCustom = customLanguages.some((pack) => pack.code === language);
+      const sourceName = currentOption?.name ?? language;
+      const pack: CustomLanguagePackage = {
+        name: isCustom ? sourceName : t('settings.language.exportedName', { name: sourceName }),
+        code: isCustom ? language : `${language.toLowerCase()}-custom`,
+        keys,
+      };
+      const result = await window.multifile.exportLanguagePackage({
+        suggestedFileName: `${pack.code}.json`,
+        content: JSON.stringify(pack, null, 2),
+        title: t('settings.language.export'),
+      });
+      if (!result.canceled && result.filePath) {
+        setLanguageNotice({ kind: 'success', text: t('settings.language.exportSuccess', { file: result.filePath }) });
+      }
+    } catch (err) {
+      setLanguageNotice({ kind: 'error', text: t('settings.language.exportFailed', { error: errorMessage(err) }) });
+    } finally {
+      setLanguageBusy(false);
+    }
+  };
+
+  const importLanguagePackage = async () => {
+    if (languageBusy) return;
+    setLanguageBusy(true);
+    setLanguageNotice(null);
+    try {
+      const picked = await window.multifile.pickLanguagePackageFile(t('settings.language.import'));
+      if (picked.canceled) return;
+      const validation = validateLanguagePackageText(picked.content ?? '');
+      if (!validation.ok) {
+        setLanguageNotice({ kind: 'error', text: t(validation.key, validation.params) });
+        return;
+      }
+      const saved = await window.multifile.saveCustomLanguage(validation.package);
+      await refreshCustomLanguages();
+      setLanguage(saved.code);
+      if (validation.unknownKeys.length > 0) {
+        setLanguageNotice({
+          kind: 'warning',
+          text: t('settings.language.importWarningUnknown', { name: saved.name, count: validation.unknownKeys.length }),
+        });
+      } else {
+        setLanguageNotice({ kind: 'success', text: t('settings.language.importSuccess', { name: saved.name }) });
+      }
+    } catch (err) {
+      setLanguageNotice({ kind: 'error', text: t('settings.language.importFailed', { error: errorMessage(err) }) });
+    } finally {
+      setLanguageBusy(false);
+    }
+  };
+
+  const deleteCustomLanguage = async () => {
+    const pack = deleteLanguagePack;
+    setDeleteLanguagePack(null);
+    if (!pack) return;
+    setLanguageBusy(true);
+    setLanguageNotice(null);
+    try {
+      await window.multifile.deleteCustomLanguage(pack.code);
+      if (language === pack.code) setLanguage('de');
+      await refreshCustomLanguages();
+      setLanguageNotice({ kind: 'success', text: t('settings.language.deleteSuccess', { name: pack.name }) });
+    } catch (err) {
+      setLanguageNotice({ kind: 'error', text: t('settings.language.importFailed', { error: errorMessage(err) }) });
+    } finally {
+      setLanguageBusy(false);
+    }
+  };
+
   if (loading || !settings) {
     return (
       <div className="flex-center" style={{ justifyContent: 'center', padding: 60 }}>
@@ -181,15 +334,70 @@ export function SettingsView({ nav: _nav }: ViewProps) {
             style={{ minWidth: 180 }}
             aria-label={t('settings.language.label')}
             value={language}
-            onChange={(event) => setLanguage(event.target.value as typeof language)}
+            disabled={languageBusy}
+            onChange={(event) => setLanguage(event.target.value)}
           >
-            {LANGUAGE_CODES.map((code) => (
-              <option key={code} value={code}>
-                {LANGUAGE_NATIVE_NAMES[code]}
+            {languageOptions.map((option) => (
+              <option key={option.code} value={option.code}>
+                {option.name}
               </option>
             ))}
+            {!languageOptions.some((option) => option.code === language) && (
+              <option value={language}>{language}</option>
+            )}
           </select>
         </div>
+
+        <div className="flex wrap gap-8 mt-16">
+          <button type="button" className="btn" disabled={languageBusy} onClick={() => void exportCurrentLanguage()}>
+            {t('settings.language.export')}
+          </button>
+          <button type="button" className="btn" disabled={languageBusy} onClick={() => void importLanguagePackage()}>
+            {t('settings.language.import')}
+          </button>
+        </div>
+
+        {languageNotice && (
+          <div className={`language-notice ${languageNotice.kind}`} role={languageNotice.kind === 'error' ? 'alert' : 'status'}>
+            {languageNotice.text}
+          </div>
+        )}
+
+        <div className="divider" />
+        <div className="settings-endpoints-title">{t('settings.language.customTitle')}</div>
+        {customLanguages.length === 0 ? (
+          <div className="faint mt-8">{t('settings.language.customEmpty')}</div>
+        ) : (
+          <div className="language-pack-list mt-8">
+            {customLanguages.map((pack) => {
+              const unknownCount = unknownPackageKeys(pack).length;
+              const knownCount = Object.keys(pack.keys).filter((key) => MASTER_KEY_SET.has(key)).length;
+              return (
+                <div className="language-pack-row" key={pack.code}>
+                  <div className="grow">
+                    <div className="flex-center wrap gap-8">
+                      <strong>{pack.name}</strong>
+                      <span className="faint mono">{pack.code}</span>
+                      {language === pack.code && <Badge color="blue">{t('common.selected')}</Badge>}
+                    </div>
+                    <div className="faint mt-8">
+                      {t('settings.language.customKeys', { count: knownCount, total: TRANSLATION_KEYS.length })}
+                      {unknownCount > 0 && ` · ${t('settings.language.customUnknown', { count: unknownCount })}`}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn small danger"
+                    disabled={languageBusy}
+                    onClick={() => setDeleteLanguagePack(pack)}
+                  >
+                    {t('common.delete')}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* -------------------------------------------------- Lokale API */}
@@ -337,6 +545,17 @@ export function SettingsView({ nav: _nav }: ViewProps) {
           danger
           onConfirm={() => void regenerate()}
           onCancel={() => setConfirmRegenerate(false)}
+        />
+      )}
+
+      {deleteLanguagePack && (
+        <ConfirmDialog
+          title={t('settings.language.deleteTitle')}
+          message={t('settings.language.deleteMessage', { name: deleteLanguagePack.name })}
+          confirmLabel={t('common.delete')}
+          danger
+          onConfirm={() => void deleteCustomLanguage()}
+          onCancel={() => setDeleteLanguagePack(null)}
         />
       )}
     </div>

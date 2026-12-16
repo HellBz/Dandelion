@@ -288,7 +288,7 @@ function WizardProgress({ currentStep }: { currentStep: WizardStep }) {
                     fontSize: 12,
                     fontWeight: 700,
                     background: active ? 'var(--accent)' : done ? 'var(--green-dim)' : 'var(--bg-overlay)',
-                    color: active ? '#fff' : done ? 'var(--green)' : 'var(--text-dim)',
+                    color: active ? 'var(--on-accent)' : done ? 'var(--green)' : 'var(--text-dim)',
                     border: `1px solid ${active ? 'var(--accent)' : done ? 'var(--green)' : 'var(--border)'}`,
                   }}
                 >
@@ -1402,7 +1402,7 @@ export function PublishView({ nav }: ViewProps) {
                                 openExternal(url);
                               }}
                               style={{
-                                color: 'var(--accent)',
+                                color: 'var(--accent-text)',
                                 maxWidth: '100%',
                                 overflowWrap: 'anywhere',
                               }}

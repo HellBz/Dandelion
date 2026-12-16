@@ -363,7 +363,10 @@ async function cleanupCreated(win, created) {
     // 3. Ablauf-Editor, Testlauf-Panel und Schrittaktionen
     // -----------------------------------------------------------------------
     console.log('\n== 3. Ablauf-Editor und Testlauf ==');
-    const flowCard = win.locator('.card').filter({ hasText: flow.name }).first();
+    // Nicht grob über hasText suchen: Die Informationskarte enthält ebenfalls
+    // das Wort „Login“ und würde sonst fälschlich als Ablaufkarte treffen.
+    const flowTitle = win.locator('.card-title').filter({ hasText: flow.name }).first();
+    const flowCard = win.locator('.card').filter({ has: flowTitle }).first();
     await flowCard.locator('button').filter({ hasText: 'Bearbeiten' }).first().click();
     await win.locator('.page-title').filter({ hasText: flow.name }).waitFor({ timeout: 8000 });
     await settle(800);

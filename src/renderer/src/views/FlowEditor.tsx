@@ -139,14 +139,14 @@ const FLOW_EDITOR_CSS = `
   height: 10px;
   border-radius: 50%;
   background: var(--red);
-  box-shadow: 0 0 0 rgba(241, 106, 106, 0.55);
+  box-shadow: 0 0 0 var(--red-pulse);
   animation: fe-rec-pulse 1.35s infinite;
   flex-shrink: 0;
 }
 @keyframes fe-rec-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(241, 106, 106, 0.55); }
-  70% { box-shadow: 0 0 0 11px rgba(241, 106, 106, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(241, 106, 106, 0); }
+  0% { box-shadow: 0 0 0 0 var(--red-pulse); }
+  70% { box-shadow: 0 0 0 11px var(--red-pulse-clear); }
+  100% { box-shadow: 0 0 0 0 var(--red-pulse-clear); }
 }
 .fe-recording-banner {
   display: flex;
@@ -191,7 +191,7 @@ const FLOW_EDITOR_CSS = `
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 12px;
   margin-top: 8px;
 }
@@ -255,7 +255,7 @@ const FLOW_EDITOR_CSS = `
   margin-left: auto;
 }
 .fe-step-selection-count {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 700;
   font-size: 12px;
   margin-right: 4px;

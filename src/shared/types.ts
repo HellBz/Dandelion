@@ -9,6 +9,34 @@
  */
 
 // ---------------------------------------------------------------------------
+// Eingebaute Oberflächensprachen. Die Liste liegt im Shared-Bereich, damit
+// Renderer-Validierung und Main-Persistenz denselben Kollisions-Schutz nutzen.
+// ---------------------------------------------------------------------------
+
+export const BUILT_IN_LANGUAGE_CODES = [
+  'de',
+  'en',
+  'es',
+  'fr',
+  'it',
+  'pt',
+  'nl',
+  'pl',
+  'cs',
+  'sk',
+  'tr',
+  'ru',
+  'uk',
+  'zh-CN',
+  'ja',
+  'ko',
+  'sv',
+  'da',
+  'fi',
+  'el',
+] as const;
+
+// ---------------------------------------------------------------------------
 // Element-Fingerabdruck: mehrere redundante Strategien, um ein Element
 // zuverlässig wiederzufinden, auch wenn sich die Seite leicht ändert.
 // ---------------------------------------------------------------------------
@@ -297,6 +325,39 @@ export interface ServerStatus {
 }
 
 // ---------------------------------------------------------------------------
+// Benutzerdefinierte Sprachpakete. Renderer validiert die Übersetzungs-Keys
+// gegen den deutschen Master; Main persistiert sie als einzelne JSON-Dateien.
+// ---------------------------------------------------------------------------
+
+export interface CustomLanguagePackage {
+  /** Anzeigename im Sprachumschalter, z. B. „Mein Deutsch“ */
+  name: string;
+  /** Stabiler, dateisystem-sicherer Sprachcode, z. B. „de-custom“ */
+  code: string;
+  /** Flache Übersetzungsliste wie in den eingebauten Sprachdateien */
+  keys: Record<string, string>;
+}
+
+export interface LanguageExportRequest {
+  suggestedFileName: string;
+  /** Vollständig serialisiertes Sprachpaket (JSON-Text) */
+  content: string;
+  /** Bereits lokalisierter Titel des nativen Speicherdialogs */
+  title?: string;
+}
+
+export interface LanguageExportResult {
+  canceled: boolean;
+  filePath?: string;
+}
+
+export interface LanguagePackageFileResult {
+  canceled: boolean;
+  filePath?: string;
+  content?: string;
+}
+
+// ---------------------------------------------------------------------------
 // IPC-API-Vertrag (Preload <-> Main). Dieselbe API wird später auch
 // über MCP exponiert – deshalb bewusst prozess-/framework-neutral gehalten.
 // ---------------------------------------------------------------------------
@@ -370,6 +431,13 @@ export interface MultiFileApi {
   updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
   regenerateApiKey(): Promise<AppSettings>;
   getServerStatus(): Promise<ServerStatus>;
+
+  // Eigene Sprachpakete (Export/Import mit nativem Dateidialog)
+  listCustomLanguages(): Promise<CustomLanguagePackage[]>;
+  saveCustomLanguage(language: CustomLanguagePackage): Promise<CustomLanguagePackage>;
+  deleteCustomLanguage(code: string): Promise<void>;
+  exportLanguagePackage(input: LanguageExportRequest): Promise<LanguageExportResult>;
+  pickLanguagePackageFile(title?: string): Promise<LanguagePackageFileResult>;
 
   // Sonstiges
   openExternal(url: string): Promise<void>;

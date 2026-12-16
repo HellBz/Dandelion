@@ -188,6 +188,24 @@ export function DocsView({ nav }: ViewProps) {
           </article>
         </div>
       </section>
+
+      <section aria-labelledby="docs-languages">
+        <h3 className="section-title" id="docs-languages">
+          {t('docs.languages.title')}</h3>
+        <div className="card">
+          <div className="card-meta">{t('docs.languages.text')}</div>
+          <div className="settings-endpoints-title mt-16">{t('docs.languages.exampleTitle')}</div>
+          <pre className="settings-code">{`{
+  "name": "Mein Deutsch",
+  "code": "de-custom",
+  "keys": {
+    "nav.dashboard": "Übersicht",
+    "nav.sites": "Meine Seiten",
+    "common.save": "Speichern"
+  }
+}`}</pre>
+        </div>
+      </section>
     </div>
   );
 }

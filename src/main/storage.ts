@@ -2,7 +2,8 @@ import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import type { Dataset, FormTemplate, PublishRun, Site } from '@shared/types';
+import { BUILT_IN_LANGUAGE_CODES } from '@shared/types';
+import type { CustomLanguagePackage, Dataset, FormTemplate, PublishRun, Site } from '@shared/types';
 
 /**
  * Einfache JSON-Datei-Ablage im userData-Verzeichnis.
@@ -13,19 +14,22 @@ import type { Dataset, FormTemplate, PublishRun, Site } from '@shared/types';
  *     data/runs.json
  *     datasets/<id>/…Dateien
  *     profiles/<siteId>/…Browser-Profil
+ *     languages/<code>.json  (importierte Sprachpakete)
  */
 export class Storage {
   readonly root: string;
   readonly dataDir: string;
   readonly datasetsDir: string;
   readonly profilesDir: string;
+  readonly languagesDir: string;
 
   constructor() {
     this.root = app.getPath('userData');
     this.dataDir = path.join(this.root, 'data');
     this.datasetsDir = path.join(this.root, 'datasets');
     this.profilesDir = path.join(this.root, 'profiles');
-    for (const d of [this.dataDir, this.datasetsDir, this.profilesDir]) {
+    this.languagesDir = path.join(this.root, 'languages');
+    for (const d of [this.dataDir, this.datasetsDir, this.profilesDir, this.languagesDir]) {
       fs.mkdirSync(d, { recursive: true });
     }
   }
@@ -219,6 +223,74 @@ export class Storage {
   datasetFilePath(datasetId: string, file: string): string {
     this.assertPlainFileName(file);
     return path.join(this.datasetDir(datasetId), file);
+  }
+
+  // ---- Eigene Sprachpakete -----------------------------------------------
+  /** Sprachcodes werden zugleich Dateinamen — deshalb streng und traversal-sicher validieren. */
+  private assertValidLanguageCode(code: string): string {
+    const normalized = code.trim().toLowerCase();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(normalized) || normalized.length > 64) {
+      throw new Error('Ungültiger Sprachcode');
+    }
+    return normalized;
+  }
+
+  private normalizeLanguagePackage(input: CustomLanguagePackage): CustomLanguagePackage {
+    if (!input || typeof input !== 'object') throw new Error('Ungültiges Sprachpaket');
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (!name || name.length > 100) throw new Error('Ungültiger Sprachname');
+    const code = this.assertValidLanguageCode(typeof input.code === 'string' ? input.code : '');
+    if (BUILT_IN_LANGUAGE_CODES.some((builtIn) => builtIn.toLowerCase() === code)) {
+      throw new Error('Eingebaute Sprachcodes können nicht überschrieben werden');
+    }
+    if (!input.keys || typeof input.keys !== 'object' || Array.isArray(input.keys)) {
+      throw new Error('Ungültige Übersetzungsliste');
+    }
+    const keys: Record<string, string> = {};
+    for (const [key, value] of Object.entries(input.keys)) {
+      if (typeof key !== 'string' || key.length > 160 || typeof value !== 'string') {
+        throw new Error('Ungültige Übersetzungsliste');
+      }
+      keys[key] = value;
+    }
+    return { name, code, keys };
+  }
+
+  private languageFile(code: string): string {
+    return path.join(this.languagesDir, `${this.assertValidLanguageCode(code)}.json`);
+  }
+
+  listCustomLanguages(): CustomLanguagePackage[] {
+    if (!fs.existsSync(this.languagesDir)) return [];
+    const result: CustomLanguagePackage[] = [];
+    for (const file of fs.readdirSync(this.languagesDir)) {
+      if (!file.endsWith('.json')) continue;
+      const fullPath = path.join(this.languagesDir, file);
+      try {
+        const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf-8')) as CustomLanguagePackage;
+        const normalized = this.normalizeLanguagePackage(parsed);
+        // Dateiname und Code müssen zusammenpassen, damit Löschen/Überschreiben eindeutig bleibt.
+        if (path.basename(file, '.json') !== normalized.code) {
+          console.error('Sprachpaket ignoriert (Dateiname/Code passen nicht zusammen):', file);
+          continue;
+        }
+        result.push(normalized);
+      } catch (err) {
+        console.error('Sprachpaket konnte nicht gelesen werden:', file, err);
+      }
+    }
+    return result.sort((a, b) => a.name.localeCompare(b.name, 'de') || a.code.localeCompare(b.code));
+  }
+
+  saveCustomLanguage(language: CustomLanguagePackage): CustomLanguagePackage {
+    const normalized = this.normalizeLanguagePackage(language);
+    this.writeJson(this.languageFile(normalized.code), normalized);
+    return normalized;
+  }
+
+  deleteCustomLanguage(code: string): void {
+    const file = this.languageFile(code);
+    if (fs.existsSync(file)) fs.rmSync(file, { force: true });
   }
 
   // ---- Runs --------------------------------------------------------------

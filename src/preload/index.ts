@@ -57,6 +57,12 @@ const api: MultiFileApi = {
   regenerateApiKey: () => invoke('regenerateApiKey'),
   getServerStatus: () => invoke('getServerStatus'),
 
+  listCustomLanguages: () => invoke('listCustomLanguages'),
+  saveCustomLanguage: (language) => invoke('saveCustomLanguage', language),
+  deleteCustomLanguage: (code) => invoke('deleteCustomLanguage', code),
+  exportLanguagePackage: (input) => invoke('exportLanguagePackage', input),
+  pickLanguagePackageFile: (title) => invoke('pickLanguagePackageFile', title),
+
   openExternal: (url) => invoke('openExternal', url),
 
   onRunUpdate: (cb) => {

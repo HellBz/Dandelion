@@ -718,6 +718,42 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   user-select: all;
 }
 
+/* ---------- Eigene Sprachpakete ---------- */
+.language-notice {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.language-notice.success {
+  color: var(--green);
+  background: var(--green-dim);
+  border-color: var(--green-border);
+}
+.language-notice.warning {
+  color: var(--amber);
+  background: var(--amber-dim);
+  border-color: var(--amber-border);
+}
+.language-notice.error {
+  color: var(--red);
+  background: var(--red-dim);
+  border-color: var(--red-border);
+}
+.language-pack-list { display: flex; flex-direction: column; gap: 8px; }
+.language-pack-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.language-pack-row .faint { margin-top: 2px; }
+
 
 /* Light Theme — umschaltbar ueber data-theme auf <html> */
 :root[data-theme='light'] {

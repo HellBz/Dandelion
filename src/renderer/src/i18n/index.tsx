@@ -1,4 +1,6 @@
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { BUILT_IN_LANGUAGE_CODES } from '@shared/types';
+import type { CustomLanguagePackage } from '@shared/types';
 import de from './lang/de';
 import en from './lang/en';
 import es from './lang/es';
@@ -22,41 +24,29 @@ import el from './lang/el';
 
 export const LANGUAGE_STORAGE_KEY = 'multipublish-language';
 
-export const LANGUAGE_CODES = [
-  'de',
-  'en',
-  'es',
-  'fr',
-  'it',
-  'pt',
-  'nl',
-  'pl',
-  'cs',
-  'sk',
-  'tr',
-  'ru',
-  'uk',
-  'zh-CN',
-  'ja',
-  'ko',
-  'sv',
-  'da',
-  'fi',
-  'el',
-] as const;
+export const LANGUAGE_CODES = BUILT_IN_LANGUAGE_CODES;
 
-export type LanguageCode = (typeof LANGUAGE_CODES)[number];
+export type BuiltInLanguageCode = (typeof LANGUAGE_CODES)[number];
+/**
+ * Eingebaute Codes bleiben als Literaltypen sichtbar; `(string & {})` lässt
+ * zusätzlich dynamische Codes importierter Sprachpakete zu, ohne `string` vollständig
+ * ungenau werden zu lassen.
+ */
+export type LanguageCode = BuiltInLanguageCode | (string & {});
 export type TranslationMessages = { [K in keyof typeof de]: string };
 export type TranslationKey = keyof TranslationMessages;
 export type TranslationParams = Record<string, string | number>;
 export type TranslateFn = (key: TranslationKey, params?: TranslationParams) => string;
+
+/** Alle Master-Keys in der Reihenfolge der deutschen Sprachdatei (für Export/Validierung). */
+export const TRANSLATION_KEYS = Object.keys(de) as TranslationKey[];
 
 type CountOtherKey = Extract<TranslationKey, `count.${string}.other`>;
 export type PluralBaseKey = CountOtherKey extends `${infer Base}.other` ? Base : never;
 export type PluralTranslateFn = (baseKey: PluralBaseKey, count: number, params?: TranslationParams) => string;
 
 /** Native Namen für den Sprachumschalter — bewusst nicht übersetzt. */
-export const LANGUAGE_NATIVE_NAMES: Record<LanguageCode, string> = {
+export const LANGUAGE_NATIVE_NAMES: Record<BuiltInLanguageCode, string> = {
   de: 'Deutsch',
   en: 'English',
   es: 'Español',
@@ -86,7 +76,7 @@ type PartialMessages = Partial<TranslationMessages>;
  * Alle anderen Sprachen nutzen dafür automatisch den englischen Fallback.
  * Die eigentlichen Bedienoberflächen-Texte sind dagegen in allen Sprachen gepflegt.
  */
-const DICTIONARIES: Record<LanguageCode, PartialMessages> = {
+const DICTIONARIES: Record<BuiltInLanguageCode, PartialMessages> = {
   de,
   en,
   es,
@@ -109,8 +99,12 @@ const DICTIONARIES: Record<LanguageCode, PartialMessages> = {
   el,
 };
 
-function isLanguageCode(value: string | null): value is LanguageCode {
+export function isBuiltInLanguageCode(value: string | null): value is BuiltInLanguageCode {
   return value !== null && (LANGUAGE_CODES as readonly string[]).includes(value);
+}
+
+function isValidLanguageCode(value: string | null): value is LanguageCode {
+  return value !== null && value.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(value);
 }
 
 function interpolate(template: string, params?: TranslationParams): string {
@@ -120,9 +114,50 @@ function interpolate(template: string, params?: TranslationParams): string {
   );
 }
 
-function lookup(language: LanguageCode, key: TranslationKey): string | undefined {
+// Aktuelle Sprache und importierte Pakete zusätzlich modulweit führen, damit
+// auch reine Hilfsfunktionen außerhalb von React (z. B. Validatoren oder
+// Formatierer) übersetzen können. React-Komponenten nutzen weiterhin die Hooks,
+// damit sie bei Sprachwechsel bzw. Import neu rendern.
+let currentLanguage: LanguageCode = 'de';
+let currentCustomLanguages: CustomLanguagePackage[] = [];
+
+function lookupCustom(
+  language: LanguageCode,
+  key: TranslationKey,
+  customLanguages: CustomLanguagePackage[],
+): string | undefined {
+  if (isBuiltInLanguageCode(language)) return undefined;
+  const pack = customLanguages.find((candidate) => candidate.code === language);
+  return pack?.keys[key];
+}
+
+function lookup(
+  language: LanguageCode,
+  key: TranslationKey,
+  customLanguages: CustomLanguagePackage[] = currentCustomLanguages,
+): string | undefined {
   // Fallback-Kette bewusst exakt wie vorgegeben: gewählte Sprache → en → de.
-  return DICTIONARIES[language][key] ?? en[key] ?? de[key];
+  // Bei eingebauten Sprachen ist das ihre Datei; bei eigenen Paketen deren keys-Objekt.
+  const own = isBuiltInLanguageCode(language)
+    ? DICTIONARIES[language][key]
+    : lookupCustom(language, key, customLanguages);
+  return own ?? en[key] ?? de[key];
+}
+
+function pluralCategory(language: LanguageCode, count: number): Intl.LDMLPluralRule {
+  try {
+    return new Intl.PluralRules(language).select(count);
+  } catch {
+    // Eigene Sprachcodes sind nicht zwingend vollständige BCP-47-Tags. Dann ist
+    // die englische one/other-Logik der robuste Fallback.
+    return new Intl.PluralRules('en').select(count);
+  }
+}
+
+export interface LanguageOption {
+  code: LanguageCode;
+  name: string;
+  custom: boolean;
 }
 
 interface I18nContextValue {
@@ -131,19 +166,17 @@ interface I18nContextValue {
   setLanguage: (language: LanguageCode) => void;
   t: TranslateFn;
   tp: PluralTranslateFn;
+  customLanguages: CustomLanguagePackage[];
+  languageOptions: LanguageOption[];
+  refreshCustomLanguages: () => Promise<void>;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
-// Aktuelle Sprache zusätzlich modulweit führen, damit auch reine Hilfsfunktionen
-// außerhalb von React (z. B. Validatoren oder Formatierer) übersetzen können.
-// React-Komponenten nutzen weiterhin die Hooks, damit sie bei Sprachwechsel neu rendern.
-let currentLanguage: LanguageCode = 'de';
-
 function initialLanguage(): LanguageCode {
   try {
     const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (isLanguageCode(stored)) return stored;
+    if (isValidLanguageCode(stored)) return stored;
   } catch {
     // localStorage kann in eingeschränkten Kontexten fehlen; Deutsch ist der sichere Default.
   }
@@ -152,9 +185,13 @@ function initialLanguage(): LanguageCode {
 
 export function I18nProvider(props: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<LanguageCode>(initialLanguage);
+  const [customLanguages, setCustomLanguages] = useState<CustomLanguagePackage[]>([]);
+  const [customLanguagesLoaded, setCustomLanguagesLoaded] = useState(false);
   currentLanguage = language;
+  currentCustomLanguages = customLanguages;
 
   const setLanguage = useCallback((nextLanguage: LanguageCode) => {
+    if (!isValidLanguageCode(nextLanguage)) return;
     setLanguageState(nextLanguage);
     try {
       window.localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLanguage);
@@ -163,25 +200,77 @@ export function I18nProvider(props: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshCustomLanguages = useCallback(async () => {
+    try {
+      const packages = await window.multifile.listCustomLanguages();
+      currentCustomLanguages = packages;
+      setCustomLanguages(packages);
+    } catch (err) {
+      // Eine beschädigte einzelne Datei wird bereits im Main-Prozess protokolliert.
+      // Die App soll auch dann mit den eingebauten Sprachen weiterlaufen.
+      console.error('Eigene Sprachpakete konnten nicht geladen werden:', err);
+    } finally {
+      setCustomLanguagesLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshCustomLanguages();
+  }, [refreshCustomLanguages]);
+
+  useEffect(() => {
+    if (!customLanguagesLoaded) return;
+    if (!isBuiltInLanguageCode(language) && !customLanguages.some((pack) => pack.code === language)) {
+      setLanguage('de');
+    }
+  }, [customLanguages, customLanguagesLoaded, language, setLanguage]);
+
   const t = useCallback<TranslateFn>(
-    (key, params) => interpolate(lookup(language, key) ?? de[key], params),
-    [language],
+    (key, params) => interpolate(lookup(language, key, customLanguages) ?? de[key], params),
+    [language, customLanguages],
   );
 
   const tp = useCallback<PluralTranslateFn>(
     (baseKey, count, params) => {
-      const category = new Intl.PluralRules(language).select(count);
+      const category = pluralCategory(language, count);
       const exactKey = `${baseKey}.${category}` as TranslationKey;
       const fallbackKey = `${baseKey}.other` as TranslationKey;
-      const template = lookup(language, exactKey) ?? lookup(language, fallbackKey) ?? de[fallbackKey];
+      const template =
+        lookup(language, exactKey, customLanguages) ??
+        lookup(language, fallbackKey, customLanguages) ??
+        de[fallbackKey];
       return interpolate(template, { ...params, count });
     },
-    [language],
+    [language, customLanguages],
   );
 
+  const languageOptions = useMemo<LanguageOption[]>(() => {
+    const options: LanguageOption[] = LANGUAGE_CODES.map((code) => ({
+      code,
+      name: LANGUAGE_NATIVE_NAMES[code],
+      custom: false,
+    }));
+    const seen = new Set<string>(options.map((option) => option.code));
+    for (const pack of customLanguages) {
+      if (seen.has(pack.code)) continue;
+      seen.add(pack.code);
+      options.push({ code: pack.code, name: pack.name, custom: true });
+    }
+    return options;
+  }, [customLanguages]);
+
   const value = useMemo<I18nContextValue>(
-    () => ({ language, locale: language, setLanguage, t, tp }),
-    [language, setLanguage, t, tp],
+    () => ({
+      language,
+      locale: language,
+      setLanguage,
+      t,
+      tp,
+      customLanguages,
+      languageOptions,
+      refreshCustomLanguages,
+    }),
+    [language, setLanguage, t, tp, customLanguages, languageOptions, refreshCustomLanguages],
   );
 
   return <I18nContext.Provider value={value}>{props.children}</I18nContext.Provider>;
@@ -207,7 +296,7 @@ export function currentLocale(): string {
 
 /** Pluralübersetzung für nichtreaktive Hilfsfunktionen. */
 export function staticTp(baseKey: PluralBaseKey, count: number, params?: TranslationParams): string {
-  const category = new Intl.PluralRules(currentLanguage).select(count);
+  const category = pluralCategory(currentLanguage, count);
   const exactKey = `${baseKey}.${category}` as TranslationKey;
   const fallbackKey = `${baseKey}.other` as TranslationKey;
   const template = lookup(currentLanguage, exactKey) ?? lookup(currentLanguage, fallbackKey) ?? de[fallbackKey];
