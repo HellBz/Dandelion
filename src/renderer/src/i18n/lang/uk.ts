@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "Запуск {id} · розпочато {date}",
   "flowEditor.test.noLogs": "Записів у журналі ще немає...",
   "flowEditor.test.captured": "Виявлені результати",
+  'nav.themeLight': ' ',
+  'nav.themeDark': ' ',
 } as const;
 
 export default messages;

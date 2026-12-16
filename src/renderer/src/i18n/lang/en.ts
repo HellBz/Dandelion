@@ -819,6 +819,8 @@ const messages = {
   "docs.integrations.mcp.title": "MCP server",
   "docs.integrations.mcp.subtitle": "Direct connection for AI assistants",
   "docs.integrations.mcp.text": "The MCP server (can also be activated under Settings) provides AI assistants with the tools publish_model, list_sites, list_datasets and get_run_status - instructions such as “publish model X on page Y” are thus possible. The finished client configuration for copying is shown on the Settings page.",
+  'nav.themeLight': 'Light mode',
+  'nav.themeDark': 'Dark mode',
 } as const;
 
 export default messages;

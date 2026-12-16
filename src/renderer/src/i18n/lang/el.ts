@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "Εκτέλεση {id} · ξεκίνησε {date}",
   "flowEditor.test.noLogs": "Δεν υπάρχουν ακόμα καταχωρήσεις στο ημερολόγιο...",
   "flowEditor.test.captured": "Εντοπίστηκαν αποτελέσματα",
+  'nav.themeLight': 'Ανοιχτή λειτουργία',
+  'nav.themeDark': 'Σκοτεινή λειτουργία',
 } as const;
 
 export default messages;

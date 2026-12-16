@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "Spustiť {id} · spustené {date}",
   "flowEditor.test.noLogs": "Zatiaľ žiadne záznamy v denníku...",
   "flowEditor.test.captured": "Zistené výsledky",
+  'nav.themeLight': 'Svetlý režim',
+  'nav.themeDark': 'Tmavý režim',
 } as const;
 
 export default messages;

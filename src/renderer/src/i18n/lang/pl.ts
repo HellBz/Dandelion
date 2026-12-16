@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "Uruchom {id} · uruchomiono {date}",
   "flowEditor.test.noLogs": "Nie ma jeszcze żadnych wpisów w dzienniku...",
   "flowEditor.test.captured": "Wykryte wyniki",
+  'nav.themeLight': 'Tryb jasny',
+  'nav.themeDark': 'Tryb ciemny',
 } as const;
 
 export default messages;

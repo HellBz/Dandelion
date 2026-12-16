@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "Kör {id} · startade {date}",
   "flowEditor.test.noLogs": "Inga loggposter än...",
   "flowEditor.test.captured": "Detekterade resultat",
+  'nav.themeLight': 'Ljust läge',
+  'nav.themeDark': 'Mörkt läge',
 } as const;
 
 export default messages;

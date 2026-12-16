@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "Çalıştır {id} · başlatıldı {date}",
   "flowEditor.test.noLogs": "Henüz günlük girişi yok...",
   "flowEditor.test.captured": "Algılanan sonuçlar",
+  'nav.themeLight': 'Açık mod',
+  'nav.themeDark': 'Koyu mod',
 } as const;
 
 export default messages;

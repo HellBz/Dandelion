@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "{id} 실행 · {date} 시작",
   "flowEditor.test.noLogs": "아직 로그 항목이 없습니다...",
   "flowEditor.test.captured": "감지된 결과",
+  'nav.themeLight': '밝은 모드',
+  'nav.themeDark': '어두운 모드',
 } as const;
 
 export default messages;

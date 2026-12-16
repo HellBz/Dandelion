@@ -681,3 +681,27 @@ h3.section-title {
   margin: 4px 0 0;
   user-select: all;
 }
+
+
+/* Light Theme — umschaltbar ueber data-theme auf <html> */
+:root[data-theme='light'] {
+  --bg: #f4f5f9;
+  --bg-raised: #ffffff;
+  --bg-overlay: #ffffff;
+  --bg-hover: #e8eaf2;
+  --border: #d4d8e4;
+  --border-strong: #b8bdd4;
+  --text: #1c1f2e;
+  --text-dim: #4d5468;
+  --text-faint: #7c8398;
+  --accent: #3b6fe0;
+  --accent-hover: #2f5cc4;
+  --accent-dim: rgba(59, 111, 224, 0.12);
+  --green: #1e9e6a;
+  --green-dim: rgba(30, 158, 106, 0.12);
+  --red: #d34c4c;
+  --red-dim: rgba(211, 76, 76, 0.12);
+  --amber: #c98a2b;
+  --amber-dim: rgba(201, 138, 43, 0.14);
+}
+.nav-theme-toggle { margin-top: auto; }

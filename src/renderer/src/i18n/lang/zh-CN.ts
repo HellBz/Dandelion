@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "运行 {id} · 开始 {date}",
   "flowEditor.test.noLogs": "还没有日志条目...",
   "flowEditor.test.captured": "检测结果",
+  'nav.themeLight': '',
+  'nav.themeDark': '',
 } as const;
 
 export default messages;

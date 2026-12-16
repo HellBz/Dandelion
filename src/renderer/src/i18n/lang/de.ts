@@ -865,6 +865,8 @@ const de = {
   'docs.integrations.mcp.title': 'MCP-Server',
   'docs.integrations.mcp.subtitle': 'Direkte Anbindung für KI-Assistenten',
   'docs.integrations.mcp.text': 'Der MCP-Server (ebenfalls unter Einstellungen aktivierbar) stellt KI-Assistenten die Werkzeuge publish_model, list_sites, list_datasets und get_run_status bereit — Anweisungen wie „veröffentliche Modell X auf Seite Y“ werden damit möglich. Die fertige Client-Konfiguration zum Kopieren zeigt die Einstellungen-Seite.',
+  'nav.themeLight': 'Hell-Modus',
+  'nav.themeDark': 'Dunkel-Modus',
 } as const;
 
 export default de;

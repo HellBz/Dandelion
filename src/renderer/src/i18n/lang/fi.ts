@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "Suorita {id} · aloitettu {date}",
   "flowEditor.test.noLogs": "Ei lokimerkintöjä vielä...",
   "flowEditor.test.captured": "Havaittuja tuloksia",
+  'nav.themeLight': 'Vaalea tila',
+  'nav.themeDark': 'Tumma tila',
 } as const;
 
 export default messages;

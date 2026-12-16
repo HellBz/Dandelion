@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "Uitvoeren {id} · gestart {date}",
   "flowEditor.test.noLogs": "Nog geen loggegevens...",
   "flowEditor.test.captured": "Gedetecteerde resultaten",
+  'nav.themeLight': 'Lichte modus',
+  'nav.themeDark': 'Donkere modus',
 } as const;
 
 export default messages;

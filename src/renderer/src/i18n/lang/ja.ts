@@ -755,6 +755,8 @@ const messages = {
   "flowEditor.test.runStarted": "{id} を実行 · {date} を開始",
   "flowEditor.test.noLogs": "まだログエントリがありません...",
   "flowEditor.test.captured": "検出結果",
+  'nav.themeLight': 'ー',
+  'nav.themeDark': 'ーー',
 } as const;
 
 export default messages;

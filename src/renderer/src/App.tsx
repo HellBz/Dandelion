@@ -26,6 +26,11 @@ const NAV_ITEMS: { view: Route['view']; labelKey: TranslationKey; icon: string }
 ];
 
 export function App() {
+  const [theme, setTheme] = React.useState<string>(() => localStorage.getItem('multipublish-theme') ?? 'dark');
+  React.useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('multipublish-theme', theme);
+  }, [theme]);
   const t = useT();
   const [route, setRoute] = useState<Route>({ view: 'dashboard' });
   const [history, setHistory] = useState<Route[]>([]);
@@ -85,6 +90,14 @@ export function App() {
             {t(item.labelKey)}
           </button>
         ))}
+        <button
+          className="nav-item nav-theme-toggle"
+          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          title={t(theme === 'dark' ? 'nav.themeLight' : 'nav.themeDark')}
+        >
+          <span className="icon">{theme === 'dark' ? '☀️' : '🌙'}</span>
+          {t(theme === 'dark' ? 'nav.themeLight' : 'nav.themeDark')}
+        </button>
       </nav>
       <main className="app-main">
         {route.view === 'dashboard' && <Dashboard nav={nav} />}
