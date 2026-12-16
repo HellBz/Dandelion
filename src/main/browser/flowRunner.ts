@@ -71,6 +71,16 @@ function resolveValue(source: ValueSource, dataset: Dataset, promptValue?: strin
   }
 }
 
+/** Bildrolle aus dem caption-Feld lesen — Format „role:<rolle> …" wie in EntryForm kodiert.
+ * Bilder ohne role-Praefix gelten als Galerie (Altbestand). */
+function imageRoleOfCaption(caption?: string): 'coverWide' | 'coverTall' | 'gallery' | 'print' {
+  if (caption) {
+    const m = /^role:(coverWide|coverTall|gallery|print)/.exec(caption.trim());
+    if (m) return m[1] as 'coverWide' | 'coverTall' | 'gallery' | 'print';
+  }
+  return 'gallery';
+}
+
 function resolveFiles(source: FileSource, dataset: Dataset): string[] {
   const base = (f: string) => storage.datasetFilePath(dataset.id, f);
   switch (source.kind) {
@@ -80,6 +90,10 @@ function resolveFiles(source: FileSource, dataset: Dataset): string[] {
       return dataset.files.filter((f) => f.kind !== 'image').map((f) => base(f.file));
     case 'datasetKind':
       return dataset.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
+    case 'datasetImageRole':
+      return dataset.files
+        .filter((f) => f.kind === 'image' && imageRoleOfCaption(f.caption) === source.role)
+        .map((f) => base(f.file));
     case 'fixedFiles':
       return source.paths;
   }

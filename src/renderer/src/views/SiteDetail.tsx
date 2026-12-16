@@ -510,7 +510,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         <EmptyState
           icon="⚙️"
           title="Noch keine Abläufe"
-          text="Ein Ablauf ist eine aufgezeichnete Klickfolge, die MultiFile später automatisch auf dieser Seite ausführt – zum Beispiel Formular öffnen, Felder ausfüllen, Dateien hochladen und veröffentlichen. Lege zuerst einen Ablauf mit der Upload-URL an und ergänze dann die Schritte im Editor."
+          text="Ein Ablauf ist eine aufgezeichnete Klickfolge, die MultiPublish später automatisch auf dieser Seite ausführt – zum Beispiel Formular öffnen, Felder ausfüllen, Dateien hochladen und veröffentlichen. Lege zuerst einen Ablauf mit der Upload-URL an und ergänze dann die Schritte im Editor."
           action={
             <button className="btn primary" onClick={openCreateFlowModal}>
               Ersten Ablauf anlegen

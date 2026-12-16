@@ -33,6 +33,7 @@ const api: MultiFileApi = {
   updateDataset: (dataset) => invoke('updateDataset', dataset),
   deleteDataset: (datasetId) => invoke('deleteDataset', datasetId),
   importFiles: (datasetId, kind) => invoke('importFiles', datasetId, kind),
+  getFileDataUrl: (datasetId, file) => invoke('getFileDataUrl', datasetId, file),
   removeFile: (datasetId, file) => invoke('removeFile', datasetId, file),
   openDatasetFolder: (datasetId) => invoke('openDatasetFolder', datasetId),
 

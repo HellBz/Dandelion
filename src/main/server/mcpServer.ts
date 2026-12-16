@@ -264,7 +264,7 @@ function dispatch(msg: JsonRpcRequest): object | null {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'multifile', version: '1.0.0' },
         instructions:
-          'MultiFile veröffentlicht Einträge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, ' +
+          'MultiPublish veröffentlicht Einträge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, ' +
           'dann publish_model mit datasetId + siteIds. Läufe laufen nacheinander asynchron; ' +
           'Status über get_run_status (runId aus der App/REST-API, neueste Läufe zuerst).',
       });

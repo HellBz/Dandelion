@@ -1,7 +1,7 @@
 {
   "name": "multifile",
   "version": "0.1.0",
-  "description": "MultiFile - Multi-Site Upload & Publishing Automation",
+  "description": "MultiPublish - Multi-Site Upload & Publishing Automation",
   "main": "out/main/index.js",
   "author": "Stefan",
   "license": "UNLICENSED",
@@ -31,5 +31,6 @@
     "tsx": "^4.20.6",
     "typescript": "^5.6.3",
     "vite": "^5.4.11"
-  }
+  },
+  "productName": "MultiPublish"
 }

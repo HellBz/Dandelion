@@ -74,10 +74,13 @@ export type ValueSource =
 /** Dateiart eines Eintrags — wird u. a. für gezielte Upload-Slots benutzt */
 export type DatasetFileKind = 'image' | 'model' | 'gcode' | 'other';
 
+export type ImageRole = 'coverWide' | 'coverTall' | 'gallery' | 'print';
+
 export type FileSource =
   | { kind: 'datasetImages' }
   | { kind: 'datasetFiles' }
   | { kind: 'datasetKind'; fileKind: DatasetFileKind }
+  | { kind: 'datasetImageRole'; role: ImageRole }
   | { kind: 'fixedFiles'; paths: string[] };
 
 // ---------------------------------------------------------------------------
@@ -337,6 +340,8 @@ export interface MultiFileApi {
   updateDataset(dataset: Dataset): Promise<Dataset>;
   deleteDataset(datasetId: string): Promise<void>;
   importFiles(datasetId: string, kind: DatasetFile['kind']): Promise<Dataset>;
+  /** Bilddatei eines Eintrags als data-URL fuer Vorschau-Thumbnails */
+  getFileDataUrl(datasetId: string, file: string): Promise<string>;
   removeFile(datasetId: string, file: string): Promise<Dataset>;
   openDatasetFolder(datasetId: string): Promise<void>;
 

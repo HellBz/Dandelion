@@ -1,5 +1,5 @@
 appId: de.multifile.app
-productName: MultiFile
+productName: MultiPublish
 
 directories:
   output: dist-installer

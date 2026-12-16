@@ -815,6 +815,23 @@ function FileSourceEditor(props: {
         />
       ))}
 
+      <div className="fe-radio-caption">Bilder nach Rolle (im Eintrag zugeordnet)</div>
+      {([
+        { role: 'coverWide', label: 'Cover quer (4:3)', hint: 'Titelbild im Querformat, z. B. für die Web-Ansicht.' },
+        { role: 'coverTall', label: 'Cover hochkant (3:4)', hint: 'Titelbild im Hochformat, z. B. für die App-Ansicht.' },
+        { role: 'gallery', label: 'Galeriebilder', hint: 'Alle als Galerie zugeordneten Bilder des Eintrags.' },
+        { role: 'print', label: 'Druckfotos', hint: 'Fotos vom echten Druck — wirken auf Plattformen am vertrauensvollsten.' },
+      ] as const).map((option) => (
+        <RadioRow
+          key={option.role}
+          name="file-source"
+          checked={source.kind === 'datasetImageRole' && source.role === option.role}
+          onChange={() => props.onChange({ kind: 'datasetImageRole', role: option.role })}
+          label={option.label}
+          hint={option.hint}
+        />
+      ))}
+
       <div className="fe-radio-caption">Ältere Quellen (Kompatibilität)</div>
       <RadioRow
         name="file-source"

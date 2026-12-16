@@ -29,12 +29,12 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var require_electron_stub_real = __commonJS({
   "scripts/electron-stub-real.js"(exports2, module2) {
     "use strict";
-    var path3 = require("path");
+    var path4 = require("path");
     var os2 = require("os");
     module2.exports = {
       app: {
         getPath: (name) => {
-          if (name === "userData") return path3.join(os2.homedir(), "AppData", "Roaming", "multifile");
+          if (name === "userData") return path4.join(os2.homedir(), "AppData", "Roaming", "multifile");
           return os2.tmpdir();
         }
       },
@@ -47,8 +47,8 @@ var require_electron_stub_real = __commonJS({
 });
 
 // scripts/test-live-cc.ts
-var fs2 = __toESM(require("fs"));
-var path2 = __toESM(require("path"));
+var fs3 = __toESM(require("fs"));
+var path3 = __toESM(require("path"));
 var os = __toESM(require("os"));
 
 // src/main/browser/elementResolver.ts
@@ -427,6 +427,52 @@ function newId() {
 }
 var storage = new Storage();
 
+// src/main/server/settings.ts
+var fs2 = __toESM(require("fs"));
+var path2 = __toESM(require("path"));
+
+// src/shared/types.ts
+var DEFAULT_SETTINGS = {
+  apiEnabled: false,
+  apiKey: "",
+  apiPort: 4173,
+  mcpEnabled: false,
+  mcpPort: 4174,
+  headless: false
+};
+
+// src/main/server/settings.ts
+function settingsFile() {
+  return path2.join(storage.dataDir, "settings.json");
+}
+function sanitizePort(value, fallback) {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(n) || n < 1024 || n > 65535) return fallback;
+  return n;
+}
+function normalize(raw) {
+  const r = raw ?? {};
+  return {
+    apiEnabled: r.apiEnabled === true,
+    apiKey: typeof r.apiKey === "string" ? r.apiKey : "",
+    apiPort: sanitizePort(r.apiPort, DEFAULT_SETTINGS.apiPort),
+    mcpEnabled: r.mcpEnabled === true,
+    mcpPort: sanitizePort(r.mcpPort, DEFAULT_SETTINGS.mcpPort),
+    headless: r.headless === true
+  };
+}
+function loadSettings() {
+  try {
+    const file = settingsFile();
+    if (!fs2.existsSync(file)) return { ...DEFAULT_SETTINGS };
+    const raw = JSON.parse(fs2.readFileSync(file, "utf-8"));
+    return normalize(raw);
+  } catch (err) {
+    console.error("settings.json konnte nicht gelesen werden, verwende Standardwerte:", err);
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
 // src/main/browser/captureScript.ts
 var CAPTURE_SCRIPT_SOURCE = `
 (function () {
@@ -704,13 +750,13 @@ var STEALTH_ARGS = [
 ];
 function clearProfileLocks(profileDir) {
   try {
-    const fs3 = require("fs");
-    const path3 = require("path");
+    const fs4 = require("fs");
+    const path4 = require("path");
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
-      for (const base2 of [profileDir, path3.join(profileDir, "Default")]) {
-        const p = path3.join(base2, name);
+      for (const base2 of [profileDir, path4.join(profileDir, "Default")]) {
+        const p = path4.join(base2, name);
         try {
-          if (fs3.existsSync(p)) fs3.rmSync(p, { force: true });
+          if (fs4.existsSync(p)) fs4.rmSync(p, { force: true });
         } catch {
         }
       }
@@ -734,14 +780,31 @@ var SessionManager = class {
     return this.sessions.has(siteId);
   }
   /**
-   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext einer Site.
+   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext einer Site —
+   * für sichtbare Interaktionen (Login, Recorder, Picker). Ein evtl. laufender
+   * unsichtbarer Kontext wird dafür sauber geschlossen und sichtbar neu gestartet.
    */
   async getContext(siteId) {
+    return this.ensureContext(siteId, true);
+  }
+  /**
+   * Zentrale Kontext-Beschaffung.
+   * @param needVisible true = sichtbarer Browser zwingend (Login/Recorder/Picker);
+   *                    false = Lauf-Kontext, darf je nach Einstellung headless sein
+   */
+  async ensureContext(siteId, needVisible) {
     const existing = this.sessions.get(siteId);
-    if (existing) return existing.context;
+    if (existing) {
+      if (needVisible && existing.headless) {
+        await this.close(siteId);
+      } else {
+        return existing.context;
+      }
+    }
     const pending = this.launching.get(siteId);
     if (pending) return (await pending).context;
-    const launchPromise = this.launch(siteId);
+    const headless = needVisible ? false : loadSettings().headless;
+    const launchPromise = this.launch(siteId, headless);
     this.launching.set(siteId, launchPromise);
     try {
       const session = await launchPromise;
@@ -750,14 +813,16 @@ var SessionManager = class {
       this.launching.delete(siteId);
     }
   }
-  async launch(siteId) {
+  async launch(siteId, headless) {
     const profileDir = storage.profileDir(siteId);
     const doLaunch = () => import_playwright_core.chromium.launchPersistentContext(profileDir, {
       channel: "chrome",
       // echtes installiertes Chrome verwenden
-      headless: false,
-      viewport: null,
-      // Fenstergröße statt festem Viewport
+      headless,
+      // Sichtbar: Fenstergröße statt festem Viewport (viewport: null).
+      // Headless: kein Fenster vorhanden — deterministischer Viewport nötig,
+      // damit Layout und Koordinaten-Fallbacks reproduzierbar bleiben.
+      viewport: headless ? { width: 1600, height: 1e3 } : null,
       ignoreDefaultArgs: ["--enable-automation"],
       args: STEALTH_ARGS,
       acceptDownloads: true,
@@ -781,7 +846,7 @@ var SessionManager = class {
         (err) => console.error("contextInitHook Fehler:", err)
       );
     }
-    const session = { siteId, context, pages: /* @__PURE__ */ new Set() };
+    const session = { siteId, context, pages: /* @__PURE__ */ new Set(), headless };
     this.sessions.set(siteId, session);
     const trackPage = (page) => {
       session.pages.add(page);
@@ -807,17 +872,32 @@ var SessionManager = class {
     }
     return context.newPage();
   }
-  /** Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht */
+  /**
+   * Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht.
+   * Einzigartig am Run-Pfad: Hier greift der Headless-Modus, sofern in den
+   * Einstellungen aktiviert und der Browser nicht bereits läuft.
+   */
   async newPage(siteId) {
-    const context = await this.getContext(siteId);
+    const context = await this.ensureContext(siteId, false);
     const session = this.sessions.get(siteId);
     if (session) {
       const open = [...session.pages].filter((p) => !p.isClosed());
-      if (open.length === 1 && isBlankPage(open[0])) {
-        return open[0];
+      if (open.length > 1) {
+        const blank = open.find((p) => isBlankPage(p));
+        if (blank) return blank;
       }
     }
-    return context.newPage();
+    try {
+      return await context.newPage();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/new tab|closed|crash|target/i.test(message)) {
+        this.sessions.delete(siteId);
+        const fresh = await this.getContext(siteId);
+        return fresh.newPage();
+      }
+      throw err;
+    }
   }
   async close(siteId) {
     const session = this.sessions.get(siteId);
@@ -844,16 +924,16 @@ var SessionManager = class {
         const cookies = await session.context.cookies(baseUrl);
         return cookies.length > 0;
       }
-      const fs3 = await import("fs");
-      const path3 = await import("path");
+      const fs4 = await import("fs");
+      const path4 = await import("path");
       const profile = storage.profileDir(siteId);
       const candidates = [
-        path3.join(profile, "Default", "Network", "Cookies"),
-        path3.join(profile, "Default", "Cookies")
+        path4.join(profile, "Default", "Network", "Cookies"),
+        path4.join(profile, "Default", "Cookies")
       ];
       return candidates.some((p) => {
         try {
-          return fs3.existsSync(p) && fs3.statSync(p).size > 4096;
+          return fs4.existsSync(p) && fs4.statSync(p).size > 4096;
         } catch {
           return false;
         }
@@ -902,6 +982,13 @@ function resolveValue(source, dataset2, promptValue) {
     }
   }
 }
+function imageRoleOfCaption(caption) {
+  if (caption) {
+    const m = /^role:(coverWide|coverTall|gallery|print)/.exec(caption.trim());
+    if (m) return m[1];
+  }
+  return "gallery";
+}
 function resolveFiles(source, dataset2) {
   const base2 = (f) => storage.datasetFilePath(dataset2.id, f);
   switch (source.kind) {
@@ -911,6 +998,8 @@ function resolveFiles(source, dataset2) {
       return dataset2.files.filter((f) => f.kind !== "image").map((f) => base2(f.file));
     case "datasetKind":
       return dataset2.files.filter((f) => f.kind === source.fileKind).map((f) => base2(f.file));
+    case "datasetImageRole":
+      return dataset2.files.filter((f) => f.kind === "image" && imageRoleOfCaption(f.caption) === source.role).map((f) => base2(f.file));
     case "fixedFiles":
       return source.paths;
   }
@@ -1306,9 +1395,9 @@ async function executeStep(page, step, dataset2, run, ctx) {
 }
 
 // scripts/test-live-cc.ts
-var base = path2.join(os.homedir(), "AppData", "Roaming", "multifile");
-var sites = JSON.parse(fs2.readFileSync(path2.join(base, "data", "sites.json"), "utf-8"));
-var datasets = JSON.parse(fs2.readFileSync(path2.join(base, "data", "datasets.json"), "utf-8"));
+var base = path3.join(os.homedir(), "AppData", "Roaming", "multifile");
+var sites = JSON.parse(fs3.readFileSync(path3.join(base, "data", "sites.json"), "utf-8"));
+var datasets = JSON.parse(fs3.readFileSync(path3.join(base, "data", "datasets.json"), "utf-8"));
 var site = sites.find((s) => s.name.toLowerCase().includes("reality"));
 var flow = site.flows[0];
 var dataset = datasets[0];

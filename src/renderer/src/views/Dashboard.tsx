@@ -152,7 +152,7 @@ export function Dashboard({ nav }: ViewProps) {
             >
               <div className="flex-between wrap gap-12 mb-16">
                 <div>
-                  <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>Willkommen bei MultiFile!</div>
+                  <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>Willkommen bei MultiPublish!</div>
                   <div className="muted">
                     Erledige diese Schritte einmal — danach bist du bereit für automatisierte Veröffentlichungen.
                   </div>
@@ -215,7 +215,7 @@ export function Dashboard({ nav }: ViewProps) {
               <div>
                 <div className="card-title">Schnellstart</div>
                 <div className="card-meta">
-                  Wähle einen gespeicherten Eintrag und mehrere Ziel-Flows — MultiFile arbeitet sie nacheinander ab.
+                  Wähle einen gespeicherten Eintrag und mehrere Ziel-Flows — MultiPublish arbeitet sie nacheinander ab.
                 </div>
               </div>
               <button className="btn primary" onClick={() => nav.go({ view: 'publish' })}>

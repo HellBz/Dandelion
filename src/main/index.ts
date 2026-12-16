@@ -16,7 +16,7 @@ function createWindow(): void {
     height: 840,
     minWidth: 960,
     minHeight: 600,
-    title: 'MultiFile',
+    title: 'MultiPublish',
     backgroundColor: '#0f1117',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

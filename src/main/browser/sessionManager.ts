@@ -214,8 +214,12 @@ class SessionManager {
     // Run-Tab liegen zu lassen.
     if (session) {
       const open = [...session.pages].filter((p) => !p.isClosed());
-      if (open.length === 1 && isBlankPage(open[0])) {
-        return open[0];
+      // Der letzte leere Tab ist der „Keeper" und bleibt immer offen, damit
+      // Windows den Chrome-Prozess nicht beendet, wenn ein Run-Tab geschlossen
+      // wird. Leere Tabs nur wiederverwenden, wenn noch andere Tabs offen sind.
+      if (open.length > 1) {
+        const blank = open.find((p) => isBlankPage(p));
+        if (blank) return blank;
       }
     }
     try {

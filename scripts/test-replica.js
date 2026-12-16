@@ -32,9 +32,9 @@ var require_electron_stub = __commonJS({
     module2.exports = {
       app: {
         getPath: (name) => {
-          const path3 = require("path");
+          const path4 = require("path");
           const os = require("os");
-          if (name === "userData") return path3.join(os.tmpdir(), "mf-test-userdata");
+          if (name === "userData") return path4.join(os.tmpdir(), "mf-test-userdata");
           return os.tmpdir();
         }
       },
@@ -47,8 +47,8 @@ var require_electron_stub = __commonJS({
 });
 
 // scripts/test-replica.ts
-var fs2 = __toESM(require("fs"));
-var path2 = __toESM(require("path"));
+var fs3 = __toESM(require("fs"));
+var path3 = __toESM(require("path"));
 
 // scripts/replica/server.ts
 var http = __toESM(require("http"));
@@ -669,18 +669,18 @@ function sendHtml(res, status, html) {
 function startReplicaServer(requestedPort = 0) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    const path3 = url.pathname;
-    if (path3 === "/" || path3 === "/de" || path3 === "/de/") {
+    const path4 = url.pathname;
+    if (path4 === "/" || path4 === "/de" || path4 === "/de/") {
       res.writeHead(302, { location: "/de/create-model" });
       res.end();
       return;
     }
-    if (path3 === "/de/create-model" || path3 === "/create-model") {
+    if (path4 === "/de/create-model" || path4 === "/create-model") {
       sendHtml(res, 200, CREATE_MODEL_PAGE);
       return;
     }
-    if (path3.startsWith("/model-detail/")) {
-      const id = path3.slice("/model-detail/".length);
+    if (path4.startsWith("/model-detail/")) {
+      const id = path4.slice("/model-detail/".length);
       sendHtml(res, 200, successPage(id));
       return;
     }
@@ -1085,6 +1085,52 @@ function newId() {
 }
 var storage = new Storage();
 
+// src/main/server/settings.ts
+var fs2 = __toESM(require("fs"));
+var path2 = __toESM(require("path"));
+
+// src/shared/types.ts
+var DEFAULT_SETTINGS = {
+  apiEnabled: false,
+  apiKey: "",
+  apiPort: 4173,
+  mcpEnabled: false,
+  mcpPort: 4174,
+  headless: false
+};
+
+// src/main/server/settings.ts
+function settingsFile() {
+  return path2.join(storage.dataDir, "settings.json");
+}
+function sanitizePort(value, fallback) {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(n) || n < 1024 || n > 65535) return fallback;
+  return n;
+}
+function normalize(raw) {
+  const r = raw ?? {};
+  return {
+    apiEnabled: r.apiEnabled === true,
+    apiKey: typeof r.apiKey === "string" ? r.apiKey : "",
+    apiPort: sanitizePort(r.apiPort, DEFAULT_SETTINGS.apiPort),
+    mcpEnabled: r.mcpEnabled === true,
+    mcpPort: sanitizePort(r.mcpPort, DEFAULT_SETTINGS.mcpPort),
+    headless: r.headless === true
+  };
+}
+function loadSettings() {
+  try {
+    const file = settingsFile();
+    if (!fs2.existsSync(file)) return { ...DEFAULT_SETTINGS };
+    const raw = JSON.parse(fs2.readFileSync(file, "utf-8"));
+    return normalize(raw);
+  } catch (err) {
+    console.error("settings.json konnte nicht gelesen werden, verwende Standardwerte:", err);
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
 // src/main/browser/captureScript.ts
 var CAPTURE_SCRIPT_SOURCE = `
 (function () {
@@ -1362,13 +1408,13 @@ var STEALTH_ARGS = [
 ];
 function clearProfileLocks(profileDir) {
   try {
-    const fs3 = require("fs");
-    const path3 = require("path");
+    const fs4 = require("fs");
+    const path4 = require("path");
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
-      for (const base of [profileDir, path3.join(profileDir, "Default")]) {
-        const p = path3.join(base, name);
+      for (const base of [profileDir, path4.join(profileDir, "Default")]) {
+        const p = path4.join(base, name);
         try {
-          if (fs3.existsSync(p)) fs3.rmSync(p, { force: true });
+          if (fs4.existsSync(p)) fs4.rmSync(p, { force: true });
         } catch {
         }
       }
@@ -1392,14 +1438,31 @@ var SessionManager = class {
     return this.sessions.has(siteId);
   }
   /**
-   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext einer Site.
+   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext einer Site —
+   * für sichtbare Interaktionen (Login, Recorder, Picker). Ein evtl. laufender
+   * unsichtbarer Kontext wird dafür sauber geschlossen und sichtbar neu gestartet.
    */
   async getContext(siteId) {
+    return this.ensureContext(siteId, true);
+  }
+  /**
+   * Zentrale Kontext-Beschaffung.
+   * @param needVisible true = sichtbarer Browser zwingend (Login/Recorder/Picker);
+   *                    false = Lauf-Kontext, darf je nach Einstellung headless sein
+   */
+  async ensureContext(siteId, needVisible) {
     const existing = this.sessions.get(siteId);
-    if (existing) return existing.context;
+    if (existing) {
+      if (needVisible && existing.headless) {
+        await this.close(siteId);
+      } else {
+        return existing.context;
+      }
+    }
     const pending = this.launching.get(siteId);
     if (pending) return (await pending).context;
-    const launchPromise = this.launch(siteId);
+    const headless = needVisible ? false : loadSettings().headless;
+    const launchPromise = this.launch(siteId, headless);
     this.launching.set(siteId, launchPromise);
     try {
       const session = await launchPromise;
@@ -1408,14 +1471,16 @@ var SessionManager = class {
       this.launching.delete(siteId);
     }
   }
-  async launch(siteId) {
+  async launch(siteId, headless) {
     const profileDir = storage.profileDir(siteId);
     const doLaunch = () => import_playwright_core.chromium.launchPersistentContext(profileDir, {
       channel: "chrome",
       // echtes installiertes Chrome verwenden
-      headless: false,
-      viewport: null,
-      // Fenstergröße statt festem Viewport
+      headless,
+      // Sichtbar: Fenstergröße statt festem Viewport (viewport: null).
+      // Headless: kein Fenster vorhanden — deterministischer Viewport nötig,
+      // damit Layout und Koordinaten-Fallbacks reproduzierbar bleiben.
+      viewport: headless ? { width: 1600, height: 1e3 } : null,
       ignoreDefaultArgs: ["--enable-automation"],
       args: STEALTH_ARGS,
       acceptDownloads: true,
@@ -1439,7 +1504,7 @@ var SessionManager = class {
         (err) => console.error("contextInitHook Fehler:", err)
       );
     }
-    const session = { siteId, context, pages: /* @__PURE__ */ new Set() };
+    const session = { siteId, context, pages: /* @__PURE__ */ new Set(), headless };
     this.sessions.set(siteId, session);
     const trackPage = (page) => {
       session.pages.add(page);
@@ -1465,14 +1530,19 @@ var SessionManager = class {
     }
     return context.newPage();
   }
-  /** Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht */
+  /**
+   * Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht.
+   * Einzigartig am Run-Pfad: Hier greift der Headless-Modus, sofern in den
+   * Einstellungen aktiviert und der Browser nicht bereits läuft.
+   */
   async newPage(siteId) {
-    const context = await this.getContext(siteId);
+    const context = await this.ensureContext(siteId, false);
     const session = this.sessions.get(siteId);
     if (session) {
       const open = [...session.pages].filter((p) => !p.isClosed());
-      if (open.length === 1 && isBlankPage(open[0])) {
-        return open[0];
+      if (open.length > 1) {
+        const blank = open.find((p) => isBlankPage(p));
+        if (blank) return blank;
       }
     }
     try {
@@ -1512,16 +1582,16 @@ var SessionManager = class {
         const cookies = await session.context.cookies(baseUrl);
         return cookies.length > 0;
       }
-      const fs3 = await import("fs");
-      const path3 = await import("path");
+      const fs4 = await import("fs");
+      const path4 = await import("path");
       const profile = storage.profileDir(siteId);
       const candidates = [
-        path3.join(profile, "Default", "Network", "Cookies"),
-        path3.join(profile, "Default", "Cookies")
+        path4.join(profile, "Default", "Network", "Cookies"),
+        path4.join(profile, "Default", "Cookies")
       ];
       return candidates.some((p) => {
         try {
-          return fs3.existsSync(p) && fs3.statSync(p).size > 4096;
+          return fs4.existsSync(p) && fs4.statSync(p).size > 4096;
         } catch {
           return false;
         }
@@ -1989,22 +2059,22 @@ function fakeJpeg() {
 }
 function writeTestFiles(datasetId) {
   const dir = storage.datasetDir(datasetId);
-  fs2.writeFileSync(
-    path2.join(dir, "druckconfig.3mf"),
+  fs3.writeFileSync(
+    path3.join(dir, "druckconfig.3mf"),
     Buffer.concat([
       Buffer.from("504b0304", "hex"),
       // ZIP-Magic wie bei echten 3MF
       Buffer.from("FAKE-SLICER-PROJECT Creality Print 5 \u2014 Druckeinstellungen: layer=0.2 infill=15%")
     ])
   );
-  fs2.writeFileSync(
-    path2.join(dir, "testmodell.stl"),
+  fs3.writeFileSync(
+    path3.join(dir, "testmodell.stl"),
     "solid testmodell\n  facet normal 0 0 0\n  endfacet\nendsolid testmodell\n"
   );
-  fs2.writeFileSync(path2.join(dir, "cover-web.jpg"), fakeJpeg());
-  fs2.writeFileSync(path2.join(dir, "cover-app.jpg"), fakeJpeg());
-  fs2.writeFileSync(path2.join(dir, "galerie-1.jpg"), fakeJpeg());
-  fs2.writeFileSync(path2.join(dir, "galerie-2.jpg"), fakeJpeg());
+  fs3.writeFileSync(path3.join(dir, "cover-web.jpg"), fakeJpeg());
+  fs3.writeFileSync(path3.join(dir, "cover-app.jpg"), fakeJpeg());
+  fs3.writeFileSync(path3.join(dir, "galerie-1.jpg"), fakeJpeg());
+  fs3.writeFileSync(path3.join(dir, "galerie-2.jpg"), fakeJpeg());
 }
 function buildDataset(datasetId) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -2031,8 +2101,8 @@ function buildDataset(datasetId) {
 }
 function buildFlow(startUrl, datasetDir) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const coverWeb = path2.join(datasetDir, "cover-web.jpg");
-  const coverApp = path2.join(datasetDir, "cover-app.jpg");
+  const coverWeb = path3.join(datasetDir, "cover-web.jpg");
+  const coverApp = path3.join(datasetDir, "cover-app.jpg");
   const steps = [
     // ---- Schritt 1 des Wizards: Uploads ----
     {
@@ -2194,8 +2264,8 @@ async function replicaSelfCheck(startUrl, datasetDir) {
       console.log(`  \u2717 ${name}${detail ? " \u2014 " + detail : ""}`);
     }
   };
-  const noSlicer = path2.join(datasetDir, "noslicer.3mf");
-  fs2.writeFileSync(noSlicer, "NO-SLICER reine Modelldatei ohne Druckeinstellungen");
+  const noSlicer = path3.join(datasetDir, "noslicer.3mf");
+  fs3.writeFileSync(noSlicer, "NO-SLICER reine Modelldatei ohne Druckeinstellungen");
   const page = await sessionManager.newPage("replica-test-site");
   try {
     await page.goto(startUrl, { waitUntil: "domcontentloaded" });

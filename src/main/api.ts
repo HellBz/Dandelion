@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import * as fs from 'fs';
 import type {
   AppSettings,
   Dataset,
@@ -163,6 +164,22 @@ export const apiImpl = {
 
   async updateDataset(dataset: Dataset): Promise<Dataset> {
     return storage.saveDataset(dataset);
+  },
+
+
+  async getFileDataUrl(datasetId: string, file: string): Promise<string> {
+    const filePath = storage.datasetFilePath(datasetId, file);
+    if (!fs.existsSync(filePath)) throw new Error('Datei nicht gefunden');
+    const ext = file.toLowerCase().split('.').pop() ?? '';
+    const mime =
+      ext === 'png' ? 'image/png'
+      : ext === 'gif' ? 'image/gif'
+      : ext === 'webp' ? 'image/webp'
+      : ext === 'bmp' ? 'image/bmp'
+      : 'image/jpeg';
+    const buf = fs.readFileSync(filePath);
+    if (buf.length > 20 * 1024 * 1024) throw new Error('Datei zu gross fuer Vorschau');
+    return 'data:' + mime + ';base64,' + buf.toString('base64');
   },
 
   async deleteDataset(datasetId: string): Promise<void> {

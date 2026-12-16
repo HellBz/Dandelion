@@ -117,7 +117,7 @@ export class ApiServer {
     try {
       if (method === 'GET' && path === '/api/status') {
         sendJson(res, 200, {
-          name: 'MultiFile API',
+          name: 'MultiPublish API',
           server: 'multifile-api',
           apiVersion: 1,
           uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),

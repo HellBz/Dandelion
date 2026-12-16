@@ -56,9 +56,9 @@ export function DocsView({ nav }: ViewProps) {
       <div className="card docs-intro">
         <div className="flex-between wrap gap-16">
           <div className="grow">
-            <div className="card-title">MultiFile in einem Satz</div>
+            <div className="card-title">MultiPublish in einem Satz</div>
             <div className="card-meta">
-              MultiFile verbindet gespeicherte Inhalte mit aufgezeichneten Browser-Abläufen, damit du dieselben
+              MultiPublish verbindet gespeicherte Inhalte mit aufgezeichneten Browser-Abläufen, damit du dieselben
               Veröffentlichungen nicht auf jeder Plattform erneut von Hand ausfüllen musst.
             </div>
           </div>
@@ -99,7 +99,7 @@ export function DocsView({ nav }: ViewProps) {
             </QuickStep>
             <QuickStep number={5} title="Veröffentlichen">
               Starte den Assistenten unter <strong>Veröffentlichen</strong>, wähle Formular, Eintrag und Zielseiten
-              aus und sende ab. MultiFile arbeitet die Ziele nacheinander ab und dokumentiert alles im Verlauf.
+              aus und sende ab. MultiPublish arbeitet die Ziele nacheinander ab und dokumentiert alles im Verlauf.
             </QuickStep>
           </div>
         </div>
@@ -157,7 +157,7 @@ export function DocsView({ nav }: ViewProps) {
               Schritt welches Formularfeld oder welche Dateiart verwendet.
             </NoteItem>
             <NoteItem title="Der Veröffentlichungs-Assistent kombiniert alles">
-              Beim Senden wählst du einen Eintrag und einen oder mehrere Ziel-Abläufe. MultiFile übergibt die Werte
+              Beim Senden wählst du einen Eintrag und einen oder mehrere Ziel-Abläufe. MultiPublish übergibt die Werte
               des Eintrags an die passenden Schritte und protokolliert Status, Log und erfasste Ergebnis-URLs im
               Verlauf.
             </NoteItem>
@@ -218,11 +218,13 @@ export function DocsView({ nav }: ViewProps) {
                 <div className="card-title">API</div>
                 <div className="card-meta">Lokale HTTP-Schnittstelle für externe Programme</div>
               </div>
-              <Badge color="amber">In Vorbereitung</Badge>
+              <Badge color="green">Verfügbar</Badge>
             </div>
             <div className="card-meta mt-8">
-              Geplant ist eine per Schlüssel aktivierbare lokale API, über die andere Werkzeuge Einträge lesen und
-              Veröffentlichungen anstoßen können. Diese Schnittstelle ist derzeit noch nicht aktiv.
+              Die lokale REST-API lässt sich unter <strong>Einstellungen</strong> per Schalter aktivieren. Dort
+              findest du den API-Schlüssel, den Port und die Endpunkt-Übersicht. Externe Programme können damit
+              Seiten, Einträge und Formular-Vorlagen lesen, Veröffentlichungen starten
+              (<span className="mono">POST /api/publish</span>) und den Status der Läufe abfragen.
             </div>
           </article>
 
@@ -232,12 +234,14 @@ export function DocsView({ nav }: ViewProps) {
                 <div className="card-title">MCP-Server</div>
                 <div className="card-meta">Direkte Anbindung für KI-Assistenten</div>
               </div>
-              <Badge color="amber">In Vorbereitung</Badge>
+              <Badge color="green">Verfügbar</Badge>
             </div>
             <div className="card-meta mt-8">
-              Ein später ein- und ausschaltbarer MCP-Server soll KI-Anweisungen wie „veröffentliche Modell X auf
-              Seite Y“ ermöglichen und bei Bedarf fehlende Angaben erfragen oder vorschlagen. Diese Schnittstelle
-              ist derzeit noch nicht aktiv.
+              Der MCP-Server (ebenfalls unter <strong>Einstellungen</strong> aktivierbar) stellt KI-Assistenten
+              die Werkzeuge <span className="mono">publish_model</span>, <span className="mono">list_sites</span>,{' '}
+              <span className="mono">list_datasets</span> und <span className="mono">get_run_status</span> bereit —
+              Anweisungen wie „veröffentliche Modell X auf Seite Y“ werden damit möglich. Die fertige
+              Client-Konfiguration zum Kopieren zeigt die Einstellungen-Seite.
             </div>
           </article>
         </div>

@@ -63,6 +63,15 @@ export function describeFiles(source: FileSource): string {
       return '[Dateien des Eintrags]';
     case 'fixedFiles':
       return `${source.paths.length} feste Datei(en)`;
+    case 'datasetImageRole': {
+      const roles: Record<string, string> = {
+        coverWide: 'Cover quer (4:3)',
+        coverTall: 'Cover hochkant (3:4)',
+        gallery: 'Galeriebilder',
+        print: 'Druckfotos',
+      };
+      return `[${roles[source.role] ?? source.role} des Eintrags]`;
+    }
     case 'datasetKind': {
       const kinds: Record<string, string> = {
         model: 'Modelle des Eintrags',
