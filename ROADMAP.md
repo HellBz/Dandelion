@@ -70,3 +70,28 @@ Priorität: funktionale, einfach bedienbare App. Nicht übers Ziel hinausschieß
 - Python-Heredocs: bei \b in Strings entstehen Backspace-Bytes — bytegenau pruefen
 - Nie nativen Dateidialog automatisieren — immer setInputFiles auf versteckte Inputs
 - Absende-Klicks brauchen isSubmit: true, sonst greift die Sicherheits-Pause nicht
+
+
+## FEATURE-SPEZIFIKATION: MULTI-LOGIN-SYSTEM (Stefans Auftrag, Prio 1 naechste Iteration)
+
+### Vision (Stefans eigene Worte, sinngemaess)
+- Pro Seite (z. B. Creality Cloud) mehrere benannte Logins/Accounts statt nur einer Session.
+- Seiten-Uebersicht zeigt statt „angemeldet" die Anzahl der Logins („3 Logins").
+- In den Seiten-Informationen einen Bereich „Logins": neuen Login anlegen, umbenennen, loeschen.
+- „Login durchfuehren" oeffnet den Browser mit DEM Profil des jeweiligen Logins — Cookies/Sessions werden pro Login gespeichert.
+- User-Switch einfach und schnell — beim Veröffentlichen/Ausfuehren waehlt man, MIT WELCHEM Login der Ablauf laufen soll.
+- Ablaeufe bleiben login-unabhaengig gleich — derselbe Flow laeuft mit jedem Account.
+- Killer-Use-Case: taeglicher Check-in — ein simpler Login-Ablauf, der fuer ALLE Logins einer Seite nacheinander laeuft (z. B. Creality Daily-Rewards).
+
+### Technische Umsetzung
+1. Datenmodell: `SiteLogin { id, siteId, name, createdAt, lastUsedAt? }` — neue Collection `data/logins.json` oder eingebettet in sites.json (Entscheid: eigene Datei, Muster wie andere Stores).
+2. Browserprofile: `profiles/<siteId>/<loginId>/` statt flach `profiles/<siteId>`. Migration: bestehendes flaches Profil wird zum automatisch erzeugten „Standard-Login" (keine Daten verlieren!).
+3. sessionManager: Key wird `<siteId>:<loginId>`; getContext/getPage/newPage bekommen loginId-Parameter (Default: Standard-Login der Seite).
+4. runFlow: Options bekommen `loginId`; PublishRun speichert loginId+loginName (Verlauf zeigt, mit welchem Account publiziert wurde).
+5. UI SitesView: Karte/Zeile zeigt „N Logins" statt/neben Login-Status.
+6. UI SiteDetail: Sektion „Logins" — Liste mit Namen, „Login durchfuehren" (Browser sichtbar oeffnen, manuell einloggen, Session bleibt), Umbenennen, Loeschen (mit Profil-Ordner), „Neuen Login anlegen".
+7. UI PublishView/Wizard: pro Zielseite Dropdown „Mit Login: X". Bonus Stefan-Use-Case: Checkbox „Fuer alle Logins ausfuehren" — die serielle Warteschlange wiederholt den Lauf je Login.
+8. API/MCP: publish-Endpunkt bekommt optional `loginIds` bzw. `allLogins: true`.
+9. Verlauf: Login-Name pro Run anzeigen.
+10. i18n: alle neuen UI-Texte in 20 Sprachen; check-i18n muss gruen bleiben.
+11. Tests: Replik-Test um Login-Wechsel erweitern (zwei Logins, gleiche Seite, getrennte Cookies nachweisen — z. B. Replik setzt Session-Cookie je Profil und zeigt ihn an).
