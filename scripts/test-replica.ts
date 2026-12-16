@@ -411,10 +411,11 @@ async function main() {
   }
 
   // ---- 2) Schleife: 10 schnelle Durchläufe (jeder navigiert frisch = Reload) ----
-  console.log('=== Schleife: 10 schnelle Durchläufe ===');
+  const LOOPS = Number(process.env.REPLICA_LOOPS || 10);
+  console.log(`=== Schleife: ${LOOPS} schnelle Durchläufe ===`);
   let green = 0;
   const results: boolean[] = [];
-  const LOOPS = Number(process.env.REPLICA_LOOPS || 10); for (let i = 1; i <= LOOPS; i++) {
+  for (let i = 1; i <= LOOPS; i++) {
     const started = Date.now();
     const run = await runFlow(dataset, 'replica-test-site', flow, { autoSubmit: true, stepTimeoutMs: 8_000 }, cbs(false));
     const ok = evaluate(run);
@@ -422,15 +423,15 @@ async function main() {
     results.push(ok);
     const secs = ((Date.now() - started) / 1000).toFixed(1);
     if (ok) {
-      console.log(`  Lauf ${i}/10: GRÜN (${secs}s) — ${run.captured.resultUrl ?? run.resultUrl ?? ''}`);
+      console.log(`  Lauf ${i}/${LOOPS}: GRÜN (${secs}s) — ${run.captured.resultUrl ?? run.resultUrl ?? ''}`);
     } else {
-      console.log(`  Lauf ${i}/10: ROT (${secs}s) — Status ${run.status}: ${run.errorMessage?.slice(0, 160) ?? '?'}`);
+      console.log(`  Lauf ${i}/${LOOPS}: ROT (${secs}s) — Status ${run.status}: ${run.errorMessage?.slice(0, 160) ?? '?'}`);
     }
   }
 
   console.log('\n=== ERGEBNIS ===');
   console.log(`Referenz-Durchlauf: ${firstRun.green ? 'GRÜN' : 'ROT'}`);
-  console.log(`Schleife: ${green}/10 grün  [${results.map((r) => (r ? '+' : '-')).join(' ')}]`);
+  console.log(`Schleife: ${green}/${LOOPS} grün  [${results.map((r) => (r ? '+' : '-')).join(' ')}]`);
 
   await sessionManager.closeAll().catch(() => undefined);
   await server.close();

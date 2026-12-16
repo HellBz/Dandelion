@@ -32,9 +32,9 @@ var require_electron_stub = __commonJS({
     module2.exports = {
       app: {
         getPath: (name) => {
-          const path3 = require("path");
+          const path4 = require("path");
           const os = require("os");
-          if (name === "userData") return path3.join(os.tmpdir(), "mf-test-userdata");
+          if (name === "userData") return process.env.MF_TEST_USERDATA || path4.join(os.tmpdir(), "mf-test-userdata");
           return os.tmpdir();
         }
       },
@@ -51,17 +51,53 @@ var import_electron = __toESM(require_electron_stub());
 var fs = __toESM(require("fs"));
 var path = __toESM(require("path"));
 var import_crypto = require("crypto");
+
+// src/shared/types.ts
+var BUILT_IN_LANGUAGE_CODES = [
+  "de",
+  "en",
+  "es",
+  "fr",
+  "it",
+  "pt",
+  "nl",
+  "pl",
+  "cs",
+  "sk",
+  "tr",
+  "ru",
+  "uk",
+  "zh-CN",
+  "ja",
+  "ko",
+  "sv",
+  "da",
+  "fi",
+  "el"
+];
+var DEFAULT_SETTINGS = {
+  apiEnabled: false,
+  apiKey: "",
+  apiPort: 4173,
+  mcpEnabled: false,
+  mcpPort: 4174,
+  headless: false
+};
+
+// src/main/storage.ts
 var Storage = class {
   root;
   dataDir;
   datasetsDir;
   profilesDir;
+  languagesDir;
   constructor() {
     this.root = import_electron.app.getPath("userData");
     this.dataDir = path.join(this.root, "data");
     this.datasetsDir = path.join(this.root, "datasets");
     this.profilesDir = path.join(this.root, "profiles");
-    for (const d of [this.dataDir, this.datasetsDir, this.profilesDir]) {
+    this.languagesDir = path.join(this.root, "languages");
+    for (const d of [this.dataDir, this.datasetsDir, this.profilesDir, this.languagesDir]) {
       fs.mkdirSync(d, { recursive: true });
     }
   }
@@ -104,11 +140,148 @@ var Storage = class {
   }
   deleteSite(id) {
     this.writeJson(this.sitesFile, this.listSites().filter((s) => s.id !== id));
+    if (fs.existsSync(this.loginsFile)) {
+      this.writeJson(this.loginsFile, this.listLogins().filter((login) => login.siteId !== id));
+    }
     const profile = this.profileDir(id);
     if (fs.existsSync(profile)) fs.rmSync(profile, { recursive: true, force: true });
   }
   profileDir(siteId) {
     return path.join(this.profilesDir, siteId);
+  }
+  // ---- Logins ------------------------------------------------------------
+  get loginsFile() {
+    return path.join(this.dataDir, "logins.json");
+  }
+  /**
+   * Liest alle Logins und führt beim ersten Kontakt die Alt-Migration durch:
+   * Jede bereits vorhandene Seite erhält einen „Standard-Login“, der explizit
+   * auf das frühere flache Profil profiles/<siteId> zeigt. Das Verzeichnis wird
+   * bewusst nicht verschoben, weil Chrome sonst die bestehende Session verliert.
+   */
+  listLogins() {
+    const hadFile = fs.existsSync(this.loginsFile);
+    const logins = this.readJson(this.loginsFile, []);
+    if (hadFile) return logins;
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const migrated = this.listSites().map((site) => ({
+      id: (0, import_crypto.randomUUID)(),
+      siteId: site.id,
+      name: "Standard-Login",
+      createdAt: now,
+      profilePath: site.id,
+      isDefault: true
+    }));
+    this.writeJson(this.loginsFile, migrated);
+    return migrated;
+  }
+  listLoginsForSite(siteId) {
+    return this.listLogins().filter((login) => login.siteId === siteId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+  getLogin(id) {
+    return this.listLogins().find((login) => login.id === id);
+  }
+  saveLogin(login) {
+    const all = this.listLogins();
+    const i = all.findIndex((entry) => entry.id === login.id);
+    if (i >= 0) all[i] = login;
+    else all.push(login);
+    this.writeJson(this.loginsFile, all);
+    return login;
+  }
+  /**
+   * Stellt den Standard-Login einer Seite sicher. Neben der Alt-Migration deckt
+   * das auch Sites ab, die intern direkt über storage.saveSite entstanden sind.
+   * Neu erzeugte Logins nutzen den verschachtelten Standard-Pfad.
+   */
+  ensureDefaultLogin(siteId) {
+    const site = this.getSite(siteId);
+    if (!site) return void 0;
+    const existing = this.listLoginsForSite(siteId);
+    if (existing.length > 0) return existing.find((login2) => login2.isDefault) ?? existing[0];
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const login = {
+      id: (0, import_crypto.randomUUID)(),
+      siteId,
+      name: "Standard-Login",
+      createdAt: now,
+      isDefault: true
+    };
+    const all = this.listLogins();
+    all.push(login);
+    this.writeJson(this.loginsFile, all);
+    return login;
+  }
+  getDefaultLogin(siteId) {
+    return this.ensureDefaultLogin(siteId);
+  }
+  resolveLogin(siteId, loginId) {
+    if (loginId) {
+      const login = this.getLogin(loginId);
+      return login && login.siteId === siteId ? login : void 0;
+    }
+    return this.getDefaultLogin(siteId);
+  }
+  touchLogin(id) {
+    const login = this.getLogin(id);
+    if (!login) return;
+    login.lastUsedAt = (/* @__PURE__ */ new Date()).toISOString();
+    this.saveLogin(login);
+  }
+  /** Physisches Profil-Verzeichnis eines Logins, traversal-sicher aufgelöst. */
+  loginProfileDir(login) {
+    const relative = login.profilePath ?? `${login.siteId}/${login.id}`;
+    if (path.isAbsolute(relative)) throw new Error("Ung\xFCltiger Profil-Pfad");
+    const normalized = path.normalize(relative);
+    if (normalized === ".." || normalized.startsWith(`..${path.sep}`)) {
+      throw new Error("Ung\xFCltiger Profil-Pfad");
+    }
+    const root = path.resolve(this.profilesDir);
+    const resolved = path.resolve(root, normalized);
+    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+      throw new Error("Ung\xFCltiger Profil-Pfad");
+    }
+    return resolved;
+  }
+  /**
+   * Löscht Login-Datensatz und Profil. Beim migrierten flachen Standard-Profil
+   * darf nicht einfach profiles/<siteId> rekursiv entfernt werden, weil dort
+   * inzwischen auch die Unterordner anderer Logins liegen können.
+   */
+  deleteLogin(id) {
+    const all = this.listLogins();
+    const login = all.find((entry) => entry.id === id);
+    if (!login) return;
+    const remaining = all.filter((entry) => entry.id !== id);
+    if (login.isDefault) {
+      const candidates = remaining.filter((entry) => entry.siteId === login.siteId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      if (candidates[0]) candidates[0].isDefault = true;
+    }
+    this.writeJson(this.loginsFile, remaining);
+    try {
+      const profile = this.loginProfileDir(login);
+      const siteRoot = path.resolve(this.profileDir(login.siteId));
+      if (!fs.existsSync(profile)) return;
+      if (path.resolve(profile) !== siteRoot) {
+        fs.rmSync(profile, { recursive: true, force: true });
+        return;
+      }
+      const preserve = new Set(
+        remaining.filter((entry) => entry.siteId === login.siteId).map((entry) => {
+          try {
+            return path.basename(this.loginProfileDir(entry));
+          } catch {
+            return "";
+          }
+        })
+      );
+      for (const entry of fs.readdirSync(siteRoot)) {
+        if (preserve.has(entry)) continue;
+        fs.rmSync(path.join(siteRoot, entry), { recursive: true, force: true });
+      }
+    } catch (err) {
+      console.error("Login-Profil konnte nicht vollst\xE4ndig gel\xF6scht werden:", err);
+    }
   }
   // ---- Formulare (Vorlagen) ----------------------------------------------
   get formsFile() {
@@ -241,6 +414,67 @@ var Storage = class {
     this.assertPlainFileName(file);
     return path.join(this.datasetDir(datasetId), file);
   }
+  // ---- Eigene Sprachpakete -----------------------------------------------
+  /** Sprachcodes werden zugleich Dateinamen — deshalb streng und traversal-sicher validieren. */
+  assertValidLanguageCode(code) {
+    const normalized = code.trim().toLowerCase();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(normalized) || normalized.length > 64) {
+      throw new Error("Ung\xFCltiger Sprachcode");
+    }
+    return normalized;
+  }
+  normalizeLanguagePackage(input) {
+    if (!input || typeof input !== "object") throw new Error("Ung\xFCltiges Sprachpaket");
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    if (!name || name.length > 100) throw new Error("Ung\xFCltiger Sprachname");
+    const code = this.assertValidLanguageCode(typeof input.code === "string" ? input.code : "");
+    if (BUILT_IN_LANGUAGE_CODES.some((builtIn) => builtIn.toLowerCase() === code)) {
+      throw new Error("Eingebaute Sprachcodes k\xF6nnen nicht \xFCberschrieben werden");
+    }
+    if (!input.keys || typeof input.keys !== "object" || Array.isArray(input.keys)) {
+      throw new Error("Ung\xFCltige \xDCbersetzungsliste");
+    }
+    const keys = {};
+    for (const [key, value] of Object.entries(input.keys)) {
+      if (typeof key !== "string" || key.length > 160 || typeof value !== "string") {
+        throw new Error("Ung\xFCltige \xDCbersetzungsliste");
+      }
+      keys[key] = value;
+    }
+    return { name, code, keys };
+  }
+  languageFile(code) {
+    return path.join(this.languagesDir, `${this.assertValidLanguageCode(code)}.json`);
+  }
+  listCustomLanguages() {
+    if (!fs.existsSync(this.languagesDir)) return [];
+    const result = [];
+    for (const file of fs.readdirSync(this.languagesDir)) {
+      if (!file.endsWith(".json")) continue;
+      const fullPath = path.join(this.languagesDir, file);
+      try {
+        const parsed = JSON.parse(fs.readFileSync(fullPath, "utf-8"));
+        const normalized = this.normalizeLanguagePackage(parsed);
+        if (path.basename(file, ".json") !== normalized.code) {
+          console.error("Sprachpaket ignoriert (Dateiname/Code passen nicht zusammen):", file);
+          continue;
+        }
+        result.push(normalized);
+      } catch (err) {
+        console.error("Sprachpaket konnte nicht gelesen werden:", file, err);
+      }
+    }
+    return result.sort((a, b) => a.name.localeCompare(b.name, "de") || a.code.localeCompare(b.code));
+  }
+  saveCustomLanguage(language) {
+    const normalized = this.normalizeLanguagePackage(language);
+    this.writeJson(this.languageFile(normalized.code), normalized);
+    return normalized;
+  }
+  deleteCustomLanguage(code) {
+    const file = this.languageFile(code);
+    if (fs.existsSync(file)) fs.rmSync(file, { force: true });
+  }
   // ---- Runs --------------------------------------------------------------
   get runsFile() {
     return path.join(this.dataDir, "runs.json");
@@ -269,18 +503,6 @@ var storage = new Storage();
 var fs2 = __toESM(require("fs"));
 var path2 = __toESM(require("path"));
 var import_crypto2 = require("crypto");
-
-// src/shared/types.ts
-var DEFAULT_SETTINGS = {
-  apiEnabled: false,
-  apiKey: "",
-  apiPort: 4173,
-  mcpEnabled: false,
-  mcpPort: 4174,
-  headless: false
-};
-
-// src/main/server/settings.ts
 function settingsFile() {
   return path2.join(storage.dataDir, "settings.json");
 }
@@ -289,7 +511,7 @@ function sanitizePort(value, fallback) {
   if (!Number.isInteger(n) || n < 1024 || n > 65535) return fallback;
   return n;
 }
-function normalize(raw) {
+function normalize2(raw) {
   const r = raw ?? {};
   return {
     apiEnabled: r.apiEnabled === true,
@@ -305,7 +527,7 @@ function loadSettings() {
     const file = settingsFile();
     if (!fs2.existsSync(file)) return { ...DEFAULT_SETTINGS };
     const raw = JSON.parse(fs2.readFileSync(file, "utf-8"));
-    return normalize(raw);
+    return normalize2(raw);
   } catch (err) {
     console.error("settings.json konnte nicht gelesen werden, verwende Standardwerte:", err);
     return { ...DEFAULT_SETTINGS };
@@ -330,7 +552,7 @@ function notifySettingsChanged(settings) {
 }
 function updateSettings(patch) {
   const current = loadSettings();
-  const next = normalize({ ...current, ...patch });
+  const next = normalize2({ ...current, ...patch });
   if (patch.apiPort !== void 0 && sanitizePort(patch.apiPort, -1) === -1) {
     throw new Error("Ung\xFCltiger API-Port (erlaubt: 1024\u201365535)");
   }
@@ -374,7 +596,36 @@ var queueLength = 0;
 function publishQueueLength() {
   return queueLength;
 }
-function startPublish(datasetId, siteIds, flowIds) {
+function uniqueStrings(values) {
+  return [...new Set(values)];
+}
+function resolveLoginPlan(siteId, siteName, options) {
+  storage.ensureDefaultLogin(siteId);
+  const all = storage.listLoginsForSite(siteId);
+  if (all.length === 0) {
+    throw new PublishValidationError(`Die Seite \u201E${siteName}\u201C hat keinen Login.`, 422);
+  }
+  if (options?.allLogins === true) {
+    return all.map((login) => ({ id: login.id, name: login.name }));
+  }
+  const raw = options?.loginIds?.[siteId];
+  if (raw === void 0) {
+    const fallback = all.find((login) => login.isDefault) ?? all[0];
+    return [{ id: fallback.id, name: fallback.name }];
+  }
+  const requested = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : null;
+  if (!requested || requested.length === 0 || requested.some((id) => typeof id !== "string" || !id)) {
+    throw new PublishValidationError(`loginIds f\xFCr Seite \u201E${siteName}\u201C muss ein String oder ein nicht-leeres String-Array sein`);
+  }
+  return uniqueStrings(requested).map((id) => {
+    const login = all.find((entry) => entry.id === id);
+    if (!login) {
+      throw new PublishValidationError(`Login nicht gefunden auf Seite \u201E${siteName}\u201C: ${id}`, 404);
+    }
+    return { id: login.id, name: login.name };
+  });
+}
+function startPublish(datasetId, siteIds, flowIds, loginOptions) {
   if (!datasetId || typeof datasetId !== "string") {
     throw new PublishValidationError("datasetId fehlt oder ist ung\xFCltig");
   }
@@ -408,13 +659,18 @@ function startPublish(datasetId, siteIds, flowIds) {
         404
       );
     }
-    planned.push({
-      siteId: site.id,
-      siteName: site.name,
-      flowId: flow.id,
-      flowName: flow.name,
-      queuePosition: queueLength + planned.length
-    });
+    const logins = resolveLoginPlan(site.id, site.name, loginOptions);
+    for (const login of logins) {
+      planned.push({
+        siteId: site.id,
+        siteName: site.name,
+        flowId: flow.id,
+        flowName: flow.name,
+        loginId: login.id,
+        loginName: login.name,
+        queuePosition: queueLength + planned.length
+      });
+    }
   }
   const startedAt2 = (/* @__PURE__ */ new Date()).toISOString();
   queueLength += planned.length;
@@ -424,7 +680,7 @@ function startPublish(datasetId, siteIds, flowIds) {
         if (!runExecutor) {
           throw new Error("Ver\xF6ffentlichungs-Ausf\xFChrung ist nicht initialisiert (setRunExecutor)");
         }
-        await runExecutor(dataset.id, item.siteId, item.flowId, {});
+        await runExecutor(dataset.id, item.siteId, item.flowId, { loginId: item.loginId });
       } catch (err) {
         console.error(`API-Lauf auf ${item.siteName} fehlgeschlagen:`, err);
       } finally {
@@ -474,7 +730,7 @@ var ApiServer = class {
         sendJson(res, 500, { error: "Interner Serverfehler" });
       });
     });
-    await new Promise((resolve, reject) => {
+    await new Promise((resolve2, reject) => {
       const srv = this.server;
       const onError = (err) => {
         this.server = null;
@@ -487,7 +743,7 @@ var ApiServer = class {
         const actual = srv.address()?.port ?? port;
         this.listenPort = actual;
         console.log(`[MultiFile] Lokale API l\xE4uft auf http://127.0.0.1:${actual}/api/status`);
-        resolve();
+        resolve2();
       });
     });
   }
@@ -497,7 +753,7 @@ var ApiServer = class {
     this.listenPort = null;
     this.lastError = void 0;
     if (srv) {
-      await new Promise((resolve) => srv.close(() => resolve()));
+      await new Promise((resolve2) => srv.close(() => resolve2()));
       console.log("[MultiFile] Lokale API gestoppt");
     }
   }
@@ -514,12 +770,12 @@ var ApiServer = class {
       return;
     }
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    const path3 = url.pathname.replace(/\/+$/, "") || "/";
+    const path4 = url.pathname.replace(/\/+$/, "") || "/";
     const method = req.method ?? "GET";
     try {
-      if (method === "GET" && path3 === "/api/status") {
+      if (method === "GET" && path4 === "/api/status") {
         sendJson(res, 200, {
-          name: "MultiFile API",
+          name: "MultiPublish API",
           server: "multifile-api",
           apiVersion: 1,
           uptimeSeconds: Math.round((Date.now() - startedAt) / 1e3),
@@ -530,6 +786,7 @@ var ApiServer = class {
             "GET /api/sites",
             "GET /api/datasets",
             "GET /api/forms",
+            "GET /api/logins",
             "POST /api/publish",
             "GET /api/runs",
             "GET /api/runs/<id>"
@@ -537,19 +794,25 @@ var ApiServer = class {
         });
         return;
       }
-      if (method === "GET" && path3 === "/api/sites") {
+      if (method === "GET" && path4 === "/api/sites") {
         sendJson(res, 200, storage.listSites());
         return;
       }
-      if (method === "GET" && path3 === "/api/datasets") {
+      if (method === "GET" && path4 === "/api/datasets") {
         sendJson(res, 200, storage.listDatasets());
         return;
       }
-      if (method === "GET" && path3 === "/api/forms") {
+      if (method === "GET" && path4 === "/api/forms") {
         sendJson(res, 200, storage.listForms());
         return;
       }
-      if (method === "POST" && path3 === "/api/publish") {
+      if (method === "GET" && path4 === "/api/logins") {
+        const siteId = url.searchParams.get("siteId") ?? void 0;
+        const logins = storage.listLogins().filter((login) => !siteId || login.siteId === siteId);
+        sendJson(res, 200, logins);
+        return;
+      }
+      if (method === "POST" && path4 === "/api/publish") {
         const body = await readJsonBody(req);
         if (typeof body.datasetId !== "string" || !body.datasetId) {
           sendJson(res, 400, { error: "datasetId fehlt oder ist ung\xFCltig" });
@@ -564,20 +827,34 @@ var ApiServer = class {
           sendJson(res, 400, { error: "flowIds muss ein Objekt { <siteId>: <flowId> } sein" });
           return;
         }
+        const loginIds = body.loginIds;
+        const validLoginIdValue = (value) => typeof value === "string" || Array.isArray(value) && value.length > 0 && value.every((entry) => typeof entry === "string" && entry.length > 0);
+        if (loginIds !== void 0 && (typeof loginIds !== "object" || loginIds === null || Array.isArray(loginIds) || Object.values(loginIds).some((value) => !validLoginIdValue(value)))) {
+          sendJson(res, 400, { error: "loginIds muss ein Objekt { <siteId>: <loginId> | <loginId>[] } sein" });
+          return;
+        }
+        if (body.allLogins !== void 0 && typeof body.allLogins !== "boolean") {
+          sendJson(res, 400, { error: "allLogins muss ein Boolean sein" });
+          return;
+        }
         const result = startPublish(
           body.datasetId,
           body.siteIds,
-          flowIds
+          flowIds,
+          {
+            loginIds,
+            allLogins: body.allLogins
+          }
         );
         sendJson(res, 202, result);
         return;
       }
-      if (method === "GET" && path3 === "/api/runs") {
+      if (method === "GET" && path4 === "/api/runs") {
         const limit = Number(url.searchParams.get("limit")) || void 0;
         sendJson(res, 200, listRunsForApi(limit));
         return;
       }
-      const runMatch = /^\/api\/runs\/([a-zA-Z0-9_-]+)$/.exec(path3);
+      const runMatch = /^\/api\/runs\/([a-zA-Z0-9_-]+)$/.exec(path4);
       if (method === "GET" && runMatch) {
         const run = getRunForApi(runMatch[1]);
         if (!run) {
@@ -587,7 +864,7 @@ var ApiServer = class {
         sendJson(res, 200, run);
         return;
       }
-      sendJson(res, 404, { error: `Unbekannter Endpunkt: ${method} ${path3}` });
+      sendJson(res, 404, { error: `Unbekannter Endpunkt: ${method} ${path4}` });
     } catch (err) {
       if (err instanceof PublishValidationError) {
         sendJson(res, err.statusCode, { error: err.message });
@@ -609,7 +886,7 @@ function sendJson(res, status, data) {
 var BodyParseError = class extends Error {
 };
 function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
@@ -624,7 +901,7 @@ function readJsonBody(req) {
     req.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf-8").trim();
       if (!raw) {
-        resolve({});
+        resolve2({});
         return;
       }
       try {
@@ -633,7 +910,7 @@ function readJsonBody(req) {
           reject(new BodyParseError("Request-Body muss ein JSON-Objekt sein"));
           return;
         }
-        resolve(parsed);
+        resolve2(parsed);
       } catch {
         reject(new BodyParseError("Request-Body ist kein g\xFCltiges JSON"));
       }
@@ -671,6 +948,14 @@ var TOOLS = [
           type: "array",
           items: { type: "string" },
           description: "IDs der Zielseiten (aus list_sites)"
+        },
+        loginIds: {
+          type: "object",
+          description: "Optional pro Seite ein Login oder mehrere Logins: { <siteId>: <loginId> | [<loginId>, ...] }"
+        },
+        allLogins: {
+          type: "boolean",
+          description: "true = auf jeder Zielseite f\xFCr alle vorhandenen Logins jeweils einen Lauf ausf\xFChren"
         }
       },
       required: ["datasetId", "siteIds"]
@@ -713,6 +998,11 @@ function callTool(name, args) {
         id: s.id,
         name: s.name,
         baseUrl: s.baseUrl,
+        logins: storage.listLoginsForSite(s.id).map((login) => ({
+          id: login.id,
+          name: login.name,
+          isDefault: login.isDefault === true
+        })),
         flows: s.flows.map((f) => ({ id: f.id, name: f.name, steps: f.steps.length }))
       }));
       return textContent(sites);
@@ -736,12 +1026,23 @@ function callTool(name, args) {
       if (!Array.isArray(siteIds) || siteIds.length === 0 || siteIds.some((s) => typeof s !== "string")) {
         return toolError("siteIds muss ein nicht-leeres Array von Seiten-IDs sein");
       }
+      const loginIds = a.loginIds;
+      const validLoginIdValue = (value) => typeof value === "string" || Array.isArray(value) && value.length > 0 && value.every((entry) => typeof entry === "string" && entry.length > 0);
+      if (loginIds !== void 0 && (typeof loginIds !== "object" || loginIds === null || Array.isArray(loginIds) || Object.values(loginIds).some((value) => !validLoginIdValue(value)))) {
+        return toolError("loginIds muss ein Objekt { <siteId>: <loginId> | <loginId>[] } sein");
+      }
+      if (a.allLogins !== void 0 && typeof a.allLogins !== "boolean") {
+        return toolError("allLogins muss ein Boolean sein");
+      }
       try {
-        const result = startPublish(datasetId, siteIds);
+        const result = startPublish(datasetId, siteIds, void 0, {
+          loginIds,
+          allLogins: a.allLogins
+        });
         return textContent({
           gestartet: true,
           eintrag: result.datasetTitle,
-          ziele: result.planned.map((p) => ({ seite: p.siteName, ablauf: p.flowName })),
+          ziele: result.planned.map((p) => ({ seite: p.siteName, ablauf: p.flowName, login: p.loginName, loginId: p.loginId })),
           hinweis: "L\xE4ufe werden nacheinander ausgef\xFChrt. Aktuelle L\xE4ufe und ihre IDs liefert die REST-API (GET /api/runs) oder der Verlauf in der App \u2014 danach get_run_status mit der runId aufrufen."
         });
       } catch (err) {
@@ -762,6 +1063,8 @@ function callTool(name, args) {
         eintrag: run.datasetTitle,
         seite: run.siteName,
         ablauf: run.flowName,
+        login: run.loginName,
+        loginId: run.loginId,
         gestartet: run.startedAt,
         beendet: run.finishedAt,
         ergebnisUrl: run.resultUrl,
@@ -801,7 +1104,7 @@ function dispatch(msg) {
         protocolVersion: version,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "multifile", version: "1.0.0" },
-        instructions: "MultiFile ver\xF6ffentlicht Eintr\xE4ge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, dann publish_model mit datasetId + siteIds. L\xE4ufe laufen nacheinander asynchron; Status \xFCber get_run_status (runId aus der App/REST-API, neueste L\xE4ufe zuerst)."
+        instructions: "MultiPublish ver\xF6ffentlicht Eintr\xE4ge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, dann publish_model mit datasetId + siteIds. list_sites enth\xE4lt auch die Login-IDs pro Seite; optional steuern loginIds oder allLogins die verwendeten Konten. L\xE4ufe laufen nacheinander asynchron; Status \xFCber get_run_status (runId aus der App/REST-API, neueste L\xE4ufe zuerst)."
       });
     }
     case "ping":
@@ -853,7 +1156,7 @@ var McpServer = class {
         }
       });
     });
-    await new Promise((resolve, reject) => {
+    await new Promise((resolve2, reject) => {
       const srv = this.server;
       const onError = (err) => {
         this.server = null;
@@ -866,7 +1169,7 @@ var McpServer = class {
         const actual = srv.address()?.port ?? port;
         this.listenPort = actual;
         console.log(`[MultiFile] MCP-Server l\xE4uft auf http://127.0.0.1:${actual}/mcp`);
-        resolve();
+        resolve2();
       });
     });
   }
@@ -876,7 +1179,7 @@ var McpServer = class {
     this.listenPort = null;
     this.lastError = void 0;
     if (srv) {
-      await new Promise((resolve) => srv.close(() => resolve()));
+      await new Promise((resolve2) => srv.close(() => resolve2()));
       console.log("[MultiFile] MCP-Server gestoppt");
     }
   }
@@ -891,10 +1194,10 @@ var McpServer = class {
   async handleRequest(req, res) {
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    const path3 = url.pathname.replace(/\/+$/, "") || "/";
-    if (path3 !== "/mcp") {
+    const path4 = url.pathname.replace(/\/+$/, "") || "/";
+    if (path4 !== "/mcp") {
       res.statusCode = 404;
-      res.end(JSON.stringify({ error: `Unbekannter Pfad: ${path3} \u2014 der MCP-Endpunkt lautet /mcp` }));
+      res.end(JSON.stringify({ error: `Unbekannter Pfad: ${path4} \u2014 der MCP-Endpunkt lautet /mcp` }));
       return;
     }
     if (!this.checkAuth(req)) {
@@ -958,7 +1261,7 @@ var McpServer = class {
 };
 var MAX_BODY_BYTES2 = 1024 * 1024;
 function readBody(req) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
@@ -970,7 +1273,7 @@ function readBody(req) {
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
+    req.on("end", () => resolve2(Buffer.concat(chunks).toString("utf-8")));
     req.on("error", reject);
   });
 }
@@ -1289,6 +1592,14 @@ var CAPTURE_SCRIPT_SOURCE = `
 `;
 
 // src/main/browser/sessionManager.ts
+var LEGACY_FALLBACK_LOGIN = "legacy-flat-profile";
+function sessionKey(siteId, loginId) {
+  return `${siteId}:${loginId}`;
+}
+function siteIdFromKey(key) {
+  const index = key.indexOf(":");
+  return index >= 0 ? key.slice(0, index) : key;
+}
 var STEALTH_ARGS = [
   "--disable-blink-features=AutomationControlled",
   "--disable-features=AutomationControlled",
@@ -1298,13 +1609,13 @@ var STEALTH_ARGS = [
 ];
 function clearProfileLocks(profileDir) {
   try {
-    const fs3 = require("fs");
-    const path3 = require("path");
+    const fs4 = require("fs");
+    const path4 = require("path");
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
-      for (const base of [profileDir, path3.join(profileDir, "Default")]) {
-        const p = path3.join(base, name);
+      for (const base of [profileDir, path4.join(profileDir, "Default")]) {
+        const p = path4.join(base, name);
         try {
-          if (fs3.existsSync(p)) fs3.rmSync(p, { force: true });
+          if (fs4.existsSync(p)) fs4.rmSync(p, { force: true });
         } catch {
         }
       }
@@ -1324,45 +1635,72 @@ var contextInitHook = null;
 var SessionManager = class {
   sessions = /* @__PURE__ */ new Map();
   launching = /* @__PURE__ */ new Map();
-  isOpen(siteId) {
-    return this.sessions.has(siteId);
+  /**
+   * Löst den gewünschten Login auf. Gespeicherte Sites erhalten bei Bedarf
+   * automatisch ihren Standard-Login. Alte Low-Level-Tests ohne Site-Datensatz
+   * fallen auf das frühere flache Profil zurück, damit die Engine-Kompatibilität
+   * erhalten bleibt.
+   */
+  resolveProfile(siteId, loginId) {
+    if (loginId) {
+      const explicit = storage.resolveLogin(siteId, loginId);
+      if (!explicit) throw new Error(`Login nicht gefunden oder passt nicht zur Seite: ${loginId}`);
+      return { loginId: explicit.id, profileDir: storage.loginProfileDir(explicit) };
+    }
+    const fallback = storage.resolveLogin(siteId);
+    if (fallback) {
+      return { loginId: fallback.id, profileDir: storage.loginProfileDir(fallback) };
+    }
+    return { loginId: LEGACY_FALLBACK_LOGIN, profileDir: storage.profileDir(siteId) };
+  }
+  keyFor(siteId, loginId) {
+    return sessionKey(siteId, this.resolveProfile(siteId, loginId).loginId);
+  }
+  isOpen(siteId, loginId) {
+    return this.sessions.has(this.keyFor(siteId, loginId));
+  }
+  /** Für Statusanzeigen: IDs aller gerade offenen Login-Kontexte dieser Seite. */
+  openLoginIds(siteId) {
+    return [...this.sessions.values()].filter((session) => session.siteId === siteId).map((session) => session.loginId);
   }
   /**
-   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext einer Site —
+   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext eines Logins —
    * für sichtbare Interaktionen (Login, Recorder, Picker). Ein evtl. laufender
    * unsichtbarer Kontext wird dafür sauber geschlossen und sichtbar neu gestartet.
    */
-  async getContext(siteId) {
-    return this.ensureContext(siteId, true);
+  async getContext(siteId, loginId) {
+    return this.ensureContext(siteId, true, loginId);
   }
   /**
    * Zentrale Kontext-Beschaffung.
    * @param needVisible true = sichtbarer Browser zwingend (Login/Recorder/Picker);
    *                    false = Lauf-Kontext, darf je nach Einstellung headless sein
    */
-  async ensureContext(siteId, needVisible) {
-    const existing = this.sessions.get(siteId);
+  async ensureContext(siteId, needVisible, loginId) {
+    const profile = this.resolveProfile(siteId, loginId);
+    const key = sessionKey(siteId, profile.loginId);
+    const existing = this.sessions.get(key);
     if (existing) {
       if (needVisible && existing.headless) {
-        await this.close(siteId);
+        await this.close(siteId, profile.loginId);
       } else {
         return existing.context;
       }
     }
-    const pending = this.launching.get(siteId);
+    const pending = this.launching.get(key);
     if (pending) return (await pending).context;
     const headless = needVisible ? false : loadSettings().headless;
-    const launchPromise = this.launch(siteId, headless);
-    this.launching.set(siteId, launchPromise);
+    const launchPromise = this.launch(siteId, profile, headless);
+    this.launching.set(key, launchPromise);
     try {
       const session = await launchPromise;
       return session.context;
     } finally {
-      this.launching.delete(siteId);
+      this.launching.delete(key);
     }
   }
-  async launch(siteId, headless) {
-    const profileDir = storage.profileDir(siteId);
+  async launch(siteId, profile, headless) {
+    const profileDir = profile.profileDir;
     const doLaunch = () => import_playwright_core.chromium.launchPersistentContext(profileDir, {
       channel: "chrome",
       // echtes installiertes Chrome verwenden
@@ -1390,12 +1728,13 @@ var SessionManager = class {
     }
     await context.addInitScript(CAPTURE_SCRIPT_SOURCE);
     if (contextInitHook) {
-      await contextInitHook(context, siteId).catch(
+      await contextInitHook(context, siteId, profile.loginId).catch(
         (err) => console.error("contextInitHook Fehler:", err)
       );
     }
-    const session = { siteId, context, pages: /* @__PURE__ */ new Set(), headless };
-    this.sessions.set(siteId, session);
+    const key = sessionKey(siteId, profile.loginId);
+    const session = { siteId, loginId: profile.loginId, key, context, pages: /* @__PURE__ */ new Set(), headless };
+    this.sessions.set(key, session);
     const trackPage = (page) => {
       session.pages.add(page);
       page.on("close", () => session.pages.delete(page));
@@ -1403,14 +1742,14 @@ var SessionManager = class {
     for (const page of context.pages()) trackPage(page);
     context.on("page", trackPage);
     context.on("close", () => {
-      this.sessions.delete(siteId);
+      if (this.sessions.get(key) === session) this.sessions.delete(key);
     });
     return session;
   }
   /** Gibt eine nutzbare Page zurück: bevorzugt einen leeren Tab, sonst die zuletzt offene */
-  async getPage(siteId) {
-    const context = await this.getContext(siteId);
-    const session = this.sessions.get(siteId);
+  async getPage(siteId, loginId) {
+    const context = await this.getContext(siteId, loginId);
+    const session = this.sessions.get(this.keyFor(siteId, loginId));
     const open = [...session.pages].filter((p) => !p.isClosed());
     if (open.length > 0) {
       const blank = open.find((p) => isBlankPage(p));
@@ -1425,13 +1764,15 @@ var SessionManager = class {
    * Einzigartig am Run-Pfad: Hier greift der Headless-Modus, sofern in den
    * Einstellungen aktiviert und der Browser nicht bereits läuft.
    */
-  async newPage(siteId) {
-    const context = await this.ensureContext(siteId, false);
-    const session = this.sessions.get(siteId);
+  async newPage(siteId, loginId) {
+    const context = await this.ensureContext(siteId, false, loginId);
+    const key = this.keyFor(siteId, loginId);
+    const session = this.sessions.get(key);
     if (session) {
       const open = [...session.pages].filter((p) => !p.isClosed());
-      if (open.length === 1 && isBlankPage(open[0])) {
-        return open[0];
+      if (open.length > 1) {
+        const blank = open.find((p) => isBlankPage(p));
+        if (blank) return blank;
       }
     }
     try {
@@ -1439,23 +1780,33 @@ var SessionManager = class {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (/new tab|closed|crash|target/i.test(message)) {
-        this.sessions.delete(siteId);
-        const fresh = await this.getContext(siteId);
+        this.sessions.delete(key);
+        const fresh = await this.ensureContext(siteId, false, loginId);
         return fresh.newPage();
       }
       throw err;
     }
   }
-  async close(siteId) {
-    const session = this.sessions.get(siteId);
+  async close(siteId, loginId) {
+    const key = this.keyFor(siteId, loginId);
+    const session = this.sessions.get(key);
     if (session) {
       await session.context.close().catch(() => void 0);
-      this.sessions.delete(siteId);
+      this.sessions.delete(key);
+    }
+  }
+  /** Schließt alle Login-Kontexte einer Seite (z. B. vor dem Löschen). */
+  async closeAllForSite(siteId) {
+    const keys = [...this.sessions.keys()].filter((key) => siteIdFromKey(key) === siteId);
+    for (const key of keys) {
+      const session = this.sessions.get(key);
+      if (session) await this.close(session.siteId, session.loginId);
     }
   }
   async closeAll() {
-    for (const siteId of [...this.sessions.keys()]) {
-      await this.close(siteId);
+    const sessions = [...this.sessions.values()];
+    for (const session of sessions) {
+      await this.close(session.siteId, session.loginId);
     }
   }
   /**
@@ -1464,23 +1815,23 @@ var SessionManager = class {
    * Kontext nicht läuft, wird nur das Profil-Verzeichnis auf eine
    * Cookie-Datenbank geprüft. Das ist keine Garantie, aber ein Indikator.
    */
-  async hasSessionCookies(siteId, baseUrl) {
+  async hasSessionCookies(siteId, baseUrl, loginId) {
     try {
-      const session = this.sessions.get(siteId);
+      const profile = this.resolveProfile(siteId, loginId);
+      const session = this.sessions.get(sessionKey(siteId, profile.loginId));
       if (session) {
         const cookies = await session.context.cookies(baseUrl);
         return cookies.length > 0;
       }
-      const fs3 = await import("fs");
-      const path3 = await import("path");
-      const profile = storage.profileDir(siteId);
+      const fs4 = await import("fs");
+      const path4 = await import("path");
       const candidates = [
-        path3.join(profile, "Default", "Network", "Cookies"),
-        path3.join(profile, "Default", "Cookies")
+        path4.join(profile.profileDir, "Default", "Network", "Cookies"),
+        path4.join(profile.profileDir, "Default", "Cookies")
       ];
       return candidates.some((p) => {
         try {
-          return fs3.existsSync(p) && fs3.statSync(p).size > 4096;
+          return fs4.existsSync(p) && fs4.statSync(p).size > 4096;
         } catch {
           return false;
         }
@@ -1494,6 +1845,8 @@ var sessionManager = new SessionManager();
 
 // src/main/api.ts
 var import_electron2 = __toESM(require_electron_stub());
+var fs3 = __toESM(require("fs"));
+var path3 = __toESM(require("path"));
 
 // src/main/browser/recorderScript.ts
 var RECORDER_SCRIPT_SOURCE = `
@@ -1615,7 +1968,7 @@ var PICKER_SCRIPT_SOURCE = `
 
   var banner = document.createElement('div');
   banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#1a1a2e;color:#fff;padding:8px 14px;font:13px sans-serif;text-align:center;pointer-events:none;';
-  banner.textContent = 'MultiFile Picker: Klicke auf das gew\xFCnschte Element (ESC = Abbrechen)';
+  banner.textContent = 'MultiPublish Picker: Klicke auf das gew\xFCnschte Element (ESC = Abbrechen)';
   document.documentElement.appendChild(banner);
 
   var current = null;
@@ -1674,16 +2027,23 @@ var PICKER_SCRIPT_SOURCE = `
 // src/main/browser/browserController.ts
 var recorderSessions = /* @__PURE__ */ new Map();
 var pickerSessions = /* @__PURE__ */ new Map();
-async function startRecording(siteId, startUrl, onEvent) {
-  await stopRecordingInternal(siteId, false);
-  const page = await sessionManager.getPage(siteId);
+var LEGACY_FALLBACK_LOGIN2 = "legacy-flat-profile";
+function controllerKey(siteId, loginId) {
+  if (loginId) return `${siteId}:${loginId}`;
+  const resolved = storage.resolveLogin(siteId);
+  return `${siteId}:${resolved?.id ?? LEGACY_FALLBACK_LOGIN2}`;
+}
+async function startRecording(siteId, startUrl, onEvent, loginId) {
+  const key = controllerKey(siteId, loginId);
+  await stopRecordingInternal(siteId, false, loginId);
+  const page = await sessionManager.getPage(siteId, loginId);
   const session = { siteId, events: [], listeners: [], onEvent };
-  recorderSessions.set(siteId, session);
+  recorderSessions.set(key, session);
   const navHandlers = /* @__PURE__ */ new Map();
   const trackNav = (p) => {
     const frameHandler = (frame) => {
       if (frame !== p.mainFrame()) return;
-      const s = recorderSessions.get(siteId);
+      const s = recorderSessions.get(key);
       if (!s || p.isClosed()) return;
       const ev = { kind: "navigate", url: p.url(), at: (/* @__PURE__ */ new Date()).toISOString() };
       s.events.push(ev);
@@ -1714,10 +2074,11 @@ async function startRecording(siteId, startUrl, onEvent) {
   }
   await page.bringToFront().catch(() => void 0);
 }
-async function stopRecordingInternal(siteId, cleanup) {
-  const session = recorderSessions.get(siteId);
+async function stopRecordingInternal(siteId, cleanup, loginId) {
+  const key = controllerKey(siteId, loginId);
+  const session = recorderSessions.get(key);
   if (!session) return [];
-  recorderSessions.delete(siteId);
+  recorderSessions.delete(key);
   for (const off of session.listeners) {
     try {
       off();
@@ -1725,15 +2086,15 @@ async function stopRecordingInternal(siteId, cleanup) {
     }
   }
   if (cleanup) {
-    const pages = sessionManager.isOpen(siteId) ? [await sessionManager.getPage(siteId)] : [];
+    const pages = sessionManager.isOpen(siteId, loginId) ? [await sessionManager.getPage(siteId, loginId)] : [];
     for (const p of pages) {
       await p.evaluate("window.__mfRecorderActive = false").catch(() => void 0);
     }
   }
   return postProcessEvents(session.events);
 }
-async function stopRecording(siteId) {
-  return stopRecordingInternal(siteId, true);
+async function stopRecording(siteId, loginId) {
+  return stopRecordingInternal(siteId, true, loginId);
 }
 function postProcessEvents(events) {
   const out = [];
@@ -1752,30 +2113,31 @@ function postProcessEvents(events) {
   }
   return out;
 }
-async function pickElement(siteId, url) {
-  const existing = pickerSessions.get(siteId);
+async function pickElement(siteId, url, loginId) {
+  const key = controllerKey(siteId, loginId);
+  const existing = pickerSessions.get(key);
   if (existing) {
     clearTimeout(existing.timer);
     existing.resolve(null);
-    pickerSessions.delete(siteId);
+    pickerSessions.delete(key);
   }
-  const page = await sessionManager.getPage(siteId);
+  const page = await sessionManager.getPage(siteId, loginId);
   if (url && page.url() !== url) {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch(() => void 0);
     await page.waitForTimeout(600);
   }
   await page.bringToFront().catch(() => void 0);
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const timer = setTimeout(() => {
-      pickerSessions.delete(siteId);
-      resolve(null);
+      pickerSessions.delete(key);
+      resolve2(null);
     }, 18e4);
-    pickerSessions.set(siteId, { siteId, resolve, timer });
+    pickerSessions.set(key, { siteId, resolve: resolve2, timer });
     const cancel = () => {
-      const sess = pickerSessions.get(siteId);
+      const sess = pickerSessions.get(key);
       if (!sess) return;
       clearTimeout(sess.timer);
-      pickerSessions.delete(siteId);
+      pickerSessions.delete(key);
       sess.resolve(null);
     };
     page.once("close", cancel);
@@ -1983,6 +2345,13 @@ function resolveValue(source, dataset, promptValue) {
     }
   }
 }
+function imageRoleOfCaption(caption) {
+  if (caption) {
+    const m = /^role:(coverWide|coverTall|gallery|print)/.exec(caption.trim());
+    if (m) return m[1];
+  }
+  return "gallery";
+}
 function resolveFiles(source, dataset) {
   const base = (f) => storage.datasetFilePath(dataset.id, f);
   switch (source.kind) {
@@ -1992,6 +2361,8 @@ function resolveFiles(source, dataset) {
       return dataset.files.filter((f) => f.kind !== "image").map((f) => base(f.file));
     case "datasetKind":
       return dataset.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
+    case "datasetImageRole":
+      return dataset.files.filter((f) => f.kind === "image" && imageRoleOfCaption(f.caption) === source.role).map((f) => base(f.file));
     case "fixedFiles":
       return source.paths;
   }
@@ -2110,6 +2481,7 @@ async function resolveFileInput(page, ref, timeout) {
   throw new Error("Kein Datei-Upload-Feld (input[type=file]) gefunden");
 }
 async function runFlow(dataset, siteId, flow, opts, cb) {
+  const login = storage.resolveLogin(siteId, opts.loginId);
   const run = {
     id: newId(),
     datasetId: dataset.id,
@@ -2118,6 +2490,8 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
     siteName: "",
     flowId: flow.id,
     flowName: flow.name,
+    loginId: login?.id,
+    loginName: login?.name,
     status: "running",
     startedAt: (/* @__PURE__ */ new Date()).toISOString(),
     captured: {},
@@ -2128,6 +2502,7 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
   const stepTimeout = opts.stepTimeoutMs ?? 1e4;
   const autoSubmit = opts.autoSubmit ?? flow.autoSubmit;
   let lastSubmitAt = 0;
+  let lastSubmitUrl = "";
   let lastSubmitLogEntry = null;
   let page = null;
   const update = () => {
@@ -2135,8 +2510,9 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
     cb.onUpdate({ ...run, log: [...run.log] });
   };
   try {
-    page = await sessionManager.newPage(siteId);
+    page = await sessionManager.newPage(siteId, opts.loginId);
     page.setDefaultTimeout(stepTimeout);
+    if (login) storage.touchLogin(login.id);
     if (flow.startUrl) {
       await page.goto(flow.startUrl, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch((err) => {
         run.log.push({
@@ -2183,6 +2559,7 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
         });
         if (step.type === "click" && step.isSubmit) {
           lastSubmitAt = Date.now();
+          lastSubmitUrl = page.url();
         }
         const messageParts = [];
         if (step.type === "upload") {
@@ -2244,8 +2621,17 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
     }
     if (run.status !== "waiting_user") {
       if (lastSubmitAt > 0) {
-        const remainingMs = 2500 - (Date.now() - lastSubmitAt);
-        if (remainingMs > 0) await page.waitForTimeout(remainingMs).catch(() => void 0);
+        const deadline = lastSubmitAt + 6e3;
+        while (Date.now() < deadline) {
+          let current = "";
+          try {
+            current = page.url();
+          } catch {
+            break;
+          }
+          if (current && lastSubmitUrl && current !== lastSubmitUrl) break;
+          await page.waitForTimeout(250).catch(() => void 0);
+        }
         const pageMessage = formatPageMessages(await readPageMessages(page));
         if (pageMessage && lastSubmitLogEntry && !lastSubmitLogEntry.message?.includes(pageMessage)) {
           lastSubmitLogEntry.message = lastSubmitLogEntry.message ? `${lastSubmitLogEntry.message} \xB7 ${pageMessage}` : pageMessage;
@@ -2404,6 +2790,12 @@ function requireDataset(datasetId) {
   if (!ds) throw new Error(`Eintrag nicht gefunden: ${datasetId}`);
   return ds;
 }
+function requireLogin(siteId, loginId) {
+  requireSite(siteId);
+  const login = storage.resolveLogin(siteId, loginId);
+  if (!login) throw new Error(`Login nicht gefunden: ${loginId ?? "(Standard)"}`);
+  return login;
+}
 var apiImpl = {
   // ---- Sites ----
   async listSites() {
@@ -2418,14 +2810,53 @@ var apiImpl = {
       createdAt: (/* @__PURE__ */ new Date()).toISOString(),
       flows: []
     };
-    return storage.saveSite(site);
+    const saved = storage.saveSite(site);
+    storage.ensureDefaultLogin(saved.id);
+    return saved;
   },
   async updateSite(site) {
     return storage.saveSite(site);
   },
   async deleteSite(siteId) {
-    await sessionManager.close(siteId);
+    await sessionManager.closeAllForSite(siteId);
     storage.deleteSite(siteId);
+  },
+  // ---- Logins ----
+  async listLogins(siteId) {
+    const logins = storage.listLogins();
+    if (!siteId) return logins;
+    return logins.filter((login) => login.siteId === siteId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  },
+  async createLogin(siteId, input) {
+    requireSite(siteId);
+    const name = input.name.trim();
+    if (!name) throw new Error("Der Login braucht einen Namen.");
+    const login = {
+      id: newId(),
+      siteId,
+      name,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      isDefault: false
+    };
+    return storage.saveLogin(login);
+  },
+  async renameLogin(loginId, name) {
+    const login = storage.getLogin(loginId);
+    if (!login) throw new Error(`Login nicht gefunden: ${loginId}`);
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error("Der Login braucht einen Namen.");
+    login.name = trimmed;
+    return storage.saveLogin(login);
+  },
+  async deleteLogin(loginId) {
+    const login = storage.getLogin(loginId);
+    if (!login) return;
+    const siblings = storage.listLoginsForSite(login.siteId).filter((entry) => entry.id !== loginId);
+    if (siblings.length === 0) {
+      throw new Error("Der letzte Login einer Seite kann nicht gel\xF6scht werden.");
+    }
+    await sessionManager.close(login.siteId, login.id);
+    storage.deleteLogin(loginId);
   },
   // ---- Flows ----
   async saveFlow(siteId, flow) {
@@ -2499,6 +2930,15 @@ var apiImpl = {
   async updateDataset(dataset) {
     return storage.saveDataset(dataset);
   },
+  async getFileDataUrl(datasetId, file) {
+    const filePath = storage.datasetFilePath(datasetId, file);
+    if (!fs3.existsSync(filePath)) throw new Error("Datei nicht gefunden");
+    const ext = file.toLowerCase().split(".").pop() ?? "";
+    const mime = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : ext === "webp" ? "image/webp" : ext === "bmp" ? "image/bmp" : "image/jpeg";
+    const buf = fs3.readFileSync(filePath);
+    if (buf.length > 20 * 1024 * 1024) throw new Error("Datei zu gross fuer Vorschau");
+    return "data:" + mime + ";base64," + buf.toString("base64");
+  },
   async deleteDataset(datasetId) {
     storage.deleteDataset(datasetId);
   },
@@ -2534,38 +2974,55 @@ var apiImpl = {
     await import_electron2.shell.openPath(storage.datasetDir(datasetId));
   },
   // ---- Browser / Sessions ----
-  async openLogin(siteId) {
+  async openLogin(siteId, loginId) {
     const site = requireSite(siteId);
-    const page = await sessionManager.getPage(siteId);
+    const login = requireLogin(siteId, loginId);
+    const page = await sessionManager.getPage(siteId, login.id);
     if (page.url() !== site.loginUrl) {
       await page.goto(site.loginUrl, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch(() => void 0);
     }
     await page.bringToFront().catch(() => void 0);
+    storage.touchLogin(login.id);
   },
-  async closeBrowser(siteId) {
-    await sessionManager.close(siteId);
-  },
-  async sessionStatus(siteId) {
-    const site = storage.getSite(siteId);
-    const open = sessionManager.isOpen(siteId);
-    let loggedIn = "unknown";
-    if (site) {
-      loggedIn = await sessionManager.hasSessionCookies(siteId, site.baseUrl) ? "yes" : "unknown";
+  async closeBrowser(siteId, loginId) {
+    if (loginId) {
+      await sessionManager.close(siteId, loginId);
+    } else {
+      await sessionManager.closeAllForSite(siteId);
     }
-    return { siteId, browserOpen: open, loggedIn, checking: false };
+  },
+  async sessionStatus(siteId, loginId) {
+    const site = storage.getSite(siteId);
+    const login = site ? requireLogin(siteId, loginId) : void 0;
+    const open = login ? sessionManager.isOpen(siteId, login.id) : false;
+    let loggedIn = "unknown";
+    if (site && login) {
+      loggedIn = await sessionManager.hasSessionCookies(siteId, site.baseUrl, login.id) ? "yes" : "unknown";
+    }
+    return {
+      siteId,
+      loginId: login?.id,
+      loginName: login?.name,
+      browserOpen: open,
+      openLoginIds: sessionManager.openLoginIds(siteId),
+      loggedIn,
+      checking: false
+    };
   },
   // ---- Recorder ----
-  async startRecording(siteId, startUrl) {
+  async startRecording(siteId, startUrl, loginId) {
+    const login = requireLogin(siteId, loginId);
     await startRecording(siteId, startUrl, (ev) => {
       broadcast("recorder:event", siteId, ev);
-    });
+    }, login.id);
   },
-  async stopRecording(siteId) {
-    return stopRecording(siteId);
+  async stopRecording(siteId, loginId) {
+    return stopRecording(siteId, loginId);
   },
   // ---- Picker ----
-  async pickElement(siteId, url) {
-    return pickElement(siteId, url);
+  async pickElement(siteId, url, loginId) {
+    const login = requireLogin(siteId, loginId);
+    return pickElement(siteId, url, login.id);
   },
   // ---- Ausführen ----
   async runFlow(datasetId, siteId, flowId, opts) {
@@ -2573,6 +3030,7 @@ var apiImpl = {
     const site = requireSite(siteId);
     const flow = site.flows.find((f) => f.id === flowId);
     if (!flow) throw new Error(`Flow nicht gefunden: ${flowId}`);
+    if (opts?.loginId) requireLogin(siteId, opts.loginId);
     const run = await runFlow(dataset, siteId, flow, opts ?? {}, {
       onUpdate: (r) => {
         r.siteName = site.name;
@@ -2580,14 +3038,14 @@ var apiImpl = {
       },
       requestInput: (runId, promptLabel) => {
         broadcast("run:inputRequest", { runId, promptLabel });
-        return new Promise((resolve) => {
-          pendingInputs.set(runId, resolve);
+        return new Promise((resolve2) => {
+          pendingInputs.set(runId, resolve2);
         });
       },
       waitForUserConfirm: (runId, message) => {
         broadcast("run:confirmRequest", { runId, message });
-        return new Promise((resolve) => {
-          pendingConfirms.set(runId, resolve);
+        return new Promise((resolve2) => {
+          pendingConfirms.set(runId, resolve2);
         });
       }
     });
@@ -2627,6 +3085,51 @@ var apiImpl = {
   async getServerStatus() {
     return getServerStatus();
   },
+  // ---- Eigene Sprachpakete ----
+  async listCustomLanguages() {
+    return storage.listCustomLanguages();
+  },
+  async saveCustomLanguage(language) {
+    return storage.saveCustomLanguage(language);
+  },
+  async deleteCustomLanguage(code) {
+    storage.deleteCustomLanguage(code);
+  },
+  async exportLanguagePackage(input) {
+    if (!input || typeof input.content !== "string" || input.content.trim().length === 0) {
+      throw new Error("Leeres Sprachpaket kann nicht exportiert werden");
+    }
+    if (Buffer.byteLength(input.content, "utf-8") > 2 * 1024 * 1024) {
+      throw new Error("Sprachpaket ist zu gro\xDF");
+    }
+    const win = import_electron2.BrowserWindow.getAllWindows()[0];
+    const requestedName = path3.basename(input.suggestedFileName || "sprachpaket.json");
+    const safeName = requestedName.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-");
+    const withExtension = safeName.toLowerCase().endsWith(".json") ? safeName : `${safeName}.json`;
+    const result = await import_electron2.dialog.showSaveDialog(win, {
+      title: typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 120) : "Sprache exportieren",
+      defaultPath: withExtension,
+      filters: [{ name: "JSON", extensions: ["json"] }]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    let filePath = result.filePath;
+    if (!filePath.toLowerCase().endsWith(".json")) filePath += ".json";
+    fs3.writeFileSync(filePath, input.content, "utf-8");
+    return { canceled: false, filePath };
+  },
+  async pickLanguagePackageFile(title) {
+    const win = import_electron2.BrowserWindow.getAllWindows()[0];
+    const result = await import_electron2.dialog.showOpenDialog(win, {
+      title: typeof title === "string" && title.trim() ? title.trim().slice(0, 120) : "Sprachpaket importieren",
+      properties: ["openFile"],
+      filters: [{ name: "JSON", extensions: ["json"] }]
+    });
+    const filePath = result.filePaths[0];
+    if (result.canceled || !filePath) return { canceled: true };
+    const stat = fs3.statSync(filePath);
+    if (stat.size > 2 * 1024 * 1024) throw new Error("Sprachpaket ist zu gro\xDF");
+    return { canceled: false, filePath, content: fs3.readFileSync(filePath, "utf-8") };
+  },
   // ---- Sonstiges ----
   async openExternal(url) {
     if (!/^https?:\/\//i.test(url)) throw new Error("Nur http(s)-URLs erlaubt");
@@ -2652,11 +3155,11 @@ function expect(cond, name) {
     console.log(`  \u2717 ${name}`);
   }
 }
-async function apiFetch(path3, opts) {
+async function apiFetch(path4, opts) {
   const headers = {};
   if (opts?.key !== null) headers["x-api-key"] = opts?.key ?? API_KEY;
   if (opts?.body !== void 0) headers["Content-Type"] = "application/json";
-  const res = await fetch(`${API}${path3}`, {
+  const res = await fetch(`${API}${path4}`, {
     method: opts?.method ?? "GET",
     headers,
     body: opts?.body !== void 0 ? JSON.stringify(opts.body) : void 0
@@ -2778,6 +3281,14 @@ async function main() {
   expect(status.api.running, "API-Server l\xE4uft");
   expect(status.mcp.running, "MCP-Server l\xE4uft");
   const { site, flow, dataset } = seedData();
+  const defaultLogin = storage.ensureDefaultLogin(site.id);
+  const secondLogin = storage.saveLogin({
+    id: newId(),
+    siteId: site.id,
+    name: "API Zweitlogin",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    isDefault: false
+  });
   console.log("\n--- REST-API: Auth ---");
   const noKey = await apiFetch("/api/status", { key: null });
   expect(noKey.status === 401, "GET /api/status ohne Schl\xFCssel \u2192 401");
@@ -2798,6 +3309,13 @@ async function main() {
   expect(datasets.status === 200 && dsArr.some((d) => d.id === dataset.id), "Test-Eintrag ist in /api/datasets");
   const forms = await apiFetch("/api/forms");
   expect(forms.status === 200 && Array.isArray(forms.json), "GET /api/forms \u2192 200 Array");
+  const logins = await apiFetch("/api/logins");
+  const loginArr = logins.json;
+  expect(logins.status === 200 && loginArr.some((l) => l.id === defaultLogin.id), "GET /api/logins enth\xE4lt den Standard-Login");
+  const filteredLogins = await apiFetch(`/api/logins?siteId=${site.id}`);
+  const filteredArr = filteredLogins.json;
+  expect(filteredLogins.status === 200 && filteredArr.length === 2 && filteredArr.every((l) => l.siteId === site.id), "GET /api/logins?siteId filtert korrekt");
+  expect(filteredArr.some((l) => l.id === secondLogin.id), "zweiter Login ist \xFCber REST sichtbar");
   const unknown = await apiFetch("/api/gibtsnicht");
   expect(unknown.status === 404, "unbekannter Endpunkt \u2192 404");
   const unknownJson = unknown.json;
@@ -2811,12 +3329,19 @@ async function main() {
   expect(noSites.status === 400, "publish mit leeren siteIds \u2192 400");
   const badBody = await apiFetch("/api/publish", { method: "POST", body: { siteIds: [site.id] } });
   expect(badBody.status === 400, "publish ohne datasetId \u2192 400");
+  const badLoginShape = await apiFetch("/api/publish", { method: "POST", body: { datasetId: dataset.id, siteIds: [site.id], loginIds: { [site.id]: [] } } });
+  expect(badLoginShape.status === 400, "publish mit leerem loginIds-Array \u2192 400");
+  const unknownLogin = await apiFetch("/api/publish", { method: "POST", body: { datasetId: dataset.id, siteIds: [site.id], loginIds: { [site.id]: newId() } } });
+  expect(unknownLogin.status === 404, "publish mit unbekanntem Login \u2192 404");
+  const badAllLogins = await apiFetch("/api/publish", { method: "POST", body: { datasetId: dataset.id, siteIds: [site.id], allLogins: "ja" } });
+  expect(badAllLogins.status === 400, "publish mit nicht-boolean allLogins \u2192 400");
   console.log("\n--- REST-API: echte Ver\xF6ffentlichung (headless) ---");
-  const pub = await apiFetch("/api/publish", { method: "POST", body: { datasetId: dataset.id, siteIds: [site.id] } });
+  const pub = await apiFetch("/api/publish", { method: "POST", body: { datasetId: dataset.id, siteIds: [site.id], loginIds: { [site.id]: secondLogin.id } } });
   expect(pub.status === 202, "POST /api/publish \u2192 202");
   const pubJson = pub.json;
   expect(pubJson.planned?.length === 1 && pubJson.planned[0].siteId === site.id, "Antwort enth\xE4lt geplanten Lauf");
   expect(pubJson.planned?.[0]?.flowId === flow.id, "geplanter Lauf nutzt ersten Ablauf der Seite");
+  expect(pubJson.planned?.[0]?.loginId === secondLogin.id && pubJson.planned?.[0]?.loginName === secondLogin.name, "geplanter Lauf nutzt den explizit gew\xE4hlten Login");
   let run;
   const deadline = Date.now() + 3e4;
   while (Date.now() < deadline) {
@@ -2839,6 +3364,7 @@ async function main() {
       await new Promise((res) => setTimeout(res, 800));
     }
     expect(finalRun?.status === "success", `Lauf endet mit success (war: ${finalRun?.status}${finalRun?.errorMessage ? ", " + finalRun.errorMessage : ""})`);
+    expect(finalRun?.loginId === secondLogin.id && finalRun?.loginName === secondLogin.name, "Run speichert gew\xE4hlte Login-ID und Login-Namen");
     expect((finalRun?.log.length ?? 0) >= 2, "Lauf hat Log-Eintr\xE4ge");
     const typeEntry = finalRun?.log.find((l) => l.stepType === "type");
     expect(typeEntry?.status === "ok", "type-Schritt gelaufen (headless Tastatureingabe funktioniert)");
@@ -2869,6 +3395,7 @@ async function main() {
   const callResult = callSites.json?.result;
   const sitesText = callResult?.content?.[0]?.text ?? "";
   expect(sitesText.includes(site.id), "tools/call list_sites enth\xE4lt Testseite");
+  expect(sitesText.includes(secondLogin.id) && sitesText.includes("API Zweitlogin"), "tools/call list_sites enth\xE4lt Logins der Seite");
   const callDs = await mcpCall({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "list_datasets", arguments: {} } });
   const dsText = callDs.json?.result?.content?.[0]?.text ?? "";
   expect(dsText.includes("API-Testmodell 42"), "tools/call list_datasets enth\xE4lt Testmodell");
@@ -2877,6 +3404,9 @@ async function main() {
     const runText = callRun.json?.result?.content?.[0]?.text ?? "";
     expect(runText.includes('"status"') && runText.includes("success"), "tools/call get_run_status zeigt success");
   }
+  const badMcpLogin = await mcpCall({ jsonrpc: "2.0", id: 55, method: "tools/call", params: { name: "publish_model", arguments: { datasetId: dataset.id, siteIds: [site.id], loginIds: { [site.id]: newId() } } } });
+  const badMcpText = badMcpLogin.json?.result?.content?.[0]?.text ?? "";
+  expect(badMcpText.includes("Login nicht gefunden"), "MCP publish_model meldet unbekannten Login als Fehler");
   const badTool = await mcpCall({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "gibtsnicht" } });
   const badErr = badTool.json?.error;
   expect(badErr?.code === -32602, "unbekanntes Werkzeug \u2192 JSON-RPC invalid params (-32602)");

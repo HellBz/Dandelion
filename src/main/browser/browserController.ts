@@ -38,6 +38,19 @@ const recorderSessions = new Map<string, RecorderSession>();
 const pickerSessions = new Map<string, PickerSession>();
 let bindingsRegistered = new WeakSet<BrowserContext>();
 
+const LEGACY_FALLBACK_LOGIN = 'legacy-flat-profile';
+
+/**
+ * Recorder/Picker laufen ebenfalls pro Site+Login. Der Schlüssel muss mit dem
+ * vom sessionManager aufgelösten Kontext übereinstimmen; für alte Low-Level-
+ * Tests ohne Site-Datensatz bleibt der Pseudo-Login erhalten.
+ */
+function controllerKey(siteId: string, loginId?: string): string {
+  if (loginId) return `${siteId}:${loginId}`;
+  const resolved = storage.resolveLogin(siteId);
+  return `${siteId}:${resolved?.id ?? LEGACY_FALLBACK_LOGIN}`;
+}
+
 function parsePayload(raw: unknown): RawCapturePayload | null {
   try {
     if (typeof raw === 'string') return JSON.parse(raw) as RawCapturePayload;
@@ -67,12 +80,13 @@ function isExpectedOrigin(siteId: string, frameUrl: string | undefined): boolean
 }
 
 /** Wird vom sessionManager für jeden neuen Kontext aufgerufen */
-export async function registerBindings(context: BrowserContext, siteId: string): Promise<void> {
+export async function registerBindings(context: BrowserContext, siteId: string, loginId?: string): Promise<void> {
   if (bindingsRegistered.has(context)) return;
   bindingsRegistered.add(context);
+  const key = `${siteId}:${loginId ?? LEGACY_FALLBACK_LOGIN}`;
 
   await context.exposeBinding('__mfSend', (source, raw: unknown) => {
-    const session = recorderSessions.get(siteId);
+    const session = recorderSessions.get(key);
     if (!session) return;
     if (!isExpectedOrigin(siteId, source.frame?.url())) return;
     const payload = parsePayload(raw);
@@ -91,10 +105,10 @@ export async function registerBindings(context: BrowserContext, siteId: string):
   }).catch((err) => console.error('exposeBinding __mfSend fehlgeschlagen:', err));
 
   await context.exposeBinding('__mfPick', (_source, raw: unknown) => {
-    const session = pickerSessions.get(siteId);
+    const session = pickerSessions.get(key);
     if (!session) return;
     clearTimeout(session.timer);
-    pickerSessions.delete(siteId);
+    pickerSessions.delete(key);
     const payload = parsePayload(raw);
     if (!payload || (payload as { cancelled?: boolean }).cancelled) {
       session.resolve(null);
@@ -112,13 +126,15 @@ export async function startRecording(
   siteId: string,
   startUrl: string,
   onEvent?: (ev: RecorderEvent) => void,
+  loginId?: string,
 ): Promise<void> {
-  await stopRecordingInternal(siteId, false);
+  const key = controllerKey(siteId, loginId);
+  await stopRecordingInternal(siteId, false, loginId);
 
-  const page = await sessionManager.getPage(siteId);
+  const page = await sessionManager.getPage(siteId, loginId);
 
   const session: RecorderSession = { siteId, events: [], listeners: [], onEvent };
-  recorderSessions.set(siteId, session);
+  recorderSessions.set(key, session);
 
   // Navigationen der Hauptseite als Events aufzeichnen — Handler bleiben
   // benannt referenziert, damit sie beim Stoppen sauber abgemeldet werden
@@ -126,7 +142,7 @@ export async function startRecording(
   const trackNav = (p: Page) => {
     const frameHandler = (frame: unknown) => {
       if (frame !== p.mainFrame()) return;
-      const s = recorderSessions.get(siteId);
+      const s = recorderSessions.get(key);
       if (!s || p.isClosed()) return;
       const ev: RecorderEvent = { kind: 'navigate', url: p.url(), at: new Date().toISOString() };
       s.events.push(ev);
@@ -165,16 +181,17 @@ export async function startRecording(
   await page.bringToFront().catch(() => undefined);
 }
 
-async function stopRecordingInternal(siteId: string, cleanup: boolean): Promise<RecorderEvent[]> {
-  const session = recorderSessions.get(siteId);
+async function stopRecordingInternal(siteId: string, cleanup: boolean, loginId?: string): Promise<RecorderEvent[]> {
+  const key = controllerKey(siteId, loginId);
+  const session = recorderSessions.get(key);
   if (!session) return [];
-  recorderSessions.delete(siteId);
+  recorderSessions.delete(key);
   for (const off of session.listeners) {
     try { off(); } catch { /* ignore */ }
   }
   if (cleanup) {
     // Marker im Browser entfernen (beim nächsten Laden ohnehin weg)
-    const pages = sessionManager.isOpen(siteId) ? [await sessionManager.getPage(siteId)] : [];
+    const pages = sessionManager.isOpen(siteId, loginId) ? [await sessionManager.getPage(siteId, loginId)] : [];
     for (const p of pages) {
       await p.evaluate('window.__mfRecorderActive = false').catch(() => undefined);
     }
@@ -182,8 +199,8 @@ async function stopRecordingInternal(siteId: string, cleanup: boolean): Promise<
   return postProcessEvents(session.events);
 }
 
-export async function stopRecording(siteId: string): Promise<RecorderEvent[]> {
-  return stopRecordingInternal(siteId, true);
+export async function stopRecording(siteId: string, loginId?: string): Promise<RecorderEvent[]> {
+  return stopRecordingInternal(siteId, true, loginId);
 }
 
 /**
@@ -228,16 +245,17 @@ function postProcessEvents(events: RecorderEvent[]): RecorderEvent[] {
 // Picker
 // ---------------------------------------------------------------------------
 
-export async function pickElement(siteId: string, url?: string): Promise<ElementRef | null> {
-  // bestehenden Picker abbrechen
-  const existing = pickerSessions.get(siteId);
+export async function pickElement(siteId: string, url?: string, loginId?: string): Promise<ElementRef | null> {
+  const key = controllerKey(siteId, loginId);
+  // bestehenden Picker desselben Logins abbrechen
+  const existing = pickerSessions.get(key);
   if (existing) {
     clearTimeout(existing.timer);
     existing.resolve(null);
-    pickerSessions.delete(siteId);
+    pickerSessions.delete(key);
   }
 
-  const page = await sessionManager.getPage(siteId);
+  const page = await sessionManager.getPage(siteId, loginId);
 
   if (url && page.url() !== url) {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => undefined);
@@ -247,17 +265,17 @@ export async function pickElement(siteId: string, url?: string): Promise<Element
 
   return new Promise<ElementRef | null>((resolve) => {
     const timer = setTimeout(() => {
-      pickerSessions.delete(siteId);
+      pickerSessions.delete(key);
       resolve(null);
     }, 180_000);
 
-    pickerSessions.set(siteId, { siteId, resolve, timer });
+    pickerSessions.set(key, { siteId, resolve, timer });
 
     const cancel = () => {
-      const sess = pickerSessions.get(siteId);
+      const sess = pickerSessions.get(key);
       if (!sess) return;
       clearTimeout(sess.timer);
-      pickerSessions.delete(siteId);
+      pickerSessions.delete(key);
       sess.resolve(null);
     };
     page.once('close', cancel);

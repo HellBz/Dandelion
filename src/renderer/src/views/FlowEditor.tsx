@@ -10,6 +10,7 @@ import type {
   RecorderEvent,
   RunStatus,
   Site,
+  SiteLogin,
   Step,
   StepType,
   ValueSource,
@@ -868,6 +869,7 @@ function StepEditModal(props: {
   isNew: boolean;
   siteId: string;
   startUrl: string;
+  loginId?: string;
   onClose: () => void;
   onSave: (step: Step) => Promise<boolean>;
 }) {
@@ -896,7 +898,7 @@ function StepEditModal(props: {
     setPickerMessage(null);
     setLocalError(null);
     try {
-      const ref = await window.multifile.pickElement(props.siteId, props.startUrl);
+      const ref = await window.multifile.pickElement(props.siteId, props.startUrl, props.loginId);
       if (ref && ref.strategies.length > 0) {
         setDraft((prev) => withTarget(prev, ref));
         setPickerMessage(t('flowEditor.target.picked'));
@@ -1506,6 +1508,7 @@ interface ActiveRunFilter {
   datasetId: string;
   siteId: string;
   flowId: string;
+  loginId?: string;
   notBeforeMs: number;
 }
 
@@ -1515,6 +1518,7 @@ function TestRunSection(props: {
   datasets: Dataset[];
   siteId: string;
   flowId: string;
+  loginId?: string;
   flowAutoSubmit: boolean;
   flowSaving: boolean;
   recording: boolean;
@@ -1567,6 +1571,7 @@ function TestRunSection(props: {
         incoming.datasetId === filter.datasetId &&
         incoming.siteId === filter.siteId &&
         incoming.flowId === filter.flowId &&
+        (!filter.loginId || incoming.loginId === filter.loginId) &&
         Date.parse(incoming.startedAt) >= filter.notBeforeMs - 1000;
 
       if (!matchesKnownId && !matchesCandidate) return;
@@ -1600,6 +1605,7 @@ function TestRunSection(props: {
       datasetId: selectedDatasetId,
       siteId: props.siteId,
       flowId: props.flowId,
+      loginId: props.loginId,
       notBeforeMs: Date.now(),
     };
     setRun(null);
@@ -1610,6 +1616,7 @@ function TestRunSection(props: {
       const result = await window.multifile.runFlow(selectedDatasetId, props.siteId, props.flowId, {
         autoSubmit,
         keepOpen: true,
+        loginId: props.loginId,
       });
       if (runFilter.current) runFilter.current.id = result.id;
       if (mounted.current) setRun(result);
@@ -1820,6 +1827,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
   const [site, setSite] = useState<Site | null>(null);
   const [flow, setFlow] = useState<Flow | null>(null);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
+  const [logins, setLogins] = useState<SiteLogin[]>([]);
+  const [selectedLoginId, setSelectedLoginId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [savingFlow, setSavingFlow] = useState(false);
 
@@ -1861,6 +1870,11 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     recordingRef.current = recording;
   }, [recording]);
 
+  const selectedLoginIdRef = useRef('');
+  useEffect(() => {
+    selectedLoginIdRef.current = selectedLoginId;
+  }, [selectedLoginId]);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -1882,6 +1896,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     setSite(null);
     setFlow(null);
     setDatasets([]);
+    setLogins([]);
+    setSelectedLoginId('');
     flowRef.current = null;
     persistedFlowRef.current = null;
     setEditing(null);
@@ -1897,15 +1913,18 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
 
     void (async () => {
       try {
-        const [sites, datasetList] = await Promise.all([
+        const [sites, datasetList, loginList] = await Promise.all([
           window.multifile.listSites(),
           window.multifile.listDatasets(),
+          window.multifile.listLogins(siteId),
         ]);
         if (cancelled) return;
 
         const foundSite = sites.find((s) => s.id === siteId) ?? null;
         const foundFlow = foundSite?.flows.find((f) => f.id === flowId) ?? null;
         setDatasets(datasetList);
+        setLogins(loginList);
+        setSelectedLoginId((loginList.find((login) => login.isDefault) ?? loginList[0])?.id ?? '');
 
         if (!foundSite) throw new Error(t('flowEditor.siteMissing'));
         if (!foundFlow) throw new Error(t('flowEditor.flowMissing'));
@@ -1944,8 +1963,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
 
   // Live-Recorder-Events abonnieren. Wichtig: Cleanup beim Unmount.
   useEffect(() => {
-    const off = window.multifile.onRecorderEvent((eventSiteId, ev) => {
-      if (eventSiteId !== siteId || !recordingRef.current) return;
+    const off = window.multifile.onRecorderEvent((eventSiteId, eventLoginId, ev) => {
+      if (eventSiteId !== siteId || eventLoginId !== selectedLoginIdRef.current || !recordingRef.current) return;
       setRecordedEvents((prev) => [...prev, ev]);
     });
     return off;
@@ -1958,7 +1977,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     return () => {
       if (!recordingRef.current) return;
       recordingRef.current = false;
-      void window.multifile.stopRecording(siteId).catch(() => undefined);
+      void window.multifile.stopRecording(siteId, selectedLoginIdRef.current || undefined).catch(() => undefined);
     };
   }, [siteId, flowId]);
 
@@ -2095,12 +2114,12 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     setRecordingBusy(true);
 
     try {
-      await window.multifile.startRecording(siteId, current.startUrl);
+      await window.multifile.startRecording(siteId, current.startUrl, selectedLoginIdRef.current || undefined);
       // Wenn während des Starts die Ansicht verlassen wurde, hat der Cleanup
       // bereits gestoppt. Die möglicherweise gerade erst geöffnete Session dann
       // sofort wieder schließen.
       if (!recordingRef.current) {
-        void window.multifile.stopRecording(siteId).catch(() => undefined);
+        void window.multifile.stopRecording(siteId, selectedLoginIdRef.current || undefined).catch(() => undefined);
         return;
       }
     } catch (err) {
@@ -2120,7 +2139,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     setError(null);
 
     try {
-      const returnedEvents = await window.multifile.stopRecording(siteId);
+      const returnedEvents = await window.multifile.stopRecording(siteId, selectedLoginIdRef.current || undefined);
       recordingRef.current = false;
       setRecording(false);
 
@@ -2378,6 +2397,20 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
             />
           </Field>
         </div>
+        <Field label={t('logins.editorLabel')}>
+          <select
+            className="select"
+            value={selectedLoginId}
+            onChange={(e) => setSelectedLoginId(e.target.value)}
+            disabled={recording || testRunBusy}
+          >
+            {logins.map((login) => (
+              <option key={login.id} value={login.id}>
+                {login.name}{login.isDefault ? ` · ${t('logins.defaultBadge')}` : ''}
+              </option>
+            ))}
+          </select>
+        </Field>
         <CheckRow
           checked={settings.autoSubmit}
           onChange={(checked) => {
@@ -2429,6 +2462,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           datasets={datasets}
           siteId={siteId}
           flowId={flowId}
+          loginId={selectedLoginId || undefined}
           flowAutoSubmit={flow.autoSubmit}
           flowSaving={savingFlow}
           recording={recording}
@@ -2445,6 +2479,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           isNew={editing.index === null}
           siteId={siteId}
           startUrl={flow.startUrl}
+          loginId={selectedLoginId || undefined}
           onClose={() => setEditing(null)}
           onSave={saveEditedStep}
         />

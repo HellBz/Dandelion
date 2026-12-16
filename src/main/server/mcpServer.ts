@@ -103,6 +103,14 @@ const TOOLS = [
           items: { type: 'string' },
           description: 'IDs der Zielseiten (aus list_sites)',
         },
+        loginIds: {
+          type: 'object',
+          description: 'Optional pro Seite ein Login oder mehrere Logins: { <siteId>: <loginId> | [<loginId>, ...] }',
+        },
+        allLogins: {
+          type: 'boolean',
+          description: 'true = auf jeder Zielseite für alle vorhandenen Logins jeweils einen Lauf ausführen',
+        },
       },
       required: ['datasetId', 'siteIds'],
     },
@@ -152,6 +160,11 @@ function callTool(name: string, args: Record<string, unknown> | undefined): { co
         id: s.id,
         name: s.name,
         baseUrl: s.baseUrl,
+        logins: storage.listLoginsForSite(s.id).map((login) => ({
+          id: login.id,
+          name: login.name,
+          isDefault: login.isDefault === true,
+        })),
         flows: s.flows.map((f) => ({ id: f.id, name: f.name, steps: f.steps.length })),
       }));
       return textContent(sites);
@@ -177,12 +190,33 @@ function callTool(name: string, args: Record<string, unknown> | undefined): { co
       if (!Array.isArray(siteIds) || siteIds.length === 0 || siteIds.some((s) => typeof s !== 'string')) {
         return toolError('siteIds muss ein nicht-leeres Array von Seiten-IDs sein');
       }
+      const loginIds = a.loginIds;
+      const validLoginIdValue = (value: unknown): boolean =>
+        typeof value === 'string' ||
+        (Array.isArray(value) && value.length > 0 && value.every((entry) => typeof entry === 'string' && entry.length > 0));
+      if (
+        loginIds !== undefined &&
+        (
+          typeof loginIds !== 'object' ||
+          loginIds === null ||
+          Array.isArray(loginIds) ||
+          Object.values(loginIds as Record<string, unknown>).some((value) => !validLoginIdValue(value))
+        )
+      ) {
+        return toolError('loginIds muss ein Objekt { <siteId>: <loginId> | <loginId>[] } sein');
+      }
+      if (a.allLogins !== undefined && typeof a.allLogins !== 'boolean') {
+        return toolError('allLogins muss ein Boolean sein');
+      }
       try {
-        const result = startPublish(datasetId, siteIds as string[]);
+        const result = startPublish(datasetId, siteIds as string[], undefined, {
+          loginIds: loginIds as Record<string, string | string[]> | undefined,
+          allLogins: a.allLogins as boolean | undefined,
+        });
         return textContent({
           gestartet: true,
           eintrag: result.datasetTitle,
-          ziele: result.planned.map((p) => ({ seite: p.siteName, ablauf: p.flowName })),
+          ziele: result.planned.map((p) => ({ seite: p.siteName, ablauf: p.flowName, login: p.loginName, loginId: p.loginId })),
           hinweis:
             'Läufe werden nacheinander ausgeführt. Aktuelle Läufe und ihre IDs liefert die REST-API ' +
             '(GET /api/runs) oder der Verlauf in der App — danach get_run_status mit der runId aufrufen.',
@@ -206,6 +240,8 @@ function callTool(name: string, args: Record<string, unknown> | undefined): { co
         eintrag: run.datasetTitle,
         seite: run.siteName,
         ablauf: run.flowName,
+        login: run.loginName,
+        loginId: run.loginId,
         gestartet: run.startedAt,
         beendet: run.finishedAt,
         ergebnisUrl: run.resultUrl,
@@ -265,7 +301,8 @@ function dispatch(msg: JsonRpcRequest): object | null {
         serverInfo: { name: 'multifile', version: '1.0.0' },
         instructions:
           'MultiPublish veröffentlicht Einträge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, ' +
-          'dann publish_model mit datasetId + siteIds. Läufe laufen nacheinander asynchron; ' +
+          'dann publish_model mit datasetId + siteIds. list_sites enthält auch die Login-IDs pro Seite; ' +
+          'optional steuern loginIds oder allLogins die verwendeten Konten. Läufe laufen nacheinander asynchron; ' +
           'Status über get_run_status (runId aus der App/REST-API, neueste Läufe zuerst).',
       });
     }

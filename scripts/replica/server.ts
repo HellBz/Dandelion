@@ -651,6 +651,49 @@ function sendHtml(res: http.ServerResponse, status: number, html: string): void 
   res.end(html);
 }
 
+function cookieUser(req: http.IncomingMessage): string | null {
+  const cookie = req.headers.cookie ?? '';
+  const match = /(?:^|;\s*)replica_user=([^;]+)/.exec(cookie);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+function simplePage(title: string, body: string): string {
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head><body style="font-family:Arial,sans-serif;padding:30px">${body}</body></html>`;
+}
+
+function whoamiPage(user: string | null): string {
+  return simplePage(
+    'Whoami | Test-Replik',
+    user
+      ? `<h1>Angemeldet als <span id="whoami-user">${escapeHtml(user)}</span></h1><p><a href="/multi-login-test">Zum Multi-Login-Testformular</a></p>`
+      : '<h1>Nicht angemeldet</h1>',
+  );
+}
+
+function multiLoginTestPage(user: string | null): string {
+  const label = user ? `Angemeldet als ${escapeHtml(user)}` : 'Nicht angemeldet';
+  return simplePage(
+    'Multi-Login-Test | Test-Replik',
+    `<h1>Multi-Login-Test</h1>
+     <div id="login-state">${label}</div>
+     <input id="title" placeholder="Titel eingeben">
+     <button id="save" type="button">Speichern</button>
+     <script>
+       document.getElementById('save').addEventListener('click', function () {
+         var title = document.getElementById('title').value || 'ohne-titel';
+         window.location.href = '/published/${encodeURIComponent(user ?? 'anonymous')}/' + encodeURIComponent(title);
+       });
+     </script>`,
+  );
+}
+
+function publishedPage(user: string, title: string): string {
+  return simplePage(
+    'Veröffentlicht | Test-Replik',
+    `<h1 class="success-title">Veröffentlicht als ${escapeHtml(user)}</h1><p>${escapeHtml(title)}</p>`,
+  );
+}
+
 /** Startet die Replik. Port 0 = freier Zufallsport. */
 export function startReplicaServer(requestedPort = 0): Promise<ReplicaServer> {
   const server = http.createServer((req, res) => {
@@ -660,6 +703,47 @@ export function startReplicaServer(requestedPort = 0): Promise<ReplicaServer> {
     if (path === '/' || path === '/de' || path === '/de/') {
       res.writeHead(302, { location: '/de/create-model' });
       res.end();
+      return;
+    }
+
+    if (path === '/api/login') {
+      const user = (url.searchParams.get('user') ?? '').trim();
+      if (!/^[a-z0-9_-]{2,40}$/i.test(user)) {
+        sendHtml(res, 400, simplePage('Login-Fehler', '<h1>Ungültiger Testnutzer</h1>'));
+        return;
+      }
+      res.writeHead(302, {
+        location: '/whoami',
+        'set-cookie': `replica_user=${encodeURIComponent(user)}; Path=/; HttpOnly; SameSite=Lax`,
+      });
+      res.end();
+      return;
+    }
+
+    if (path === '/api/logout') {
+      res.writeHead(302, {
+        location: '/whoami',
+        'set-cookie': 'replica_user=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
+      });
+      res.end();
+      return;
+    }
+
+    if (path === '/whoami') {
+      sendHtml(res, 200, whoamiPage(cookieUser(req)));
+      return;
+    }
+
+    if (path === '/multi-login-test') {
+      sendHtml(res, 200, multiLoginTestPage(cookieUser(req)));
+      return;
+    }
+
+    if (path.startsWith('/published/')) {
+      const parts = path.split('/').filter(Boolean);
+      const user = decodeURIComponent(parts[1] ?? 'anonymous');
+      const title = decodeURIComponent(parts.slice(2).join('/') ?? '');
+      sendHtml(res, 200, publishedPage(user, title));
       return;
     }
 

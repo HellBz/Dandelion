@@ -221,9 +221,16 @@ async function ensureSuitableData(win, created) {
 }
 
 async function cleanupCreated(win, created) {
-  if (created.datasetIds.length === 0 && created.formIds.length === 0 && created.siteIds.length === 0) return [];
+  if (created.datasetIds.length === 0 && created.formIds.length === 0 && created.siteIds.length === 0 && created.loginIds.length === 0) return [];
   return win.evaluate(async (payload) => {
     const problems = [];
+    for (const loginId of payload.loginIds) {
+      try {
+        await window.multifile.deleteLogin(loginId);
+      } catch (err) {
+        problems.push(`Login ${loginId}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     for (const datasetId of payload.datasetIds) {
       try {
         await window.multifile.deleteDataset(datasetId);
@@ -258,7 +265,7 @@ async function cleanupCreated(win, created) {
     }
   }
 
-  const created = { formIds: [], datasetIds: [], siteIds: [] };
+  const created = { formIds: [], datasetIds: [], siteIds: [], loginIds: [] };
   let app = null;
   let win = null;
   let cleanupProblems = [];
@@ -360,13 +367,69 @@ async function cleanupCreated(win, created) {
     check('Abbrechen des Seiten-Dialogs verändert keine Daten', siteAfterEdit === siteBeforeEdit, 'Werte unverändert');
 
     // -----------------------------------------------------------------------
+    // 2b. Login-Verwaltung: anlegen, umbenennen und wieder löschen.
+    // Kein Browser-Login — nur die Verwaltungsoberfläche und IPC-Persistierung.
+    // -----------------------------------------------------------------------
+    console.log('\n== 2b. Login-Verwaltung ==');
+    const loginCard = win.locator('.card').filter({ has: win.locator('.card-title').filter({ hasText: 'Logins' }) }).first();
+    await loginCard.waitFor({ timeout: 6000 });
+    const originalLoginName = `${TEST_PREFIX}-Login`;
+    const renamedLoginName = `${TEST_PREFIX}-Login umbenannt`;
+
+    await loginCard.locator('button').filter({ hasText: 'Neuer Login' }).first().click();
+    await win.locator('.modal-title').filter({ hasText: 'Login erstellen' }).waitFor({ timeout: 5000 });
+    await win.locator('.modal-body input.input').first().fill(originalLoginName);
+    await shot(win, 'login-anlegen-dialog');
+    await win.locator('.modal-footer button').filter({ hasText: 'Speichern' }).first().click();
+    await waitForModalGone(win);
+    await settle(500);
+    const createdLogin = await win.evaluate(async ({ siteId, name }) => {
+      const all = await window.multifile.listLogins(siteId);
+      return all.find((login) => login.name === name) ?? null;
+    }, { siteId: site.id, name: originalLoginName });
+    check('Neuer Login erscheint nach dem Anlegen', !!createdLogin, originalLoginName);
+    if (createdLogin) created.loginIds.push(createdLogin.id);
+    check('Neuer Login ist nicht der Standard-Login', createdLogin?.isDefault === false, `isDefault=${createdLogin?.isDefault}`);
+
+    if (createdLogin) {
+      const createdRow = loginCard.locator('.flex-between').filter({ hasText: originalLoginName }).first();
+      await createdRow.locator('button').filter({ hasText: 'Bearbeiten' }).first().click();
+      await win.locator('.modal-title').filter({ hasText: 'Login umbenennen' }).waitFor({ timeout: 5000 });
+      await win.locator('.modal-body input.input').first().fill(renamedLoginName);
+      await win.locator('.modal-footer button').filter({ hasText: 'Speichern' }).first().click();
+      await waitForModalGone(win);
+      await settle(500);
+      const renamedLogin = await win.evaluate(async (loginId) => {
+        const all = await window.multifile.listLogins();
+        return all.find((login) => login.id === loginId) ?? null;
+      }, createdLogin.id);
+      check('Login kann umbenannt werden', renamedLogin?.name === renamedLoginName, `Name="${renamedLogin?.name}"`);
+
+      const renamedRow = loginCard.locator('.flex-between').filter({ hasText: renamedLoginName }).first();
+      await renamedRow.locator('button').filter({ hasText: 'Löschen' }).first().click();
+      await win.locator('.modal-title').filter({ hasText: 'Login löschen' }).waitFor({ timeout: 5000 });
+      await shot(win, 'login-loeschen-dialog');
+      await win.locator('.modal-footer button.btn.danger').filter({ hasText: 'Löschen' }).first().click();
+      await waitForModalGone(win);
+      await settle(600);
+      const deletedLogin = await win.evaluate(async (loginId) => {
+        const all = await window.multifile.listLogins();
+        return all.find((login) => login.id === loginId) ?? null;
+      }, createdLogin.id);
+      check('Login kann wieder gelöscht werden', deletedLogin === null, 'nicht mehr in listLogins');
+      if (!deletedLogin) created.loginIds = created.loginIds.filter((id) => id !== createdLogin.id);
+    }
+
+    // -----------------------------------------------------------------------
     // 3. Ablauf-Editor, Testlauf-Panel und Schrittaktionen
     // -----------------------------------------------------------------------
     console.log('\n== 3. Ablauf-Editor und Testlauf ==');
-    // Nicht grob über hasText suchen: Die Informationskarte enthält ebenfalls
-    // das Wort „Login“ und würde sonst fälschlich als Ablaufkarte treffen.
+    // Nicht grob über hasText suchen: Die Informations- und Login-Verwaltungskarten
+    // enthalten ebenfalls das Wort „Login“. Ablaufkarten stehen im unteren
+    // Abläufe-Abschnitt; bei mehreren Treffern ist daher die letzte passende
+    // Karte der Ablauf, nicht die Login-Verwaltung.
     const flowTitle = win.locator('.card-title').filter({ hasText: flow.name }).first();
-    const flowCard = win.locator('.card').filter({ has: flowTitle }).first();
+    const flowCard = win.locator('.card').filter({ has: flowTitle }).last();
     await flowCard.locator('button').filter({ hasText: 'Bearbeiten' }).first().click();
     await win.locator('.page-title').filter({ hasText: flow.name }).waitFor({ timeout: 8000 });
     await settle(800);
@@ -476,7 +539,7 @@ async function cleanupCreated(win, created) {
     } catch (err) {
       cleanupProblems = [clip(err instanceof Error ? err.message : err, 220)];
     }
-    const createdCount = created.formIds.length + created.datasetIds.length + created.siteIds.length;
+    const createdCount = created.formIds.length + created.datasetIds.length + created.siteIds.length + created.loginIds.length;
     check(
       'Temporäre UITEST-Daten des Extra-Tests aufgeräumt',
       cleanupProblems.length === 0,

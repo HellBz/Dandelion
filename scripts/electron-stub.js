@@ -4,7 +4,7 @@ module.exports = {
     getPath: (name) => {
       const path = require('path');
       const os = require('os');
-      if (name === 'userData') return path.join(os.tmpdir(), 'mf-test-userdata');
+      if (name === 'userData') return process.env.MF_TEST_USERDATA || path.join(os.tmpdir(), 'mf-test-userdata');
       return os.tmpdir();
     },
   },

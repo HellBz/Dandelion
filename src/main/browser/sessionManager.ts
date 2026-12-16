@@ -4,9 +4,11 @@ import { loadSettings } from '../server/settings';
 import { CAPTURE_SCRIPT_SOURCE } from './captureScript';
 
 /**
- * Verwaltet pro Site einen persistenten Chrome-Kontext.
- * Das Browser-Profil liegt in userData/profiles/<siteId> – Cookies und
- * Login-Sessions bleiben so über App-Neustarts hinweg erhalten.
+ * Verwaltet pro Site+Login einen persistenten Chrome-Kontext.
+ * Das Browser-Profil liegt normalerweise in userData/profiles/<siteId>/<loginId>.
+ * Der migrierte Standard-Login älterer Installationen zeigt aus Kompatibilitäts-
+ * gründen weiterhin auf das flache Verzeichnis userData/profiles/<siteId>.
+ * Cookies und Login-Sessions bleiben so über App-Neustarts hinweg erhalten.
  *
  * Headless-Modus (Einstellung „Browser im Hintergrund ausführen"):
  *  - Läufe (newPage, nur vom flowRunner genutzt) starten den Browser
@@ -25,10 +27,29 @@ import { CAPTURE_SCRIPT_SOURCE } from './captureScript';
 
 interface SiteSession {
   siteId: string;
+  loginId: string;
+  key: string;
   context: BrowserContext;
   pages: Set<Page>;
   /** true = Kontext wurde unsichtbar (headless) gestartet */
   headless: boolean;
+}
+
+interface ResolvedLoginProfile {
+  loginId: string;
+  profileDir: string;
+}
+
+/** Interner Pseudo-Login für alte Engine-/Testaufrufe ohne gespeicherte Site. */
+const LEGACY_FALLBACK_LOGIN = 'legacy-flat-profile';
+
+function sessionKey(siteId: string, loginId: string): string {
+  return `${siteId}:${loginId}`;
+}
+
+function siteIdFromKey(key: string): string {
+  const index = key.indexOf(':');
+  return index >= 0 ? key.slice(0, index) : key;
 }
 
 const STEALTH_ARGS = [
@@ -66,9 +87,9 @@ function isBlankPage(page: Page): boolean {
 }
 
 /** Hook: wird für jeden neuen Browser-Kontext aufgerufen (für exposeBindings etc.) */
-let contextInitHook: ((context: BrowserContext, siteId: string) => Promise<void>) | null = null;
+let contextInitHook: ((context: BrowserContext, siteId: string, loginId?: string) => Promise<void>) | null = null;
 
-export function setContextInitHook(hook: (context: BrowserContext, siteId: string) => Promise<void>): void {
+export function setContextInitHook(hook: (context: BrowserContext, siteId: string, loginId?: string) => Promise<void>): void {
   contextInitHook = hook;
 }
 
@@ -76,17 +97,47 @@ class SessionManager {
   private sessions = new Map<string, SiteSession>();
   private launching = new Map<string, Promise<SiteSession>>();
 
-  isOpen(siteId: string): boolean {
-    return this.sessions.has(siteId);
+  /**
+   * Löst den gewünschten Login auf. Gespeicherte Sites erhalten bei Bedarf
+   * automatisch ihren Standard-Login. Alte Low-Level-Tests ohne Site-Datensatz
+   * fallen auf das frühere flache Profil zurück, damit die Engine-Kompatibilität
+   * erhalten bleibt.
+   */
+  private resolveProfile(siteId: string, loginId?: string): ResolvedLoginProfile {
+    if (loginId) {
+      const explicit = storage.resolveLogin(siteId, loginId);
+      if (!explicit) throw new Error(`Login nicht gefunden oder passt nicht zur Seite: ${loginId}`);
+      return { loginId: explicit.id, profileDir: storage.loginProfileDir(explicit) };
+    }
+    const fallback = storage.resolveLogin(siteId);
+    if (fallback) {
+      return { loginId: fallback.id, profileDir: storage.loginProfileDir(fallback) };
+    }
+    return { loginId: LEGACY_FALLBACK_LOGIN, profileDir: storage.profileDir(siteId) };
+  }
+
+  private keyFor(siteId: string, loginId?: string): string {
+    return sessionKey(siteId, this.resolveProfile(siteId, loginId).loginId);
+  }
+
+  isOpen(siteId: string, loginId?: string): boolean {
+    return this.sessions.has(this.keyFor(siteId, loginId));
+  }
+
+  /** Für Statusanzeigen: IDs aller gerade offenen Login-Kontexte dieser Seite. */
+  openLoginIds(siteId: string): string[] {
+    return [...this.sessions.values()]
+      .filter((session) => session.siteId === siteId)
+      .map((session) => session.loginId);
   }
 
   /**
-   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext einer Site —
+   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext eines Logins —
    * für sichtbare Interaktionen (Login, Recorder, Picker). Ein evtl. laufender
    * unsichtbarer Kontext wird dafür sauber geschlossen und sichtbar neu gestartet.
    */
-  async getContext(siteId: string): Promise<BrowserContext> {
-    return this.ensureContext(siteId, true);
+  async getContext(siteId: string, loginId?: string): Promise<BrowserContext> {
+    return this.ensureContext(siteId, true, loginId);
   }
 
   /**
@@ -94,37 +145,39 @@ class SessionManager {
    * @param needVisible true = sichtbarer Browser zwingend (Login/Recorder/Picker);
    *                    false = Lauf-Kontext, darf je nach Einstellung headless sein
    */
-  private async ensureContext(siteId: string, needVisible: boolean): Promise<BrowserContext> {
-    const existing = this.sessions.get(siteId);
+  private async ensureContext(siteId: string, needVisible: boolean, loginId?: string): Promise<BrowserContext> {
+    const profile = this.resolveProfile(siteId, loginId);
+    const key = sessionKey(siteId, profile.loginId);
+    const existing = this.sessions.get(key);
     if (existing) {
       if (needVisible && existing.headless) {
         // Sichtbarer Zugriff gewinnt: unsichtbaren Kontext sauber schließen.
         // (Ein evtl. gerade laufender unsichtbarer Run bricht dabei ab —
         //  bewusste Nutzer-Entscheidung, den Browser jetzt zu sehen.)
-        await this.close(siteId);
+        await this.close(siteId, profile.loginId);
       } else {
         return existing.context;
       }
     }
 
     // Gleichzeitige Starts verhindern
-    const pending = this.launching.get(siteId);
+    const pending = this.launching.get(key);
     if (pending) return (await pending).context;
 
     // Headless nur für Läufe und nur wenn in den Einstellungen aktiviert
     const headless = needVisible ? false : loadSettings().headless;
-    const launchPromise = this.launch(siteId, headless);
-    this.launching.set(siteId, launchPromise);
+    const launchPromise = this.launch(siteId, profile, headless);
+    this.launching.set(key, launchPromise);
     try {
       const session = await launchPromise;
       return session.context;
     } finally {
-      this.launching.delete(siteId);
+      this.launching.delete(key);
     }
   }
 
-  private async launch(siteId: string, headless: boolean): Promise<SiteSession> {
-    const profileDir = storage.profileDir(siteId);
+  private async launch(siteId: string, profile: ResolvedLoginProfile, headless: boolean): Promise<SiteSession> {
+    const profileDir = profile.profileDir;
 
     const doLaunch = () =>
       chromium.launchPersistentContext(profileDir, {
@@ -160,13 +213,14 @@ class SessionManager {
 
     // Externe Initialisierung (z. B. exposeBindings für Recorder/Picker)
     if (contextInitHook) {
-      await contextInitHook(context, siteId).catch((err) =>
+      await contextInitHook(context, siteId, profile.loginId).catch((err) =>
         console.error('contextInitHook Fehler:', err),
       );
     }
 
-    const session: SiteSession = { siteId, context, pages: new Set(), headless };
-    this.sessions.set(siteId, session);
+    const key = sessionKey(siteId, profile.loginId);
+    const session: SiteSession = { siteId, loginId: profile.loginId, key, context, pages: new Set(), headless };
+    this.sessions.set(key, session);
 
     const trackPage = (page: Page) => {
       session.pages.add(page);
@@ -179,16 +233,16 @@ class SessionManager {
     for (const page of context.pages()) trackPage(page);
     context.on('page', trackPage);
     context.on('close', () => {
-      this.sessions.delete(siteId);
+      if (this.sessions.get(key) === session) this.sessions.delete(key);
     });
 
     return session;
   }
 
   /** Gibt eine nutzbare Page zurück: bevorzugt einen leeren Tab, sonst die zuletzt offene */
-  async getPage(siteId: string): Promise<Page> {
-    const context = await this.getContext(siteId);
-    const session = this.sessions.get(siteId)!;
+  async getPage(siteId: string, loginId?: string): Promise<Page> {
+    const context = await this.getContext(siteId, loginId);
+    const session = this.sessions.get(this.keyFor(siteId, loginId))!;
     const open = [...session.pages].filter((p) => !p.isClosed());
     if (open.length > 0) {
       // Leere Tabs (about:blank / Neuer-Tab) zuerst wiederverwenden, statt
@@ -206,9 +260,10 @@ class SessionManager {
    * Einzigartig am Run-Pfad: Hier greift der Headless-Modus, sofern in den
    * Einstellungen aktiviert und der Browser nicht bereits läuft.
    */
-  async newPage(siteId: string): Promise<Page> {
-    const context = await this.ensureContext(siteId, false);
-    const session = this.sessions.get(siteId);
+  async newPage(siteId: string, loginId?: string): Promise<Page> {
+    const context = await this.ensureContext(siteId, false, loginId);
+    const key = this.keyFor(siteId, loginId);
+    const session = this.sessions.get(key);
     // Sonderfall frisch gestarteter Browser: Der einzige offene Tab ist der
     // leere Start-Tab — den wiederverwenden, statt ihn verwaist neben dem
     // Run-Tab liegen zu lassen.
@@ -230,25 +285,36 @@ class SessionManager {
       // einmalig mit frischem Kontext erneut versuchen.
       const message = err instanceof Error ? err.message : String(err);
       if (/new tab|closed|crash|target/i.test(message)) {
-        this.sessions.delete(siteId);
-        const fresh = await this.getContext(siteId);
+        this.sessions.delete(key);
+        const fresh = await this.ensureContext(siteId, false, loginId);
         return fresh.newPage();
       }
       throw err;
     }
   }
 
-  async close(siteId: string): Promise<void> {
-    const session = this.sessions.get(siteId);
+  async close(siteId: string, loginId?: string): Promise<void> {
+    const key = this.keyFor(siteId, loginId);
+    const session = this.sessions.get(key);
     if (session) {
       await session.context.close().catch(() => undefined);
-      this.sessions.delete(siteId);
+      this.sessions.delete(key);
+    }
+  }
+
+  /** Schließt alle Login-Kontexte einer Seite (z. B. vor dem Löschen). */
+  async closeAllForSite(siteId: string): Promise<void> {
+    const keys = [...this.sessions.keys()].filter((key) => siteIdFromKey(key) === siteId);
+    for (const key of keys) {
+      const session = this.sessions.get(key);
+      if (session) await this.close(session.siteId, session.loginId);
     }
   }
 
   async closeAll(): Promise<void> {
-    for (const siteId of [...this.sessions.keys()]) {
-      await this.close(siteId);
+    const sessions = [...this.sessions.values()];
+    for (const session of sessions) {
+      await this.close(session.siteId, session.loginId);
     }
   }
 
@@ -258,9 +324,10 @@ class SessionManager {
    * Kontext nicht läuft, wird nur das Profil-Verzeichnis auf eine
    * Cookie-Datenbank geprüft. Das ist keine Garantie, aber ein Indikator.
    */
-  async hasSessionCookies(siteId: string, baseUrl: string): Promise<boolean> {
+  async hasSessionCookies(siteId: string, baseUrl: string, loginId?: string): Promise<boolean> {
     try {
-      const session = this.sessions.get(siteId);
+      const profile = this.resolveProfile(siteId, loginId);
+      const session = this.sessions.get(sessionKey(siteId, profile.loginId));
       if (session) {
         const cookies = await session.context.cookies(baseUrl);
         return cookies.length > 0;
@@ -268,10 +335,9 @@ class SessionManager {
       // Browser geschlossen: Dateisystem-Heuristik auf dem Profil
       const fs = await import('fs');
       const path = await import('path');
-      const profile = storage.profileDir(siteId);
       const candidates = [
-        path.join(profile, 'Default', 'Network', 'Cookies'),
-        path.join(profile, 'Default', 'Cookies'),
+        path.join(profile.profileDir, 'Default', 'Network', 'Cookies'),
+        path.join(profile.profileDir, 'Default', 'Cookies'),
       ];
       return candidates.some((p) => {
         try {

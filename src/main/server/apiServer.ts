@@ -23,7 +23,10 @@ import {
  *  - GET  /api/sites        alle Seiten inkl. ihrer Abläufe
  *  - GET  /api/datasets     alle Einträge
  *  - GET  /api/forms        alle Formular-Vorlagen
- *  - POST /api/publish      Body: { datasetId, siteIds: string[], flowIds? }
+ *  - GET  /api/logins       alle Logins, optional ?siteId=<id>
+ *  - POST /api/publish      Body: { datasetId, siteIds: string[], flowIds?,
+ *                           loginIds?: { <siteId>: <loginId> | <loginId>[] },
+ *                           allLogins?: boolean }
  *                           startet Veröffentlichungs-Läufe (asynchron, seriell)
  *  - GET  /api/runs         Lauf-Historie (neueste zuerst), optional ?limit=N
  *  - GET  /api/runs/<id>    einzelner Lauf inkl. Status, Log und resultUrl
@@ -128,6 +131,7 @@ export class ApiServer {
             'GET /api/sites',
             'GET /api/datasets',
             'GET /api/forms',
+            'GET /api/logins',
             'POST /api/publish',
             'GET /api/runs',
             'GET /api/runs/<id>',
@@ -151,6 +155,13 @@ export class ApiServer {
         return;
       }
 
+      if (method === 'GET' && path === '/api/logins') {
+        const siteId = url.searchParams.get('siteId') ?? undefined;
+        const logins = storage.listLogins().filter((login) => !siteId || login.siteId === siteId);
+        sendJson(res, 200, logins);
+        return;
+      }
+
       if (method === 'POST' && path === '/api/publish') {
         const body = await readJsonBody(req);
         if (typeof body.datasetId !== 'string' || !body.datasetId) {
@@ -166,10 +177,34 @@ export class ApiServer {
           sendJson(res, 400, { error: 'flowIds muss ein Objekt { <siteId>: <flowId> } sein' });
           return;
         }
+        const loginIds = body.loginIds;
+        const validLoginIdValue = (value: unknown): boolean =>
+          typeof value === 'string' ||
+          (Array.isArray(value) && value.length > 0 && value.every((entry) => typeof entry === 'string' && entry.length > 0));
+        if (
+          loginIds !== undefined &&
+          (
+            typeof loginIds !== 'object' ||
+            loginIds === null ||
+            Array.isArray(loginIds) ||
+            Object.values(loginIds as Record<string, unknown>).some((value) => !validLoginIdValue(value))
+          )
+        ) {
+          sendJson(res, 400, { error: 'loginIds muss ein Objekt { <siteId>: <loginId> | <loginId>[] } sein' });
+          return;
+        }
+        if (body.allLogins !== undefined && typeof body.allLogins !== 'boolean') {
+          sendJson(res, 400, { error: 'allLogins muss ein Boolean sein' });
+          return;
+        }
         const result = startPublish(
           body.datasetId,
           body.siteIds as string[],
           flowIds as Record<string, string> | undefined,
+          {
+            loginIds: loginIds as Record<string, string | string[]> | undefined,
+            allLogins: body.allLogins as boolean | undefined,
+          },
         );
         sendJson(res, 202, result);
         return;

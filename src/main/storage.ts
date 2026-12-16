@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { BUILT_IN_LANGUAGE_CODES } from '@shared/types';
-import type { CustomLanguagePackage, Dataset, FormTemplate, PublishRun, Site } from '@shared/types';
+import type { CustomLanguagePackage, Dataset, FormTemplate, PublishRun, Site, SiteLogin } from '@shared/types';
 
 /**
  * Einfache JSON-Datei-Ablage im userData-Verzeichnis.
@@ -12,8 +12,10 @@ import type { CustomLanguagePackage, Dataset, FormTemplate, PublishRun, Site } f
  *     data/sites.json
  *     data/datasets.json
  *     data/runs.json
+ *     data/logins.json
  *     datasets/<id>/…Dateien
- *     profiles/<siteId>/…Browser-Profil
+ *     profiles/<siteId>/…Browser-Profil des migrierten Standard-Logins
+ *     profiles/<siteId>/<loginId>/…Browser-Profil weiterer Logins
  *     languages/<code>.json  (importierte Sprachpakete)
  */
 export class Storage {
@@ -73,12 +75,174 @@ export class Storage {
 
   deleteSite(id: string): void {
     this.writeJson(this.sitesFile, this.listSites().filter((s) => s.id !== id));
+    // Zugehörige Logins gehören vollständig zur Seite und werden mit entfernt.
+    if (fs.existsSync(this.loginsFile)) {
+      this.writeJson(this.loginsFile, this.listLogins().filter((login) => login.siteId !== id));
+    }
     const profile = this.profileDir(id);
     if (fs.existsSync(profile)) fs.rmSync(profile, { recursive: true, force: true });
   }
 
   profileDir(siteId: string): string {
     return path.join(this.profilesDir, siteId);
+  }
+
+  // ---- Logins ------------------------------------------------------------
+  private get loginsFile() { return path.join(this.dataDir, 'logins.json'); }
+
+  /**
+   * Liest alle Logins und führt beim ersten Kontakt die Alt-Migration durch:
+   * Jede bereits vorhandene Seite erhält einen „Standard-Login“, der explizit
+   * auf das frühere flache Profil profiles/<siteId> zeigt. Das Verzeichnis wird
+   * bewusst nicht verschoben, weil Chrome sonst die bestehende Session verliert.
+   */
+  listLogins(): SiteLogin[] {
+    const hadFile = fs.existsSync(this.loginsFile);
+    const logins = this.readJson<SiteLogin[]>(this.loginsFile, []);
+    if (hadFile) return logins;
+
+    const now = new Date().toISOString();
+    const migrated: SiteLogin[] = this.listSites().map((site) => ({
+      id: randomUUID(),
+      siteId: site.id,
+      name: 'Standard-Login',
+      createdAt: now,
+      profilePath: site.id,
+      isDefault: true,
+    }));
+    this.writeJson(this.loginsFile, migrated);
+    return migrated;
+  }
+
+  listLoginsForSite(siteId: string): SiteLogin[] {
+    return this.listLogins()
+      .filter((login) => login.siteId === siteId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  getLogin(id: string): SiteLogin | undefined {
+    return this.listLogins().find((login) => login.id === id);
+  }
+
+  saveLogin(login: SiteLogin): SiteLogin {
+    const all = this.listLogins();
+    const i = all.findIndex((entry) => entry.id === login.id);
+    if (i >= 0) all[i] = login; else all.push(login);
+    this.writeJson(this.loginsFile, all);
+    return login;
+  }
+
+  /**
+   * Stellt den Standard-Login einer Seite sicher. Neben der Alt-Migration deckt
+   * das auch Sites ab, die intern direkt über storage.saveSite entstanden sind.
+   * Neu erzeugte Logins nutzen den verschachtelten Standard-Pfad.
+   */
+  ensureDefaultLogin(siteId: string): SiteLogin | undefined {
+    const site = this.getSite(siteId);
+    if (!site) return undefined;
+    const existing = this.listLoginsForSite(siteId);
+    if (existing.length > 0) return existing.find((login) => login.isDefault) ?? existing[0];
+
+    const now = new Date().toISOString();
+    const login: SiteLogin = {
+      id: randomUUID(),
+      siteId,
+      name: 'Standard-Login',
+      createdAt: now,
+      isDefault: true,
+    };
+    const all = this.listLogins();
+    all.push(login);
+    this.writeJson(this.loginsFile, all);
+    return login;
+  }
+
+  getDefaultLogin(siteId: string): SiteLogin | undefined {
+    return this.ensureDefaultLogin(siteId);
+  }
+
+  resolveLogin(siteId: string, loginId?: string): SiteLogin | undefined {
+    if (loginId) {
+      const login = this.getLogin(loginId);
+      return login && login.siteId === siteId ? login : undefined;
+    }
+    return this.getDefaultLogin(siteId);
+  }
+
+  touchLogin(id: string): void {
+    const login = this.getLogin(id);
+    if (!login) return;
+    login.lastUsedAt = new Date().toISOString();
+    this.saveLogin(login);
+  }
+
+  /** Physisches Profil-Verzeichnis eines Logins, traversal-sicher aufgelöst. */
+  loginProfileDir(login: SiteLogin): string {
+    const relative = login.profilePath ?? `${login.siteId}/${login.id}`;
+    if (path.isAbsolute(relative)) throw new Error('Ungültiger Profil-Pfad');
+    const normalized = path.normalize(relative);
+    if (normalized === '..' || normalized.startsWith(`..${path.sep}`)) {
+      throw new Error('Ungültiger Profil-Pfad');
+    }
+    const root = path.resolve(this.profilesDir);
+    const resolved = path.resolve(root, normalized);
+    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+      throw new Error('Ungültiger Profil-Pfad');
+    }
+    return resolved;
+  }
+
+  /**
+   * Löscht Login-Datensatz und Profil. Beim migrierten flachen Standard-Profil
+   * darf nicht einfach profiles/<siteId> rekursiv entfernt werden, weil dort
+   * inzwischen auch die Unterordner anderer Logins liegen können.
+   */
+  deleteLogin(id: string): void {
+    const all = this.listLogins();
+    const login = all.find((entry) => entry.id === id);
+    if (!login) return;
+    const remaining = all.filter((entry) => entry.id !== id);
+
+    // Wenn der Standard-Login entfernt wird, ältesten verbleibenden Login
+    // zum neuen Standard befördern — so bleibt der Default eindeutig.
+    if (login.isDefault) {
+      const candidates = remaining
+        .filter((entry) => entry.siteId === login.siteId)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      if (candidates[0]) candidates[0].isDefault = true;
+    }
+
+    this.writeJson(this.loginsFile, remaining);
+
+    try {
+      const profile = this.loginProfileDir(login);
+      const siteRoot = path.resolve(this.profileDir(login.siteId));
+      if (!fs.existsSync(profile)) return;
+      if (path.resolve(profile) !== siteRoot) {
+        fs.rmSync(profile, { recursive: true, force: true });
+        return;
+      }
+
+      // Alt-Profil liegt direkt im Site-Wurzelordner: alle eigenen Dateien
+      // entfernen, aber Unterordner verbleibender verschachtelter Logins behalten.
+      const preserve = new Set(
+        remaining
+          .filter((entry) => entry.siteId === login.siteId)
+          .map((entry) => {
+            try {
+              return path.basename(this.loginProfileDir(entry));
+            } catch {
+              return '';
+            }
+          }),
+      );
+      for (const entry of fs.readdirSync(siteRoot)) {
+        if (preserve.has(entry)) continue;
+        fs.rmSync(path.join(siteRoot, entry), { recursive: true, force: true });
+      }
+    } catch (err) {
+      console.error('Login-Profil konnte nicht vollständig gelöscht werden:', err);
+    }
   }
 
   // ---- Formulare (Vorlagen) ----------------------------------------------

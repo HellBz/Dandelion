@@ -289,6 +289,8 @@ export interface RunOptions {
   autoSubmit?: boolean;
   keepOpen?: boolean;
   stepTimeoutMs?: number;
+  /** Login/Account, mit dem dieser Lauf ausgeführt werden soll */
+  loginId?: string;
 }
 
 export async function runFlow(
@@ -298,6 +300,7 @@ export async function runFlow(
   opts: RunOptions,
   cb: RunCallbacks,
 ): Promise<PublishRun> {
+  const login = storage.resolveLogin(siteId, opts.loginId);
   const run: PublishRun = {
     id: newId(),
     datasetId: dataset.id,
@@ -306,6 +309,8 @@ export async function runFlow(
     siteName: '',
     flowId: flow.id,
     flowName: flow.name,
+    loginId: login?.id,
+    loginName: login?.name,
     status: 'running',
     startedAt: new Date().toISOString(),
     captured: {},
@@ -328,8 +333,9 @@ export async function runFlow(
   };
 
   try {
-    page = await sessionManager.newPage(siteId);
+    page = await sessionManager.newPage(siteId, opts.loginId);
     page.setDefaultTimeout(stepTimeout);
+    if (login) storage.touchLogin(login.id);
 
     // zur Start-URL navigieren
     if (flow.startUrl) {

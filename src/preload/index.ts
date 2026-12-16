@@ -37,14 +37,19 @@ const api: MultiFileApi = {
   removeFile: (datasetId, file) => invoke('removeFile', datasetId, file),
   openDatasetFolder: (datasetId) => invoke('openDatasetFolder', datasetId),
 
-  openLogin: (siteId) => invoke('openLogin', siteId),
-  closeBrowser: (siteId) => invoke('closeBrowser', siteId),
-  sessionStatus: (siteId) => invoke('sessionStatus', siteId),
+  listLogins: (siteId) => invoke('listLogins', siteId),
+  createLogin: (siteId, input) => invoke('createLogin', siteId, input),
+  renameLogin: (loginId, name) => invoke('renameLogin', loginId, name),
+  deleteLogin: (loginId) => invoke('deleteLogin', loginId),
 
-  startRecording: (siteId, startUrl) => invoke('startRecording', siteId, startUrl),
-  stopRecording: (siteId) => invoke('stopRecording', siteId),
+  openLogin: (siteId, loginId) => invoke('openLogin', siteId, loginId),
+  closeBrowser: (siteId, loginId) => invoke('closeBrowser', siteId, loginId),
+  sessionStatus: (siteId, loginId) => invoke('sessionStatus', siteId, loginId),
 
-  pickElement: (siteId, url) => invoke('pickElement', siteId, url),
+  startRecording: (siteId, startUrl, loginId) => invoke('startRecording', siteId, startUrl, loginId),
+  stopRecording: (siteId, loginId) => invoke('stopRecording', siteId, loginId),
+
+  pickElement: (siteId, url, loginId) => invoke('pickElement', siteId, url, loginId),
 
   runFlow: (datasetId, siteId, flowId, opts) => invoke('runFlow', datasetId, siteId, flowId, opts),
   abortRun: (runId) => invoke('abortRun', runId),
@@ -71,7 +76,7 @@ const api: MultiFileApi = {
     return () => ipcRenderer.removeListener('run:update', handler);
   },
   onRecorderEvent: (cb) => {
-    const handler = (_e: unknown, siteId: string, ev: RecorderEvent) => cb(siteId, ev);
+    const handler = (_e: unknown, siteId: string, loginId: string, ev: RecorderEvent) => cb(siteId, loginId, ev);
     ipcRenderer.on('recorder:event', handler);
     return () => ipcRenderer.removeListener('recorder:event', handler);
   },

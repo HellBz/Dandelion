@@ -23,7 +23,7 @@ export type RunExecutor = (
   datasetId: string,
   siteId: string,
   flowId: string,
-  opts?: { autoSubmit?: boolean; keepOpen?: boolean },
+  opts?: { autoSubmit?: boolean; keepOpen?: boolean; loginId?: string },
 ) => Promise<PublishRun>;
 
 let runExecutor: RunExecutor | null = null;
@@ -38,7 +38,16 @@ export interface PublishPlanItem {
   siteName: string;
   flowId: string;
   flowName: string;
+  loginId: string;
+  loginName: string;
   queuePosition: number;
+}
+
+export interface PublishLoginOptions {
+  /** Pro Seite ein Login oder mehrere Logins: loginIds[<siteId>] */
+  loginIds?: Record<string, string | string[]>;
+  /** true = für jede Zielseite alle vorhandenen Logins nacheinander ausführen */
+  allLogins?: boolean;
 }
 
 export interface PublishStartResult {
@@ -69,6 +78,46 @@ export function publishQueueLength(): number {
   return queueLength;
 }
 
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values)];
+}
+
+/**
+ * Löst die gewünschten Logins einer Zielseite auf und validiert sie streng.
+ * Ohne Angabe wird der Standard-Login verwendet; allLogins expandiert auf alle
+ * Logins der Seite. loginIds akzeptiert bewusst sowohl einen einzelnen String
+ * als auch ein Array, damit REST-Clients beide naheliegenden Formen nutzen können.
+ */
+function resolveLoginPlan(siteId: string, siteName: string, options?: PublishLoginOptions): { id: string; name: string }[] {
+  storage.ensureDefaultLogin(siteId);
+  const all = storage.listLoginsForSite(siteId);
+  if (all.length === 0) {
+    throw new PublishValidationError(`Die Seite „${siteName}“ hat keinen Login.`, 422);
+  }
+  if (options?.allLogins === true) {
+    return all.map((login) => ({ id: login.id, name: login.name }));
+  }
+
+  const raw = options?.loginIds?.[siteId];
+  if (raw === undefined) {
+    const fallback = all.find((login) => login.isDefault) ?? all[0];
+    return [{ id: fallback.id, name: fallback.name }];
+  }
+
+  const requested = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw : null;
+  if (!requested || requested.length === 0 || requested.some((id) => typeof id !== 'string' || !id)) {
+    throw new PublishValidationError(`loginIds für Seite „${siteName}“ muss ein String oder ein nicht-leeres String-Array sein`);
+  }
+
+  return uniqueStrings(requested).map((id) => {
+    const login = all.find((entry) => entry.id === id);
+    if (!login) {
+      throw new PublishValidationError(`Login nicht gefunden auf Seite „${siteName}“: ${id}`, 404);
+    }
+    return { id: login.id, name: login.name };
+  });
+}
+
 /**
  * Validiert den Auftrag und reiht die Läufe in die Warteschlange.
  * Gibt sofort zurück — die Läufe erscheinen wenige Sekunden später
@@ -80,6 +129,7 @@ export function startPublish(
   datasetId: string,
   siteIds: string[],
   flowIds?: Record<string, string>,
+  loginOptions?: PublishLoginOptions,
 ): PublishStartResult {
   if (!datasetId || typeof datasetId !== 'string') {
     throw new PublishValidationError('datasetId fehlt oder ist ungültig');
@@ -119,13 +169,18 @@ export function startPublish(
         404,
       );
     }
-    planned.push({
-      siteId: site.id,
-      siteName: site.name,
-      flowId: flow.id,
-      flowName: flow.name,
-      queuePosition: queueLength + planned.length,
-    });
+    const logins = resolveLoginPlan(site.id, site.name, loginOptions);
+    for (const login of logins) {
+      planned.push({
+        siteId: site.id,
+        siteName: site.name,
+        flowId: flow.id,
+        flowName: flow.name,
+        loginId: login.id,
+        loginName: login.name,
+        queuePosition: queueLength + planned.length,
+      });
+    }
   }
 
   const startedAt = new Date().toISOString();
@@ -137,7 +192,7 @@ export function startPublish(
         if (!runExecutor) {
           throw new Error('Veröffentlichungs-Ausführung ist nicht initialisiert (setRunExecutor)');
         }
-        await runExecutor(dataset.id, item.siteId, item.flowId, {});
+        await runExecutor(dataset.id, item.siteId, item.flowId, { loginId: item.loginId });
       } catch (err) {
         // Fehler sind bereits im Run selbst dokumentiert — die Warteschlange
         // darf deshalb nicht abbrechen, sondern macht mit dem nächsten Ziel weiter.

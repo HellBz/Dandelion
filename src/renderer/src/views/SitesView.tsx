@@ -46,6 +46,7 @@ function LoginStatusBadge({ status, loading }: { status?: SiteSessionStatus; loa
 export function SitesView({ nav }: ViewProps) {
   const { t, tp, locale } = useI18n();
   const [sites, setSites] = useState<Site[]>([]);
+  const [loginCounts, setLoginCounts] = useState<Record<string, number>>({});
   const [statuses, setStatuses] = useState<Record<string, SiteSessionStatus>>({});
   const [statusesLoading, setStatusesLoading] = useState<Record<string, boolean>>({});
   const statusLoadVersionRef = useRef(0);
@@ -69,9 +70,17 @@ export function SitesView({ nav }: ViewProps) {
     if (showSpinner) setLoading(true);
     setError(null);
     try {
-      const list = await window.multifile.listSites();
+      const [list, logins] = await Promise.all([
+        window.multifile.listSites(),
+        window.multifile.listLogins(),
+      ]);
       if (!isCurrent()) return;
       setSites(list);
+      const nextLoginCounts: Record<string, number> = {};
+      for (const login of logins) {
+        nextLoginCounts[login.siteId] = (nextLoginCounts[login.siteId] ?? 0) + 1;
+      }
+      setLoginCounts(nextLoginCounts);
       setLoading(false);
 
       const nextStatusesLoading: Record<string, boolean> = {};
@@ -236,6 +245,7 @@ export function SitesView({ nav }: ViewProps) {
               <div>
                 <div className="flex-center gap-8 wrap">
                   <div className="card-title">{site.name}</div>
+                  <Badge color="blue">{tp('count.login', loginCounts[site.id] ?? 0)}</Badge>
                   <LoginStatusBadge status={statuses[site.id]} loading={statusesLoading[site.id] ?? false} />
                 </div>
                 <div className="card-meta mono" style={{ overflowWrap: 'anywhere' }}>

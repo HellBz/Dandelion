@@ -174,6 +174,14 @@ async function main(): Promise<void> {
   expect(status.mcp.running, 'MCP-Server läuft');
 
   const { site, flow, dataset } = seedData();
+  const defaultLogin = storage.ensureDefaultLogin(site.id)!;
+  const secondLogin = storage.saveLogin({
+    id: newId(),
+    siteId: site.id,
+    name: 'API Zweitlogin',
+    createdAt: new Date().toISOString(),
+    isDefault: false,
+  });
 
   // 2) REST-API: Auth
   console.log('\n--- REST-API: Auth ---');
@@ -202,6 +210,14 @@ async function main(): Promise<void> {
   const forms = await apiFetch('/api/forms');
   expect(forms.status === 200 && Array.isArray(forms.json), 'GET /api/forms → 200 Array');
 
+  const logins = await apiFetch('/api/logins');
+  const loginArr = logins.json as { id: string; siteId: string; isDefault?: boolean }[];
+  expect(logins.status === 200 && loginArr.some((l) => l.id === defaultLogin.id), 'GET /api/logins enthält den Standard-Login');
+  const filteredLogins = await apiFetch(`/api/logins?siteId=${site.id}`);
+  const filteredArr = filteredLogins.json as { id: string; siteId: string }[];
+  expect(filteredLogins.status === 200 && filteredArr.length === 2 && filteredArr.every((l) => l.siteId === site.id), 'GET /api/logins?siteId filtert korrekt');
+  expect(filteredArr.some((l) => l.id === secondLogin.id), 'zweiter Login ist über REST sichtbar');
+
   const unknown = await apiFetch('/api/gibtsnicht');
   expect(unknown.status === 404, 'unbekannter Endpunkt → 404');
   const unknownJson = unknown.json as { error?: string };
@@ -217,14 +233,21 @@ async function main(): Promise<void> {
   expect(noSites.status === 400, 'publish mit leeren siteIds → 400');
   const badBody = await apiFetch('/api/publish', { method: 'POST', body: { siteIds: [site.id] } });
   expect(badBody.status === 400, 'publish ohne datasetId → 400');
+  const badLoginShape = await apiFetch('/api/publish', { method: 'POST', body: { datasetId: dataset.id, siteIds: [site.id], loginIds: { [site.id]: [] } } });
+  expect(badLoginShape.status === 400, 'publish mit leerem loginIds-Array → 400');
+  const unknownLogin = await apiFetch('/api/publish', { method: 'POST', body: { datasetId: dataset.id, siteIds: [site.id], loginIds: { [site.id]: newId() } } });
+  expect(unknownLogin.status === 404, 'publish mit unbekanntem Login → 404');
+  const badAllLogins = await apiFetch('/api/publish', { method: 'POST', body: { datasetId: dataset.id, siteIds: [site.id], allLogins: 'ja' } });
+  expect(badAllLogins.status === 400, 'publish mit nicht-boolean allLogins → 400');
 
   // 5) REST-API: echte Veröffentlichung (headless!)
   console.log('\n--- REST-API: echte Veröffentlichung (headless) ---');
-  const pub = await apiFetch('/api/publish', { method: 'POST', body: { datasetId: dataset.id, siteIds: [site.id] } });
+  const pub = await apiFetch('/api/publish', { method: 'POST', body: { datasetId: dataset.id, siteIds: [site.id], loginIds: { [site.id]: secondLogin.id } } });
   expect(pub.status === 202, 'POST /api/publish → 202');
-  const pubJson = pub.json as { planned?: { siteId: string; flowId: string }[]; datasetTitle?: string };
+  const pubJson = pub.json as { planned?: { siteId: string; flowId: string; loginId?: string; loginName?: string }[]; datasetTitle?: string };
   expect(pubJson.planned?.length === 1 && pubJson.planned[0].siteId === site.id, 'Antwort enthält geplanten Lauf');
   expect(pubJson.planned?.[0]?.flowId === flow.id, 'geplanter Lauf nutzt ersten Ablauf der Seite');
+  expect(pubJson.planned?.[0]?.loginId === secondLogin.id && pubJson.planned?.[0]?.loginName === secondLogin.name, 'geplanter Lauf nutzt den explizit gewählten Login');
 
   // warten, bis der Lauf in /api/runs erscheint
   let run: PublishRun | undefined;
@@ -252,6 +275,7 @@ async function main(): Promise<void> {
       await new Promise((res) => setTimeout(res, 800));
     }
     expect(finalRun?.status === 'success', `Lauf endet mit success (war: ${finalRun?.status}${finalRun?.errorMessage ? ', ' + finalRun.errorMessage : ''})`);
+    expect(finalRun?.loginId === secondLogin.id && finalRun?.loginName === secondLogin.name, 'Run speichert gewählte Login-ID und Login-Namen');
     expect((finalRun?.log.length ?? 0) >= 2, 'Lauf hat Log-Einträge');
     const typeEntry = finalRun?.log.find((l) => l.stepType === 'type');
     expect(typeEntry?.status === 'ok', 'type-Schritt gelaufen (headless Tastatureingabe funktioniert)');
@@ -287,6 +311,7 @@ async function main(): Promise<void> {
   const callResult = (callSites.json as { result?: { content?: { type: string; text: string }[] } })?.result;
   const sitesText = callResult?.content?.[0]?.text ?? '';
   expect(sitesText.includes(site.id), 'tools/call list_sites enthält Testseite');
+  expect(sitesText.includes(secondLogin.id) && sitesText.includes('API Zweitlogin'), 'tools/call list_sites enthält Logins der Seite');
 
   const callDs = await mcpCall({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_datasets', arguments: {} } });
   const dsText = ((callDs.json as { result?: { content?: { text: string }[] } })?.result?.content?.[0]?.text) ?? '';
@@ -297,6 +322,10 @@ async function main(): Promise<void> {
     const runText = ((callRun.json as { result?: { content?: { text: string }[] } })?.result?.content?.[0]?.text) ?? '';
     expect(runText.includes('"status"') && runText.includes('success'), 'tools/call get_run_status zeigt success');
   }
+
+  const badMcpLogin = await mcpCall({ jsonrpc: '2.0', id: 55, method: 'tools/call', params: { name: 'publish_model', arguments: { datasetId: dataset.id, siteIds: [site.id], loginIds: { [site.id]: newId() } } } });
+  const badMcpText = ((badMcpLogin.json as { result?: { content?: { text: string }[] } })?.result?.content?.[0]?.text) ?? '';
+  expect(badMcpText.includes('Login nicht gefunden'), 'MCP publish_model meldet unbekannten Login als Fehler');
 
   const badTool = await mcpCall({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'gibtsnicht' } });
   const badErr = (badTool.json as { error?: { code?: number } })?.error;

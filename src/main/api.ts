@@ -18,6 +18,7 @@ import type {
   RecorderEvent,
   ServerStatus,
   Site,
+  SiteLogin,
   SiteSessionStatus,
 } from '@shared/types';
 import { storage, newId } from './storage';
@@ -59,6 +60,13 @@ function requireDataset(datasetId: string): Dataset {
   return ds;
 }
 
+function requireLogin(siteId: string, loginId?: string): SiteLogin {
+  requireSite(siteId);
+  const login = storage.resolveLogin(siteId, loginId);
+  if (!login) throw new Error(`Login nicht gefunden: ${loginId ?? '(Standard)'}`);
+  return login;
+}
+
 // ---------------------------------------------------------------------------
 // API-Implementierung (prozessneutral gehalten -> später MCP-fähig)
 // ---------------------------------------------------------------------------
@@ -78,7 +86,10 @@ export const apiImpl = {
       createdAt: new Date().toISOString(),
       flows: [],
     };
-    return storage.saveSite(site);
+    const saved = storage.saveSite(site);
+    // Jede Seite besitzt von Anfang an einen benannten Standard-Login.
+    storage.ensureDefaultLogin(saved.id);
+    return saved;
   },
 
   async updateSite(site: Site): Promise<Site> {
@@ -86,8 +97,51 @@ export const apiImpl = {
   },
 
   async deleteSite(siteId: string): Promise<void> {
-    await sessionManager.close(siteId);
+    await sessionManager.closeAllForSite(siteId);
     storage.deleteSite(siteId);
+  },
+
+  // ---- Logins ----
+  async listLogins(siteId?: string): Promise<SiteLogin[]> {
+    const logins = storage.listLogins();
+    if (!siteId) return logins;
+    return logins
+      .filter((login) => login.siteId === siteId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  },
+
+  async createLogin(siteId: string, input: { name: string }): Promise<SiteLogin> {
+    requireSite(siteId);
+    const name = input.name.trim();
+    if (!name) throw new Error('Der Login braucht einen Namen.');
+    const login: SiteLogin = {
+      id: newId(),
+      siteId,
+      name,
+      createdAt: new Date().toISOString(),
+      isDefault: false,
+    };
+    return storage.saveLogin(login);
+  },
+
+  async renameLogin(loginId: string, name: string): Promise<SiteLogin> {
+    const login = storage.getLogin(loginId);
+    if (!login) throw new Error(`Login nicht gefunden: ${loginId}`);
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error('Der Login braucht einen Namen.');
+    login.name = trimmed;
+    return storage.saveLogin(login);
+  },
+
+  async deleteLogin(loginId: string): Promise<void> {
+    const login = storage.getLogin(loginId);
+    if (!login) return;
+    const siblings = storage.listLoginsForSite(login.siteId).filter((entry) => entry.id !== loginId);
+    if (siblings.length === 0) {
+      throw new Error('Der letzte Login einer Seite kann nicht gelöscht werden.');
+    }
+    await sessionManager.close(login.siteId, login.id);
+    storage.deleteLogin(loginId);
   },
 
   // ---- Flows ----
@@ -236,43 +290,60 @@ export const apiImpl = {
   },
 
   // ---- Browser / Sessions ----
-  async openLogin(siteId: string): Promise<void> {
+  async openLogin(siteId: string, loginId?: string): Promise<void> {
     const site = requireSite(siteId);
-    const page = await sessionManager.getPage(siteId);
+    const login = requireLogin(siteId, loginId);
+    const page = await sessionManager.getPage(siteId, login.id);
     if (page.url() !== site.loginUrl) {
       await page.goto(site.loginUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => undefined);
     }
     await page.bringToFront().catch(() => undefined);
+    storage.touchLogin(login.id);
   },
 
-  async closeBrowser(siteId: string): Promise<void> {
-    await sessionManager.close(siteId);
-  },
-
-  async sessionStatus(siteId: string): Promise<SiteSessionStatus> {
-    const site = storage.getSite(siteId);
-    const open = sessionManager.isOpen(siteId);
-    let loggedIn: SiteSessionStatus['loggedIn'] = 'unknown';
-    if (site) {
-      loggedIn = (await sessionManager.hasSessionCookies(siteId, site.baseUrl)) ? 'yes' : 'unknown';
+  async closeBrowser(siteId: string, loginId?: string): Promise<void> {
+    if (loginId) {
+      await sessionManager.close(siteId, loginId);
+    } else {
+      await sessionManager.closeAllForSite(siteId);
     }
-    return { siteId, browserOpen: open, loggedIn, checking: false };
+  },
+
+  async sessionStatus(siteId: string, loginId?: string): Promise<SiteSessionStatus> {
+    const site = storage.getSite(siteId);
+    const login = site ? requireLogin(siteId, loginId) : undefined;
+    const open = login ? sessionManager.isOpen(siteId, login.id) : false;
+    let loggedIn: SiteSessionStatus['loggedIn'] = 'unknown';
+    if (site && login) {
+      loggedIn = (await sessionManager.hasSessionCookies(siteId, site.baseUrl, login.id)) ? 'yes' : 'unknown';
+    }
+    return {
+      siteId,
+      loginId: login?.id,
+      loginName: login?.name,
+      browserOpen: open,
+      openLoginIds: sessionManager.openLoginIds(siteId),
+      loggedIn,
+      checking: false,
+    };
   },
 
   // ---- Recorder ----
-  async startRecording(siteId: string, startUrl: string): Promise<void> {
+  async startRecording(siteId: string, startUrl: string, loginId?: string): Promise<void> {
+    const login = requireLogin(siteId, loginId);
     await startRecording(siteId, startUrl, (ev) => {
-      broadcast('recorder:event', siteId, ev);
-    });
+      broadcast('recorder:event', siteId, login.id, ev);
+    }, login.id);
   },
 
-  async stopRecording(siteId: string): Promise<RecorderEvent[]> {
-    return stopRecording(siteId);
+  async stopRecording(siteId: string, loginId?: string): Promise<RecorderEvent[]> {
+    return stopRecording(siteId, loginId);
   },
 
   // ---- Picker ----
-  async pickElement(siteId: string, url: string): Promise<ElementRef | null> {
-    return pickElement(siteId, url);
+  async pickElement(siteId: string, url: string, loginId?: string): Promise<ElementRef | null> {
+    const login = requireLogin(siteId, loginId);
+    return pickElement(siteId, url, login.id);
   },
 
   // ---- Ausführen ----
@@ -280,12 +351,13 @@ export const apiImpl = {
     datasetId: string,
     siteId: string,
     flowId: string,
-    opts?: { autoSubmit?: boolean; keepOpen?: boolean },
+    opts?: { autoSubmit?: boolean; keepOpen?: boolean; loginId?: string },
   ): Promise<PublishRun> {
     const dataset = requireDataset(datasetId);
     const site = requireSite(siteId);
     const flow = site.flows.find((f) => f.id === flowId);
     if (!flow) throw new Error(`Flow nicht gefunden: ${flowId}`);
+    if (opts?.loginId) requireLogin(siteId, opts.loginId);
 
     const run = await executeFlow(dataset, siteId, flow, opts ?? {}, {
       onUpdate: (r) => {

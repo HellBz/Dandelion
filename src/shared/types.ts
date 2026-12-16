@@ -171,6 +171,25 @@ export interface Site {
   notes?: string;
 }
 
+/**
+ * Benannter Login/Account einer Seite. Jeder Login besitzt ein eigenes
+ * persistentes Chrome-Profil. `profilePath` ist optional und relativ zum
+ * userData/profiles-Verzeichnis; fehlt er, gilt `<siteId>/<loginId>`.
+ * Der migrierte Standard-Login alter Installationen zeigt explizit auf das
+ * frühere flache Profil `<siteId>`, damit bestehende Sessions erhalten bleiben.
+ */
+export interface SiteLogin {
+  id: string;
+  siteId: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt?: string;
+  /** Relativ zu userData/profiles — nur für Sonderfälle wie die Alt-Migration gesetzt */
+  profilePath?: string;
+  /** Bevorzugter Login, wenn kein Login explizit gewählt wurde */
+  isDefault?: boolean;
+}
+
 // ---------------------------------------------------------------------------
 // Dataset
 // ---------------------------------------------------------------------------
@@ -270,6 +289,9 @@ export interface PublishRun {
   siteName: string;
   flowId: string;
   flowName: string;
+  /** Login, mit dem dieser Lauf ausgeführt wurde (bei Alt-Läufen nicht vorhanden) */
+  loginId?: string;
+  loginName?: string;
   status: RunStatus;
   startedAt: string;
   finishedAt?: string;
@@ -364,7 +386,12 @@ export interface LanguagePackageFileResult {
 
 export interface SiteSessionStatus {
   siteId: string;
+  /** Geprüfter Login (ohne explizite Auswahl: Standard-Login) */
+  loginId?: string;
+  loginName?: string;
   browserOpen: boolean;
+  /** Alle gerade geöffneten Login-Kontexte dieser Seite */
+  openLoginIds?: string[];
   loggedIn: 'unknown' | 'yes' | 'no';
   checking: boolean;
 }
@@ -406,20 +433,26 @@ export interface MultiFileApi {
   removeFile(datasetId: string, file: string): Promise<Dataset>;
   openDatasetFolder(datasetId: string): Promise<void>;
 
+  // Logins (mehrere benannte Accounts pro Seite)
+  listLogins(siteId?: string): Promise<SiteLogin[]>;
+  createLogin(siteId: string, input: { name: string }): Promise<SiteLogin>;
+  renameLogin(loginId: string, name: string): Promise<SiteLogin>;
+  deleteLogin(loginId: string): Promise<void>;
+
   // Browser / Sessions
-  openLogin(siteId: string): Promise<void>;
-  closeBrowser(siteId: string): Promise<void>;
-  sessionStatus(siteId: string): Promise<SiteSessionStatus>;
+  openLogin(siteId: string, loginId?: string): Promise<void>;
+  closeBrowser(siteId: string, loginId?: string): Promise<void>;
+  sessionStatus(siteId: string, loginId?: string): Promise<SiteSessionStatus>;
 
   // Recorder
-  startRecording(siteId: string, startUrl: string): Promise<void>;
-  stopRecording(siteId: string): Promise<RecorderEvent[]>;
+  startRecording(siteId: string, startUrl: string, loginId?: string): Promise<void>;
+  stopRecording(siteId: string, loginId?: string): Promise<RecorderEvent[]>;
 
   // Element-Picker: öffnet Browser, Nutzer klickt ein Element, Ref kommt zurück
-  pickElement(siteId: string, url: string): Promise<ElementRef | null>;
+  pickElement(siteId: string, url: string, loginId?: string): Promise<ElementRef | null>;
 
   // Ausführen
-  runFlow(datasetId: string, siteId: string, flowId: string, opts?: { autoSubmit?: boolean; keepOpen?: boolean }): Promise<PublishRun>;
+  runFlow(datasetId: string, siteId: string, flowId: string, opts?: { autoSubmit?: boolean; keepOpen?: boolean; loginId?: string }): Promise<PublishRun>;
   abortRun(runId: string): Promise<void>;
 
   // Historie
@@ -444,5 +477,5 @@ export interface MultiFileApi {
 
   // Events (Main -> Renderer)
   onRunUpdate(cb: (run: PublishRun) => void): () => void;
-  onRecorderEvent(cb: (siteId: string, ev: RecorderEvent) => void): () => void;
+  onRecorderEvent(cb: (siteId: string, loginId: string, ev: RecorderEvent) => void): () => void;
 }

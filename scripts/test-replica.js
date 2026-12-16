@@ -34,7 +34,7 @@ var require_electron_stub = __commonJS({
         getPath: (name) => {
           const path4 = require("path");
           const os = require("os");
-          if (name === "userData") return path4.join(os.tmpdir(), "mf-test-userdata");
+          if (name === "userData") return process.env.MF_TEST_USERDATA || path4.join(os.tmpdir(), "mf-test-userdata");
           return os.tmpdir();
         }
       },
@@ -666,6 +666,42 @@ function sendHtml(res, status, html) {
   res.writeHead(status, { "content-type": "text/html; charset=utf-8" });
   res.end(html);
 }
+function cookieUser(req) {
+  const cookie = req.headers.cookie ?? "";
+  const match = /(?:^|;\s*)replica_user=([^;]+)/.exec(cookie);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+function simplePage(title, body) {
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head><body style="font-family:Arial,sans-serif;padding:30px">${body}</body></html>`;
+}
+function whoamiPage(user) {
+  return simplePage(
+    "Whoami | Test-Replik",
+    user ? `<h1>Angemeldet als <span id="whoami-user">${escapeHtml(user)}</span></h1><p><a href="/multi-login-test">Zum Multi-Login-Testformular</a></p>` : "<h1>Nicht angemeldet</h1>"
+  );
+}
+function multiLoginTestPage(user) {
+  const label = user ? `Angemeldet als ${escapeHtml(user)}` : "Nicht angemeldet";
+  return simplePage(
+    "Multi-Login-Test | Test-Replik",
+    `<h1>Multi-Login-Test</h1>
+     <div id="login-state">${label}</div>
+     <input id="title" placeholder="Titel eingeben">
+     <button id="save" type="button">Speichern</button>
+     <script>
+       document.getElementById('save').addEventListener('click', function () {
+         var title = document.getElementById('title').value || 'ohne-titel';
+         window.location.href = '/published/${encodeURIComponent(user ?? "anonymous")}/' + encodeURIComponent(title);
+       });
+     </script>`
+  );
+}
+function publishedPage(user, title) {
+  return simplePage(
+    "Ver\xF6ffentlicht | Test-Replik",
+    `<h1 class="success-title">Ver\xF6ffentlicht als ${escapeHtml(user)}</h1><p>${escapeHtml(title)}</p>`
+  );
+}
 function startReplicaServer(requestedPort = 0) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -673,6 +709,42 @@ function startReplicaServer(requestedPort = 0) {
     if (path4 === "/" || path4 === "/de" || path4 === "/de/") {
       res.writeHead(302, { location: "/de/create-model" });
       res.end();
+      return;
+    }
+    if (path4 === "/api/login") {
+      const user = (url.searchParams.get("user") ?? "").trim();
+      if (!/^[a-z0-9_-]{2,40}$/i.test(user)) {
+        sendHtml(res, 400, simplePage("Login-Fehler", "<h1>Ung\xFCltiger Testnutzer</h1>"));
+        return;
+      }
+      res.writeHead(302, {
+        location: "/whoami",
+        "set-cookie": `replica_user=${encodeURIComponent(user)}; Path=/; HttpOnly; SameSite=Lax`
+      });
+      res.end();
+      return;
+    }
+    if (path4 === "/api/logout") {
+      res.writeHead(302, {
+        location: "/whoami",
+        "set-cookie": "replica_user=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+      });
+      res.end();
+      return;
+    }
+    if (path4 === "/whoami") {
+      sendHtml(res, 200, whoamiPage(cookieUser(req)));
+      return;
+    }
+    if (path4 === "/multi-login-test") {
+      sendHtml(res, 200, multiLoginTestPage(cookieUser(req)));
+      return;
+    }
+    if (path4.startsWith("/published/")) {
+      const parts = path4.split("/").filter(Boolean);
+      const user = decodeURIComponent(parts[1] ?? "anonymous");
+      const title = decodeURIComponent(parts.slice(2).join("/") ?? "");
+      sendHtml(res, 200, publishedPage(user, title));
       return;
     }
     if (path4 === "/de/create-model" || path4 === "/create-model") {
@@ -686,12 +758,12 @@ function startReplicaServer(requestedPort = 0) {
     }
     sendHtml(res, 404, "<!doctype html><html><body><h1>404</h1></body></html>");
   });
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     server.once("error", reject);
     server.listen(requestedPort, "127.0.0.1", () => {
       const address = server.address();
       const port = typeof address === "object" && address !== null ? address.port : requestedPort;
-      resolve({
+      resolve2({
         port,
         url: `http://127.0.0.1:${port}`,
         close: () => new Promise((res) => {
@@ -871,17 +943,53 @@ var import_electron = __toESM(require_electron_stub());
 var fs = __toESM(require("fs"));
 var path = __toESM(require("path"));
 var import_crypto = require("crypto");
+
+// src/shared/types.ts
+var BUILT_IN_LANGUAGE_CODES = [
+  "de",
+  "en",
+  "es",
+  "fr",
+  "it",
+  "pt",
+  "nl",
+  "pl",
+  "cs",
+  "sk",
+  "tr",
+  "ru",
+  "uk",
+  "zh-CN",
+  "ja",
+  "ko",
+  "sv",
+  "da",
+  "fi",
+  "el"
+];
+var DEFAULT_SETTINGS = {
+  apiEnabled: false,
+  apiKey: "",
+  apiPort: 4173,
+  mcpEnabled: false,
+  mcpPort: 4174,
+  headless: false
+};
+
+// src/main/storage.ts
 var Storage = class {
   root;
   dataDir;
   datasetsDir;
   profilesDir;
+  languagesDir;
   constructor() {
     this.root = import_electron.app.getPath("userData");
     this.dataDir = path.join(this.root, "data");
     this.datasetsDir = path.join(this.root, "datasets");
     this.profilesDir = path.join(this.root, "profiles");
-    for (const d of [this.dataDir, this.datasetsDir, this.profilesDir]) {
+    this.languagesDir = path.join(this.root, "languages");
+    for (const d of [this.dataDir, this.datasetsDir, this.profilesDir, this.languagesDir]) {
       fs.mkdirSync(d, { recursive: true });
     }
   }
@@ -924,11 +1032,148 @@ var Storage = class {
   }
   deleteSite(id) {
     this.writeJson(this.sitesFile, this.listSites().filter((s) => s.id !== id));
+    if (fs.existsSync(this.loginsFile)) {
+      this.writeJson(this.loginsFile, this.listLogins().filter((login) => login.siteId !== id));
+    }
     const profile = this.profileDir(id);
     if (fs.existsSync(profile)) fs.rmSync(profile, { recursive: true, force: true });
   }
   profileDir(siteId) {
     return path.join(this.profilesDir, siteId);
+  }
+  // ---- Logins ------------------------------------------------------------
+  get loginsFile() {
+    return path.join(this.dataDir, "logins.json");
+  }
+  /**
+   * Liest alle Logins und führt beim ersten Kontakt die Alt-Migration durch:
+   * Jede bereits vorhandene Seite erhält einen „Standard-Login“, der explizit
+   * auf das frühere flache Profil profiles/<siteId> zeigt. Das Verzeichnis wird
+   * bewusst nicht verschoben, weil Chrome sonst die bestehende Session verliert.
+   */
+  listLogins() {
+    const hadFile = fs.existsSync(this.loginsFile);
+    const logins = this.readJson(this.loginsFile, []);
+    if (hadFile) return logins;
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const migrated = this.listSites().map((site) => ({
+      id: (0, import_crypto.randomUUID)(),
+      siteId: site.id,
+      name: "Standard-Login",
+      createdAt: now,
+      profilePath: site.id,
+      isDefault: true
+    }));
+    this.writeJson(this.loginsFile, migrated);
+    return migrated;
+  }
+  listLoginsForSite(siteId) {
+    return this.listLogins().filter((login) => login.siteId === siteId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+  getLogin(id) {
+    return this.listLogins().find((login) => login.id === id);
+  }
+  saveLogin(login) {
+    const all = this.listLogins();
+    const i = all.findIndex((entry) => entry.id === login.id);
+    if (i >= 0) all[i] = login;
+    else all.push(login);
+    this.writeJson(this.loginsFile, all);
+    return login;
+  }
+  /**
+   * Stellt den Standard-Login einer Seite sicher. Neben der Alt-Migration deckt
+   * das auch Sites ab, die intern direkt über storage.saveSite entstanden sind.
+   * Neu erzeugte Logins nutzen den verschachtelten Standard-Pfad.
+   */
+  ensureDefaultLogin(siteId) {
+    const site = this.getSite(siteId);
+    if (!site) return void 0;
+    const existing = this.listLoginsForSite(siteId);
+    if (existing.length > 0) return existing.find((login2) => login2.isDefault) ?? existing[0];
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const login = {
+      id: (0, import_crypto.randomUUID)(),
+      siteId,
+      name: "Standard-Login",
+      createdAt: now,
+      isDefault: true
+    };
+    const all = this.listLogins();
+    all.push(login);
+    this.writeJson(this.loginsFile, all);
+    return login;
+  }
+  getDefaultLogin(siteId) {
+    return this.ensureDefaultLogin(siteId);
+  }
+  resolveLogin(siteId, loginId) {
+    if (loginId) {
+      const login = this.getLogin(loginId);
+      return login && login.siteId === siteId ? login : void 0;
+    }
+    return this.getDefaultLogin(siteId);
+  }
+  touchLogin(id) {
+    const login = this.getLogin(id);
+    if (!login) return;
+    login.lastUsedAt = (/* @__PURE__ */ new Date()).toISOString();
+    this.saveLogin(login);
+  }
+  /** Physisches Profil-Verzeichnis eines Logins, traversal-sicher aufgelöst. */
+  loginProfileDir(login) {
+    const relative = login.profilePath ?? `${login.siteId}/${login.id}`;
+    if (path.isAbsolute(relative)) throw new Error("Ung\xFCltiger Profil-Pfad");
+    const normalized = path.normalize(relative);
+    if (normalized === ".." || normalized.startsWith(`..${path.sep}`)) {
+      throw new Error("Ung\xFCltiger Profil-Pfad");
+    }
+    const root = path.resolve(this.profilesDir);
+    const resolved = path.resolve(root, normalized);
+    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+      throw new Error("Ung\xFCltiger Profil-Pfad");
+    }
+    return resolved;
+  }
+  /**
+   * Löscht Login-Datensatz und Profil. Beim migrierten flachen Standard-Profil
+   * darf nicht einfach profiles/<siteId> rekursiv entfernt werden, weil dort
+   * inzwischen auch die Unterordner anderer Logins liegen können.
+   */
+  deleteLogin(id) {
+    const all = this.listLogins();
+    const login = all.find((entry) => entry.id === id);
+    if (!login) return;
+    const remaining = all.filter((entry) => entry.id !== id);
+    if (login.isDefault) {
+      const candidates = remaining.filter((entry) => entry.siteId === login.siteId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      if (candidates[0]) candidates[0].isDefault = true;
+    }
+    this.writeJson(this.loginsFile, remaining);
+    try {
+      const profile = this.loginProfileDir(login);
+      const siteRoot = path.resolve(this.profileDir(login.siteId));
+      if (!fs.existsSync(profile)) return;
+      if (path.resolve(profile) !== siteRoot) {
+        fs.rmSync(profile, { recursive: true, force: true });
+        return;
+      }
+      const preserve = new Set(
+        remaining.filter((entry) => entry.siteId === login.siteId).map((entry) => {
+          try {
+            return path.basename(this.loginProfileDir(entry));
+          } catch {
+            return "";
+          }
+        })
+      );
+      for (const entry of fs.readdirSync(siteRoot)) {
+        if (preserve.has(entry)) continue;
+        fs.rmSync(path.join(siteRoot, entry), { recursive: true, force: true });
+      }
+    } catch (err) {
+      console.error("Login-Profil konnte nicht vollst\xE4ndig gel\xF6scht werden:", err);
+    }
   }
   // ---- Formulare (Vorlagen) ----------------------------------------------
   get formsFile() {
@@ -1061,6 +1306,67 @@ var Storage = class {
     this.assertPlainFileName(file);
     return path.join(this.datasetDir(datasetId), file);
   }
+  // ---- Eigene Sprachpakete -----------------------------------------------
+  /** Sprachcodes werden zugleich Dateinamen — deshalb streng und traversal-sicher validieren. */
+  assertValidLanguageCode(code) {
+    const normalized = code.trim().toLowerCase();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(normalized) || normalized.length > 64) {
+      throw new Error("Ung\xFCltiger Sprachcode");
+    }
+    return normalized;
+  }
+  normalizeLanguagePackage(input) {
+    if (!input || typeof input !== "object") throw new Error("Ung\xFCltiges Sprachpaket");
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    if (!name || name.length > 100) throw new Error("Ung\xFCltiger Sprachname");
+    const code = this.assertValidLanguageCode(typeof input.code === "string" ? input.code : "");
+    if (BUILT_IN_LANGUAGE_CODES.some((builtIn) => builtIn.toLowerCase() === code)) {
+      throw new Error("Eingebaute Sprachcodes k\xF6nnen nicht \xFCberschrieben werden");
+    }
+    if (!input.keys || typeof input.keys !== "object" || Array.isArray(input.keys)) {
+      throw new Error("Ung\xFCltige \xDCbersetzungsliste");
+    }
+    const keys = {};
+    for (const [key, value] of Object.entries(input.keys)) {
+      if (typeof key !== "string" || key.length > 160 || typeof value !== "string") {
+        throw new Error("Ung\xFCltige \xDCbersetzungsliste");
+      }
+      keys[key] = value;
+    }
+    return { name, code, keys };
+  }
+  languageFile(code) {
+    return path.join(this.languagesDir, `${this.assertValidLanguageCode(code)}.json`);
+  }
+  listCustomLanguages() {
+    if (!fs.existsSync(this.languagesDir)) return [];
+    const result = [];
+    for (const file of fs.readdirSync(this.languagesDir)) {
+      if (!file.endsWith(".json")) continue;
+      const fullPath = path.join(this.languagesDir, file);
+      try {
+        const parsed = JSON.parse(fs.readFileSync(fullPath, "utf-8"));
+        const normalized = this.normalizeLanguagePackage(parsed);
+        if (path.basename(file, ".json") !== normalized.code) {
+          console.error("Sprachpaket ignoriert (Dateiname/Code passen nicht zusammen):", file);
+          continue;
+        }
+        result.push(normalized);
+      } catch (err) {
+        console.error("Sprachpaket konnte nicht gelesen werden:", file, err);
+      }
+    }
+    return result.sort((a, b) => a.name.localeCompare(b.name, "de") || a.code.localeCompare(b.code));
+  }
+  saveCustomLanguage(language) {
+    const normalized = this.normalizeLanguagePackage(language);
+    this.writeJson(this.languageFile(normalized.code), normalized);
+    return normalized;
+  }
+  deleteCustomLanguage(code) {
+    const file = this.languageFile(code);
+    if (fs.existsSync(file)) fs.rmSync(file, { force: true });
+  }
   // ---- Runs --------------------------------------------------------------
   get runsFile() {
     return path.join(this.dataDir, "runs.json");
@@ -1088,18 +1394,6 @@ var storage = new Storage();
 // src/main/server/settings.ts
 var fs2 = __toESM(require("fs"));
 var path2 = __toESM(require("path"));
-
-// src/shared/types.ts
-var DEFAULT_SETTINGS = {
-  apiEnabled: false,
-  apiKey: "",
-  apiPort: 4173,
-  mcpEnabled: false,
-  mcpPort: 4174,
-  headless: false
-};
-
-// src/main/server/settings.ts
 function settingsFile() {
   return path2.join(storage.dataDir, "settings.json");
 }
@@ -1108,7 +1402,7 @@ function sanitizePort(value, fallback) {
   if (!Number.isInteger(n) || n < 1024 || n > 65535) return fallback;
   return n;
 }
-function normalize(raw) {
+function normalize2(raw) {
   const r = raw ?? {};
   return {
     apiEnabled: r.apiEnabled === true,
@@ -1124,7 +1418,7 @@ function loadSettings() {
     const file = settingsFile();
     if (!fs2.existsSync(file)) return { ...DEFAULT_SETTINGS };
     const raw = JSON.parse(fs2.readFileSync(file, "utf-8"));
-    return normalize(raw);
+    return normalize2(raw);
   } catch (err) {
     console.error("settings.json konnte nicht gelesen werden, verwende Standardwerte:", err);
     return { ...DEFAULT_SETTINGS };
@@ -1399,6 +1693,14 @@ var CAPTURE_SCRIPT_SOURCE = `
 `;
 
 // src/main/browser/sessionManager.ts
+var LEGACY_FALLBACK_LOGIN = "legacy-flat-profile";
+function sessionKey(siteId, loginId) {
+  return `${siteId}:${loginId}`;
+}
+function siteIdFromKey(key) {
+  const index = key.indexOf(":");
+  return index >= 0 ? key.slice(0, index) : key;
+}
 var STEALTH_ARGS = [
   "--disable-blink-features=AutomationControlled",
   "--disable-features=AutomationControlled",
@@ -1434,45 +1736,72 @@ var contextInitHook = null;
 var SessionManager = class {
   sessions = /* @__PURE__ */ new Map();
   launching = /* @__PURE__ */ new Map();
-  isOpen(siteId) {
-    return this.sessions.has(siteId);
+  /**
+   * Löst den gewünschten Login auf. Gespeicherte Sites erhalten bei Bedarf
+   * automatisch ihren Standard-Login. Alte Low-Level-Tests ohne Site-Datensatz
+   * fallen auf das frühere flache Profil zurück, damit die Engine-Kompatibilität
+   * erhalten bleibt.
+   */
+  resolveProfile(siteId, loginId) {
+    if (loginId) {
+      const explicit = storage.resolveLogin(siteId, loginId);
+      if (!explicit) throw new Error(`Login nicht gefunden oder passt nicht zur Seite: ${loginId}`);
+      return { loginId: explicit.id, profileDir: storage.loginProfileDir(explicit) };
+    }
+    const fallback = storage.resolveLogin(siteId);
+    if (fallback) {
+      return { loginId: fallback.id, profileDir: storage.loginProfileDir(fallback) };
+    }
+    return { loginId: LEGACY_FALLBACK_LOGIN, profileDir: storage.profileDir(siteId) };
+  }
+  keyFor(siteId, loginId) {
+    return sessionKey(siteId, this.resolveProfile(siteId, loginId).loginId);
+  }
+  isOpen(siteId, loginId) {
+    return this.sessions.has(this.keyFor(siteId, loginId));
+  }
+  /** Für Statusanzeigen: IDs aller gerade offenen Login-Kontexte dieser Seite. */
+  openLoginIds(siteId) {
+    return [...this.sessions.values()].filter((session) => session.siteId === siteId).map((session) => session.loginId);
   }
   /**
-   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext einer Site —
+   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext eines Logins —
    * für sichtbare Interaktionen (Login, Recorder, Picker). Ein evtl. laufender
    * unsichtbarer Kontext wird dafür sauber geschlossen und sichtbar neu gestartet.
    */
-  async getContext(siteId) {
-    return this.ensureContext(siteId, true);
+  async getContext(siteId, loginId) {
+    return this.ensureContext(siteId, true, loginId);
   }
   /**
    * Zentrale Kontext-Beschaffung.
    * @param needVisible true = sichtbarer Browser zwingend (Login/Recorder/Picker);
    *                    false = Lauf-Kontext, darf je nach Einstellung headless sein
    */
-  async ensureContext(siteId, needVisible) {
-    const existing = this.sessions.get(siteId);
+  async ensureContext(siteId, needVisible, loginId) {
+    const profile = this.resolveProfile(siteId, loginId);
+    const key = sessionKey(siteId, profile.loginId);
+    const existing = this.sessions.get(key);
     if (existing) {
       if (needVisible && existing.headless) {
-        await this.close(siteId);
+        await this.close(siteId, profile.loginId);
       } else {
         return existing.context;
       }
     }
-    const pending = this.launching.get(siteId);
+    const pending = this.launching.get(key);
     if (pending) return (await pending).context;
     const headless = needVisible ? false : loadSettings().headless;
-    const launchPromise = this.launch(siteId, headless);
-    this.launching.set(siteId, launchPromise);
+    const launchPromise = this.launch(siteId, profile, headless);
+    this.launching.set(key, launchPromise);
     try {
       const session = await launchPromise;
       return session.context;
     } finally {
-      this.launching.delete(siteId);
+      this.launching.delete(key);
     }
   }
-  async launch(siteId, headless) {
-    const profileDir = storage.profileDir(siteId);
+  async launch(siteId, profile, headless) {
+    const profileDir = profile.profileDir;
     const doLaunch = () => import_playwright_core.chromium.launchPersistentContext(profileDir, {
       channel: "chrome",
       // echtes installiertes Chrome verwenden
@@ -1500,12 +1829,13 @@ var SessionManager = class {
     }
     await context.addInitScript(CAPTURE_SCRIPT_SOURCE);
     if (contextInitHook) {
-      await contextInitHook(context, siteId).catch(
+      await contextInitHook(context, siteId, profile.loginId).catch(
         (err) => console.error("contextInitHook Fehler:", err)
       );
     }
-    const session = { siteId, context, pages: /* @__PURE__ */ new Set(), headless };
-    this.sessions.set(siteId, session);
+    const key = sessionKey(siteId, profile.loginId);
+    const session = { siteId, loginId: profile.loginId, key, context, pages: /* @__PURE__ */ new Set(), headless };
+    this.sessions.set(key, session);
     const trackPage = (page) => {
       session.pages.add(page);
       page.on("close", () => session.pages.delete(page));
@@ -1513,14 +1843,14 @@ var SessionManager = class {
     for (const page of context.pages()) trackPage(page);
     context.on("page", trackPage);
     context.on("close", () => {
-      this.sessions.delete(siteId);
+      if (this.sessions.get(key) === session) this.sessions.delete(key);
     });
     return session;
   }
   /** Gibt eine nutzbare Page zurück: bevorzugt einen leeren Tab, sonst die zuletzt offene */
-  async getPage(siteId) {
-    const context = await this.getContext(siteId);
-    const session = this.sessions.get(siteId);
+  async getPage(siteId, loginId) {
+    const context = await this.getContext(siteId, loginId);
+    const session = this.sessions.get(this.keyFor(siteId, loginId));
     const open = [...session.pages].filter((p) => !p.isClosed());
     if (open.length > 0) {
       const blank = open.find((p) => isBlankPage(p));
@@ -1535,9 +1865,10 @@ var SessionManager = class {
    * Einzigartig am Run-Pfad: Hier greift der Headless-Modus, sofern in den
    * Einstellungen aktiviert und der Browser nicht bereits läuft.
    */
-  async newPage(siteId) {
-    const context = await this.ensureContext(siteId, false);
-    const session = this.sessions.get(siteId);
+  async newPage(siteId, loginId) {
+    const context = await this.ensureContext(siteId, false, loginId);
+    const key = this.keyFor(siteId, loginId);
+    const session = this.sessions.get(key);
     if (session) {
       const open = [...session.pages].filter((p) => !p.isClosed());
       if (open.length > 1) {
@@ -1550,23 +1881,33 @@ var SessionManager = class {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (/new tab|closed|crash|target/i.test(message)) {
-        this.sessions.delete(siteId);
-        const fresh = await this.getContext(siteId);
+        this.sessions.delete(key);
+        const fresh = await this.ensureContext(siteId, false, loginId);
         return fresh.newPage();
       }
       throw err;
     }
   }
-  async close(siteId) {
-    const session = this.sessions.get(siteId);
+  async close(siteId, loginId) {
+    const key = this.keyFor(siteId, loginId);
+    const session = this.sessions.get(key);
     if (session) {
       await session.context.close().catch(() => void 0);
-      this.sessions.delete(siteId);
+      this.sessions.delete(key);
+    }
+  }
+  /** Schließt alle Login-Kontexte einer Seite (z. B. vor dem Löschen). */
+  async closeAllForSite(siteId) {
+    const keys = [...this.sessions.keys()].filter((key) => siteIdFromKey(key) === siteId);
+    for (const key of keys) {
+      const session = this.sessions.get(key);
+      if (session) await this.close(session.siteId, session.loginId);
     }
   }
   async closeAll() {
-    for (const siteId of [...this.sessions.keys()]) {
-      await this.close(siteId);
+    const sessions = [...this.sessions.values()];
+    for (const session of sessions) {
+      await this.close(session.siteId, session.loginId);
     }
   }
   /**
@@ -1575,19 +1916,19 @@ var SessionManager = class {
    * Kontext nicht läuft, wird nur das Profil-Verzeichnis auf eine
    * Cookie-Datenbank geprüft. Das ist keine Garantie, aber ein Indikator.
    */
-  async hasSessionCookies(siteId, baseUrl) {
+  async hasSessionCookies(siteId, baseUrl, loginId) {
     try {
-      const session = this.sessions.get(siteId);
+      const profile = this.resolveProfile(siteId, loginId);
+      const session = this.sessions.get(sessionKey(siteId, profile.loginId));
       if (session) {
         const cookies = await session.context.cookies(baseUrl);
         return cookies.length > 0;
       }
       const fs4 = await import("fs");
       const path4 = await import("path");
-      const profile = storage.profileDir(siteId);
       const candidates = [
-        path4.join(profile, "Default", "Network", "Cookies"),
-        path4.join(profile, "Default", "Cookies")
+        path4.join(profile.profileDir, "Default", "Network", "Cookies"),
+        path4.join(profile.profileDir, "Default", "Cookies")
       ];
       return candidates.some((p) => {
         try {
@@ -1776,6 +2117,7 @@ async function resolveFileInput(page, ref, timeout) {
   throw new Error("Kein Datei-Upload-Feld (input[type=file]) gefunden");
 }
 async function runFlow(dataset, siteId, flow, opts, cb) {
+  const login = storage.resolveLogin(siteId, opts.loginId);
   const run = {
     id: newId(),
     datasetId: dataset.id,
@@ -1784,6 +2126,8 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
     siteName: "",
     flowId: flow.id,
     flowName: flow.name,
+    loginId: login?.id,
+    loginName: login?.name,
     status: "running",
     startedAt: (/* @__PURE__ */ new Date()).toISOString(),
     captured: {},
@@ -1802,8 +2146,9 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
     cb.onUpdate({ ...run, log: [...run.log] });
   };
   try {
-    page = await sessionManager.newPage(siteId);
+    page = await sessionManager.newPage(siteId, opts.loginId);
     page.setDefaultTimeout(stepTimeout);
+    if (login) storage.touchLogin(login.id);
     if (flow.startUrl) {
       await page.goto(flow.startUrl, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch((err) => {
         run.log.push({
@@ -2386,10 +2731,10 @@ async function main() {
     await server.close();
     process.exit(1);
   }
-  console.log("=== Schleife: 10 schnelle Durchl\xE4ufe ===");
+  const LOOPS = Number(process.env.REPLICA_LOOPS || 10);
+  console.log(`=== Schleife: ${LOOPS} schnelle Durchl\xE4ufe ===`);
   let green = 0;
   const results = [];
-  const LOOPS = Number(process.env.REPLICA_LOOPS || 10);
   for (let i = 1; i <= LOOPS; i++) {
     const started = Date.now();
     const run = await runFlow(dataset, "replica-test-site", flow, { autoSubmit: true, stepTimeoutMs: 8e3 }, cbs(false));
@@ -2398,14 +2743,14 @@ async function main() {
     results.push(ok);
     const secs = ((Date.now() - started) / 1e3).toFixed(1);
     if (ok) {
-      console.log(`  Lauf ${i}/10: GR\xDCN (${secs}s) \u2014 ${run.captured.resultUrl ?? run.resultUrl ?? ""}`);
+      console.log(`  Lauf ${i}/${LOOPS}: GR\xDCN (${secs}s) \u2014 ${run.captured.resultUrl ?? run.resultUrl ?? ""}`);
     } else {
-      console.log(`  Lauf ${i}/10: ROT (${secs}s) \u2014 Status ${run.status}: ${run.errorMessage?.slice(0, 160) ?? "?"}`);
+      console.log(`  Lauf ${i}/${LOOPS}: ROT (${secs}s) \u2014 Status ${run.status}: ${run.errorMessage?.slice(0, 160) ?? "?"}`);
     }
   }
   console.log("\n=== ERGEBNIS ===");
   console.log(`Referenz-Durchlauf: ${firstRun.green ? "GR\xDCN" : "ROT"}`);
-  console.log(`Schleife: ${green}/10 gr\xFCn  [${results.map((r) => r ? "+" : "-").join(" ")}]`);
+  console.log(`Schleife: ${green}/${LOOPS} gr\xFCn  [${results.map((r) => r ? "+" : "-").join(" ")}]`);
   await sessionManager.closeAll().catch(() => void 0);
   await server.close();
   process.exit(firstRun.green && green === Number(process.env.REPLICA_LOOPS || 10) ? 0 : 1);

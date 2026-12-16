@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import type { Dataset, Flow, FormFieldDef, FormTemplate, PublishRun, RunStatus, Site } from '@shared/types';
+import type { Dataset, Flow, FormFieldDef, FormTemplate, PublishRun, RunStatus, Site, SiteLogin } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, EmptyState, ErrorBox, Spinner } from '../components';
 import { clearDirtyGuard, setDirtyGuard } from '../dirtyGuard';
@@ -11,10 +11,16 @@ interface FlowTarget {
   flow: Flow;
 }
 
+interface LoginTarget extends FlowTarget {
+  login: SiteLogin;
+}
+
 interface TargetRunState {
   key: string;
   siteId: string;
   flowId: string;
+  loginId?: string;
+  loginName?: string;
   siteName: string;
   flowName: string;
   totalSteps: number;
@@ -26,6 +32,8 @@ interface TargetRunState {
 interface PublishSessionTarget {
   siteId: string;
   flowId: string;
+  loginId?: string;
+  loginName?: string;
   siteName: string;
   flowName: string;
   totalSteps: number;
@@ -55,8 +63,32 @@ const WIZARD_STEPS: Array<{ step: WizardStep; labelKey: TranslationKey }> = [
   { step: 4, labelKey: 'publish.wizard.send' },
 ];
 
-function runKey(datasetId: string, siteId: string, flowId: string): string {
-  return `${datasetId}:${siteId}:${flowId}`;
+function runKey(datasetId: string, siteId: string, flowId: string, loginId?: string): string {
+  return `${datasetId}:${siteId}:${flowId}:${loginId ?? ''}`;
+}
+
+/** Expandiert die Seitenauswahl auf konkrete Läufe: ein Login oder alle Logins pro Seite. */
+function expandTargetsWithLogins(
+  targets: FlowTarget[],
+  logins: SiteLogin[],
+  loginChoices: Record<string, string>,
+  allLogins: Record<string, boolean>,
+): LoginTarget[] {
+  const expanded: LoginTarget[] = [];
+  for (const target of targets) {
+    const siteLogins = logins.filter((login) => login.siteId === target.site.id);
+    if (siteLogins.length === 0) continue;
+    if (allLogins[target.site.id]) {
+      for (const login of siteLogins) expanded.push({ ...target, login });
+      continue;
+    }
+    const chosen =
+      siteLogins.find((login) => login.id === loginChoices[target.site.id]) ??
+      siteLogins.find((login) => login.isDefault) ??
+      siteLogins[0];
+    expanded.push({ ...target, login: chosen });
+  }
+  return expanded;
 }
 
 function statusBadge(status: RunStatus) {
@@ -204,9 +236,11 @@ function inferredTotalSteps(run: PublishRun, sites: Site[]): number {
 function targetRunStateFromRun(run: PublishRun, sites: Site[]): TargetRunState {
   const { site, flow } = locateRunFlow(run, sites);
   return {
-    key: runKey(run.datasetId, run.siteId, run.flowId),
+    key: runKey(run.datasetId, run.siteId, run.flowId, run.loginId),
     siteId: run.siteId,
     flowId: run.flowId,
+    loginId: run.loginId,
+    loginName: run.loginName,
     siteName: site?.name ?? run.siteName,
     flowName: flow?.name ?? run.flowName,
     totalSteps: inferredTotalSteps(run, sites),
@@ -227,6 +261,7 @@ function dedupeTargetRuns(entries: TargetRunState[]): TargetRunState[] {
 
 function runBelongsToSessionTarget(run: PublishRun, session: PublishSession, target: PublishSessionTarget): boolean {
   if (run.datasetId !== session.datasetId || run.siteId !== target.siteId || run.flowId !== target.flowId) return false;
+  if (target.loginId && run.loginId !== target.loginId) return false;
   const startedAtMs = Date.parse(run.startedAt);
   // Kleine Toleranz, damit die Zuordnung nicht an Millisekunden oder Uhr-Korrekturen scheitert.
   return Number.isFinite(startedAtMs) && startedAtMs >= session.startedAtMs - 1000;
@@ -251,9 +286,11 @@ function targetRunStateForSessionTarget(
   }
 
   return {
-    key: runKey(session.datasetId, target.siteId, target.flowId),
+    key: runKey(session.datasetId, target.siteId, target.flowId, target.loginId),
     siteId: target.siteId,
     flowId: target.flowId,
+    loginId: target.loginId,
+    loginName: target.loginName,
     siteName: target.siteName,
     flowName: target.flowName,
     totalSteps: target.totalSteps,
@@ -309,6 +346,7 @@ export function PublishView({ nav }: ViewProps) {
   const [forms, setForms] = useState<FormTemplate[]>([]);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
+  const [logins, setLogins] = useState<SiteLogin[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
@@ -324,6 +362,8 @@ export function PublishView({ nav }: ViewProps) {
 
   const [selectedSites, setSelectedSites] = useState<Record<string, boolean>>({});
   const [flowChoices, setFlowChoices] = useState<Record<string, string>>({});
+  const [loginChoices, setLoginChoices] = useState<Record<string, string>>({});
+  const [allLogins, setAllLogins] = useState<Record<string, boolean>>({});
   const [publishing, setPublishing] = useState(false);
   const [targetRuns, setTargetRuns] = useState<TargetRunState[]>([]);
 
@@ -396,11 +436,20 @@ export function PublishView({ nav }: ViewProps) {
 
     const nextSelectedSites: Record<string, boolean> = {};
     const nextFlowChoices: Record<string, string> = {};
+    const nextLoginChoices: Record<string, string> = {};
+    const loginIdsBySite = new Map<string, Set<string>>();
+    const rememberLogin = (siteId: string, loginId?: string) => {
+      if (!loginId) return;
+      nextLoginChoices[siteId] = loginId;
+      if (!loginIdsBySite.has(siteId)) loginIdsBySite.set(siteId, new Set());
+      loginIdsBySite.get(siteId)!.add(loginId);
+    };
     for (const run of activeRuns) {
       const { site, flow } = locateRunFlow(run, siteList);
       if (!site || !flow) continue;
       nextSelectedSites[site.id] = true;
       nextFlowChoices[site.id] = flow.id;
+      rememberLogin(site.id, run.loginId);
     }
     if (session) {
       for (const target of session.targets) {
@@ -409,10 +458,17 @@ export function PublishView({ nav }: ViewProps) {
         if (!site || !flow) continue;
         nextSelectedSites[site.id] = true;
         nextFlowChoices[site.id] = flow.id;
+        rememberLogin(site.id, target.loginId);
       }
+    }
+    const nextAllLogins: Record<string, boolean> = {};
+    for (const [siteId, ids] of loginIdsBySite) {
+      if (ids.size > 1) nextAllLogins[siteId] = true;
     }
     setSelectedSites(nextSelectedSites);
     setFlowChoices(nextFlowChoices);
+    setLoginChoices(nextLoginChoices);
+    setAllLogins(nextAllLogins);
     setWizardStep(4);
   };
 
@@ -425,10 +481,11 @@ export function PublishView({ nav }: ViewProps) {
         // listForms zuerst: Bei der Migration alter gespeicherter Daten vergibt
         // der Main-Prozess dort formIds. Erst danach die Daten einlesen.
         const formList = await window.multifile.listForms();
-        const [datasetList, siteList, runList] = await Promise.all([
+        const [datasetList, siteList, runList, loginList] = await Promise.all([
           window.multifile.listDatasets(),
           window.multifile.listSites(),
           window.multifile.listRuns(),
+          window.multifile.listLogins(),
         ]);
         if (cancelled) return;
 
@@ -437,6 +494,7 @@ export function PublishView({ nav }: ViewProps) {
         setForms(formList);
         setDatasets(datasetList);
         setSites(siteList);
+        setLogins(loginList);
         sitesRef.current = siteList;
 
         const sessionSnapshot = activePublishSession;
@@ -488,7 +546,7 @@ export function PublishView({ nav }: ViewProps) {
 
   useEffect(() => {
     return window.multifile.onRunUpdate((run) => {
-      const key = runKey(run.datasetId, run.siteId, run.flowId);
+      const key = runKey(run.datasetId, run.siteId, run.flowId, run.loginId);
       setTargetRuns((prev) => {
         let changed = false;
         const next = prev.map((entry) => {
@@ -534,6 +592,11 @@ export function PublishView({ nav }: ViewProps) {
     }
     return targets;
   }, [sites, selectedSites, flowChoices]);
+
+  const executionTargets = useMemo(
+    () => expandTargetsWithLogins(selectedTargets, logins, loginChoices, allLogins),
+    [selectedTargets, logins, loginChoices, allLogins],
+  );
 
   const hasBlockingTargetRuns = targetRuns.some(
     (entry) => isActiveRunStatus(entry.status) || entry.status === 'pending',
@@ -706,6 +769,15 @@ export function PublishView({ nav }: ViewProps) {
         if (existing && site.flows.some((flow) => flow.id === existing)) return prev;
         return { ...prev, [site.id]: site.flows[0].id };
       });
+      const siteLogins = logins.filter((login) => login.siteId === site.id);
+      const fallbackLogin = siteLogins.find((login) => login.isDefault) ?? siteLogins[0];
+      if (fallbackLogin) {
+        setLoginChoices((prev) => (
+          prev[site.id] && siteLogins.some((login) => login.id === prev[site.id])
+            ? prev
+            : { ...prev, [site.id]: fallbackLogin.id }
+        ));
+      }
     }
     setStepHint(null);
   };
@@ -713,6 +785,18 @@ export function PublishView({ nav }: ViewProps) {
   const chooseFlow = (siteId: string, flowId: string) => {
     if (inputsLocked) return;
     setFlowChoices((prev) => ({ ...prev, [siteId]: flowId }));
+    setStepHint(null);
+  };
+
+  const chooseLogin = (siteId: string, loginId: string) => {
+    if (inputsLocked) return;
+    setLoginChoices((prev) => ({ ...prev, [siteId]: loginId }));
+    setStepHint(null);
+  };
+
+  const toggleAllLogins = (siteId: string, checked: boolean) => {
+    if (inputsLocked) return;
+    setAllLogins((prev) => ({ ...prev, [siteId]: checked }));
     setStepHint(null);
   };
 
@@ -782,6 +866,10 @@ export function PublishView({ nav }: ViewProps) {
         setStepHint(t('publish.selectTargetFirst'));
         return;
       }
+      if (executionTargets.length === 0) {
+        setStepHint(t('publish.noLogins'));
+        return;
+      }
       setWizardStep(4);
     }
   };
@@ -813,6 +901,12 @@ export function PublishView({ nav }: ViewProps) {
       return;
     }
 
+    if (executionTargets.length === 0) {
+      setStepHint(t('publish.noLogins'));
+      setWizardStep(3);
+      return;
+    }
+
     if (publishingRef.current || hasBlockingTargetRuns) return;
     publishingRef.current = true;
 
@@ -821,22 +915,26 @@ export function PublishView({ nav }: ViewProps) {
       datasetId,
       formId: selectedForm.id,
       startedAtMs: Date.now(),
-      targets: selectedTargets.map((target) => ({
+      targets: executionTargets.map((target) => ({
         siteId: target.site.id,
         flowId: target.flow.id,
         siteName: target.site.name,
         flowName: target.flow.name,
         totalSteps: target.flow.steps.length,
+        loginId: target.login.id,
+        loginName: target.login.name,
       })),
     };
     activePublishSession = session;
 
-    const initialRuns = selectedTargets.map<TargetRunState>((target) => ({
-      key: runKey(datasetId, target.site.id, target.flow.id),
+    const initialRuns = executionTargets.map<TargetRunState>((target) => ({
+      key: runKey(datasetId, target.site.id, target.flow.id, target.login.id),
       siteId: target.site.id,
       flowId: target.flow.id,
       siteName: target.site.name,
       flowName: target.flow.name,
+      loginId: target.login.id,
+      loginName: target.login.name,
       totalSteps: target.flow.steps.length,
       status: 'pending',
     }));
@@ -847,13 +945,14 @@ export function PublishView({ nav }: ViewProps) {
 
     try {
       // Wichtig: bewusst sequentiell — pro Ziel wird der vorherige Lauf vollständig abgewartet.
-      for (const target of selectedTargets) {
-        const key = runKey(datasetId, target.site.id, target.flow.id);
+      for (const target of executionTargets) {
+        const key = runKey(datasetId, target.site.id, target.flow.id, target.login.id);
         updateTargetRun(key, (entry) => ({ ...entry, status: 'running' }));
         try {
           const finishedRun = await window.multifile.runFlow(datasetId, target.site.id, target.flow.id, {
             autoSubmit: false,
             keepOpen: true,
+            loginId: target.login.id,
           });
           updateTargetRun(key, (entry) => ({
             ...entry,
@@ -894,7 +993,7 @@ export function PublishView({ nav }: ViewProps) {
     !inputsLocked &&
     !!selectedForm &&
     !!activeDataset &&
-    selectedTargets.length > 0 &&
+    executionTargets.length > 0 &&
     !missingField;
 
   const goToForms = () => {
@@ -1156,6 +1255,12 @@ export function PublishView({ nav }: ViewProps) {
                   const chosenFlowId = flowChoices[site.id];
                   const chosenFlow = site.flows.find((flow) => flow.id === chosenFlowId) ?? site.flows[0];
                   const hasFlows = site.flows.length > 0;
+                  const siteLogins = logins.filter((login) => login.siteId === site.id);
+                  const chosenLogin =
+                    siteLogins.find((login) => login.id === loginChoices[site.id]) ??
+                    siteLogins.find((login) => login.isDefault) ??
+                    siteLogins[0];
+                  const useAllLogins = !!allLogins[site.id];
                   return (
                     <div className="card" key={site.id}>
                       <label className="flex-center gap-8 wrap">
@@ -1167,6 +1272,7 @@ export function PublishView({ nav }: ViewProps) {
                         />
                         <span className="card-title">{site.name}</span>
                         <Badge color={hasFlows ? 'blue' : undefined}>{flowCountLabel(site.flows.length)}</Badge>
+                        <Badge color="blue">{tp('count.login', siteLogins.length)}</Badge>
                         <span className="faint">{site.baseUrl}</span>
                       </label>
 
@@ -1212,6 +1318,44 @@ export function PublishView({ nav }: ViewProps) {
                           </div>
                         </div>
                       )}
+
+                      {hasFlows && (
+                        <div className="mt-8" style={{ paddingLeft: 26, maxWidth: 620 }}>
+                          {siteLogins.length === 0 ? (
+                            <div style={{ color: 'var(--amber)' }}>{t('publish.noLogins')}</div>
+                          ) : (
+                            <>
+                              <div className="field" style={{ marginBottom: 8 }}>
+                                <label>{t('publish.loginForSite')}</label>
+                                <select
+                                  className="select"
+                                  value={chosenLogin?.id ?? ''}
+                                  disabled={inputsLocked || !selected || useAllLogins}
+                                  onChange={(event) => chooseLogin(site.id, event.target.value)}
+                                >
+                                  {siteLogins.map((login) => (
+                                    <option key={login.id} value={login.id}>
+                                      {login.name}{login.isDefault ? ` · ${t('logins.defaultBadge')}` : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <label className="flex-center gap-8" style={{ alignItems: 'flex-start' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={useAllLogins}
+                                  disabled={inputsLocked || !selected}
+                                  onChange={(event) => toggleAllLogins(site.id, event.target.checked)}
+                                />
+                                <span>
+                                  {t('publish.allLogins')}
+                                  <div className="hint">{t('publish.allLoginsHint')}</div>
+                                </span>
+                              </label>
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })
@@ -1230,7 +1374,7 @@ export function PublishView({ nav }: ViewProps) {
                       {t('publish.ready.summary', {
                         form: selectedForm?.name ?? t('common.notSelected'),
                         entry: activeDataset?.title.trim() || t('common.notSelected'),
-                        targets: targetCountLabel(selectedTargets.length),
+                        targets: staticTp('count.run', executionTargets.length),
                       })}
                     </div>
                   </div>
@@ -1239,13 +1383,13 @@ export function PublishView({ nav }: ViewProps) {
                   </Badge>
                 </div>
 
-                {selectedTargets.length > 0 && (
+                {executionTargets.length > 0 && (
                   <div className="mt-8">
                     <div className="faint mb-8">{t('publish.ready.targets')}</div>
                     <div className="flex wrap gap-8">
-                      {selectedTargets.map((target) => (
-                        <span className="tag-chip" key={`${target.site.id}:${target.flow.id}`}>
-                          {target.site.name} — {target.flow.name}
+                      {executionTargets.map((target) => (
+                        <span className="tag-chip" key={`${target.site.id}:${target.flow.id}:${target.login.id}`}>
+                          {target.site.name} — {target.flow.name} · {target.login.name}
                         </span>
                       ))}
                     </div>
@@ -1332,6 +1476,7 @@ export function PublishView({ nav }: ViewProps) {
                       <div>
                         <div className="card-title">
                           {entry.siteName} — {entry.flowName}
+                          {entry.loginName ? ` · ${entry.loginName}` : ''}
                         </div>
                         <div className="card-meta">
                           {t('common.step')}{progress}/{entry.totalSteps}

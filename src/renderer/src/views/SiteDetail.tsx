@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Flow, Site, SiteSessionStatus } from '@shared/types';
+import type { Flow, Site, SiteLogin, SiteSessionStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { setDirtyGuard, clearDirtyGuard } from '../dirtyGuard';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
@@ -67,8 +67,18 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [openingLogin, setOpeningLogin] = useState(false);
+  const [openingLoginId, setOpeningLoginId] = useState<string | 'default' | null>(null);
   const [closingBrowser, setClosingBrowser] = useState(false);
+
+  const [logins, setLogins] = useState<SiteLogin[]>([]);
+  const [loginsLoading, setLoginsLoading] = useState(true);
+  const [loginModalMode, setLoginModalMode] = useState<'create' | 'rename' | null>(null);
+  const [editingLogin, setEditingLogin] = useState<SiteLogin | null>(null);
+  const [loginName, setLoginName] = useState('');
+  const [loginModalError, setLoginModalError] = useState<string | null>(null);
+  const [savingLogin, setSavingLogin] = useState(false);
+  const [loginToDelete, setLoginToDelete] = useState<SiteLogin | null>(null);
+  const [deletingLogin, setDeletingLogin] = useState(false);
 
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
@@ -101,6 +111,8 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
     setSite(null);
     setStatus(null);
     setStatusLoading(true);
+    setLogins([]);
+    setLoginsLoading(true);
     setNotes('');
     setNotesSaved(false);
 
@@ -121,6 +133,19 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         }
       } finally {
         if (!cancelled) setLoading(false);
+      }
+    }
+
+    async function loadLogins() {
+      try {
+        const nextLogins = await window.multifile.listLogins(siteId);
+        if (!cancelled) setLogins(nextLogins);
+      } catch (err) {
+        if (!cancelled && !siteLoadFailed) {
+          setError(t('errors.loginsLoad', { error: errorMessage(err) }));
+        }
+      } finally {
+        if (!cancelled) setLoginsLoading(false);
       }
     }
 
@@ -145,6 +170,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
     }
 
     void loadSite();
+    void loadLogins();
     void loadStatus();
     return () => {
       cancelled = true;
@@ -182,17 +208,25 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
     }
   }
 
-  async function handleOpenLogin() {
-    if (openingLogin) return;
-    setOpeningLogin(true);
+  async function refreshLogins() {
+    try {
+      setLogins(await window.multifile.listLogins(siteId));
+    } catch (err) {
+      setError(t('errors.loginsLoad', { error: errorMessage(err) }));
+    }
+  }
+
+  async function handleOpenLogin(loginId?: string) {
+    if (openingLoginId) return;
+    setOpeningLoginId(loginId ?? 'default');
     setError(null);
     try {
-      await window.multifile.openLogin(siteId);
-      await refreshSessionStatus();
+      await window.multifile.openLogin(siteId, loginId);
+      await Promise.all([refreshSessionStatus(), refreshLogins()]);
     } catch (err) {
       setError(t('errors.loginOpen', { error: errorMessage(err) }));
     } finally {
-      setOpeningLogin(false);
+      setOpeningLoginId(null);
     }
   }
 
@@ -207,6 +241,66 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       setError(t('errors.browserClose', { error: errorMessage(err) }));
     } finally {
       setClosingBrowser(false);
+    }
+  }
+
+  function openCreateLoginModal() {
+    setLoginModalMode('create');
+    setEditingLogin(null);
+    setLoginName('');
+    setLoginModalError(null);
+  }
+
+  function openRenameLoginModal(login: SiteLogin) {
+    setLoginModalMode('rename');
+    setEditingLogin(login);
+    setLoginName(login.name);
+    setLoginModalError(null);
+  }
+
+  async function submitLoginModal() {
+    if (!loginModalMode || savingLogin) return;
+    const name = loginName.trim();
+    if (!name) {
+      setLoginModalError(t('validation.loginNameRequired'));
+      return;
+    }
+    setSavingLogin(true);
+    setLoginModalError(null);
+    try {
+      if (loginModalMode === 'create') {
+        await window.multifile.createLogin(siteId, { name });
+      } else if (editingLogin) {
+        await window.multifile.renameLogin(editingLogin.id, name);
+      }
+      await refreshLogins();
+      setLoginModalMode(null);
+      setEditingLogin(null);
+    } catch (err) {
+      setLoginModalError(
+        loginModalMode === 'create'
+          ? t('errors.loginCreate', { error: errorMessage(err) })
+          : t('errors.loginRename', { error: errorMessage(err) }),
+      );
+    } finally {
+      setSavingLogin(false);
+    }
+  }
+
+  async function confirmDeleteLogin() {
+    const target = loginToDelete;
+    if (!target || deletingLogin) return;
+    setDeletingLogin(true);
+    setError(null);
+    try {
+      await window.multifile.deleteLogin(target.id);
+      await Promise.all([refreshLogins(), refreshSessionStatus()]);
+      setLoginToDelete(null);
+    } catch (err) {
+      setLoginToDelete(null);
+      setError(t('errors.loginDelete', { error: errorMessage(err) }));
+    } finally {
+      setDeletingLogin(false);
     }
   }
 
@@ -408,9 +502,9 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         <div className="actions">
           <button className="btn" onClick={openEditModal}>
             {t('common.edit')}</button>
-          <button className="btn primary" onClick={() => void handleOpenLogin()} disabled={openingLogin}>
-            {openingLogin && <Spinner />}
-            {openingLogin ? t('siteDetail.openingLogin') : t('siteDetail.openLogin')}
+          <button className="btn primary" onClick={() => void handleOpenLogin()} disabled={openingLoginId !== null}>
+            {openingLoginId === 'default' && <Spinner />}
+            {openingLoginId === 'default' ? t('siteDetail.openingLogin') : t('siteDetail.openLogin')}
           </button>
           <button
             className="btn"
@@ -488,12 +582,73 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
           <div className="flex-between gap-16 wrap">
             <div className="grow">
               {t('siteDetail.loginWarning')}</div>
-            <button className="btn primary" onClick={() => void handleOpenLogin()} disabled={openingLogin}>
-              {openingLogin && <Spinner />}
+            <button className="btn primary" onClick={() => void handleOpenLogin()} disabled={openingLoginId !== null}>
+              {openingLoginId === 'default' && <Spinner />}
               {t('siteDetail.loginNow')}</button>
           </div>
         </div>
       )}
+
+      <div className="card mt-24">
+        <div className="card-header">
+          <div>
+            <div className="card-title">{t('logins.title')}</div>
+            <div className="card-meta">{t('logins.subtitle')}</div>
+          </div>
+          <button className="btn primary" onClick={openCreateLoginModal}>
+            {t('logins.new')}</button>
+        </div>
+
+        {loginsLoading ? (
+          <div className="flex-center gap-8 mt-16">
+            <Spinner />
+            <span className="muted">{t('common.loading')}</span>
+          </div>
+        ) : logins.length === 0 ? (
+          <div className="faint mt-16">—</div>
+        ) : (
+          <div className="mt-16">
+            {logins.map((login, index) => (
+              <div
+                key={login.id}
+                className="flex-between gap-16 wrap"
+                style={{ padding: '12px 0', borderTop: index === 0 ? 'none' : '1px solid var(--line)' }}
+              >
+                <div className="grow">
+                  <div className="flex-center gap-8 wrap">
+                    <strong>{login.name}</strong>
+                    {login.isDefault && <Badge color="blue">{t('logins.defaultBadge')}</Badge>}
+                  </div>
+                  <div className="faint mt-8">
+                    {login.lastUsedAt
+                      ? t('logins.lastUsed', { date: formatDate(login.lastUsedAt) })
+                      : t('logins.lastUsedNever')}
+                  </div>
+                </div>
+                <div className="card-actions">
+                  <button
+                    className="btn small primary"
+                    onClick={() => void handleOpenLogin(login.id)}
+                    disabled={openingLoginId !== null}
+                  >
+                    {openingLoginId === login.id && <Spinner />}
+                    {openingLoginId === login.id ? t('siteDetail.openingLogin') : t('siteDetail.loginNow')}
+                  </button>
+                  <button className="btn small" onClick={() => openRenameLoginModal(login)}>
+                    {t('common.edit')}</button>
+                  <button
+                    className="btn small danger"
+                    onClick={() => setLoginToDelete(login)}
+                    disabled={logins.length <= 1}
+                    title={logins.length <= 1 ? t('logins.lastDeleteHint') : undefined}
+                  >
+                    {t('common.delete')}</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="flex-between mt-24 mb-8">
         <h3 className="section-title" style={{ margin: 0 }}>
@@ -546,6 +701,44 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
             </div>
           </div>
         ))
+      )}
+
+      {loginModalMode && (
+        <Modal
+          title={loginModalMode === 'create' ? t('logins.createTitle') : t('logins.renameTitle')}
+          onClose={() => {
+            if (!savingLogin) {
+              setLoginModalMode(null);
+              setEditingLogin(null);
+            }
+          }}
+          footer={
+            <>
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  setLoginModalMode(null);
+                  setEditingLogin(null);
+                }}
+                disabled={savingLogin}
+              >
+                {t('common.cancel')}</button>
+              <button className="btn primary" onClick={() => void submitLoginModal()} disabled={savingLogin}>
+                {savingLogin && <Spinner />}
+                {savingLogin ? t('common.saving') : t('common.save')}</button>
+            </>
+          }
+        >
+          {loginModalError && <ErrorBox message={loginModalError} onClose={() => setLoginModalError(null)} />}
+          <Field label={t('sites.name')}>
+            <input
+              className="input"
+              value={loginName}
+              onChange={(e) => setLoginName(e.target.value)}
+              autoFocus
+            />
+          </Field>
+        </Modal>
       )}
 
       {editOpen && (
@@ -630,6 +823,17 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
             />
           </Field>
         </Modal>
+      )}
+
+      {loginToDelete && (
+        <ConfirmDialog
+          title={t('logins.deleteTitle')}
+          message={t('confirm.deleteLogin', { name: loginToDelete.name })}
+          confirmLabel={deletingLogin ? t('common.deleting') : t('common.delete')}
+          danger
+          onConfirm={() => void confirmDeleteLogin()}
+          onCancel={() => setLoginToDelete(null)}
+        />
       )}
 
       {flowToDelete && (

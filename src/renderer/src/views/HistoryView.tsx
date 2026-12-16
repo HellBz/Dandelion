@@ -276,6 +276,11 @@ export function HistoryView(_props: ViewProps) {
                       <td>{run.datasetTitle}</td>
                       <td>
                         {run.siteName} — {run.flowName}
+                        {run.loginName && (
+                          <div className="faint" style={{ fontSize: 12 }}>
+                            {t('logins.label')}: {run.loginName}
+                          </div>
+                        )}
                       </td>
                       <td>{statusBadge(run.status)}</td>
                       <td>
