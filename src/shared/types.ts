@@ -71,9 +71,13 @@ export type ValueSource =
   | { kind: 'fixed'; value: string }
   | { kind: 'prompt'; promptLabel: string };
 
+/** Dateiart eines Eintrags — wird u. a. für gezielte Upload-Slots benutzt */
+export type DatasetFileKind = 'image' | 'model' | 'gcode' | 'other';
+
 export type FileSource =
   | { kind: 'datasetImages' }
   | { kind: 'datasetFiles' }
+  | { kind: 'datasetKind'; fileKind: DatasetFileKind }
   | { kind: 'fixedFiles'; paths: string[] };
 
 // ---------------------------------------------------------------------------
@@ -95,7 +99,7 @@ export type Step =
   | (StepBase & { type: 'click'; target: ElementRef; isSubmit?: boolean })
   | (StepBase & { type: 'type'; target: ElementRef; source: ValueSource; clearFirst?: boolean })
   | (StepBase & { type: 'press'; key: string; target?: ElementRef })
-  | (StepBase & { type: 'upload'; target: ElementRef; source: FileSource })
+  | (StepBase & { type: 'upload'; target: ElementRef; source: FileSource; slotName?: string })
   | (StepBase & { type: 'select'; target: ElementRef; source: ValueSource })
   | (StepBase & { type: 'check'; target: ElementRef; checked: boolean })
   | (StepBase & { type: 'waitFor'; target: ElementRef; timeoutMs?: number })
@@ -145,7 +149,7 @@ export interface DatasetFile {
   file: string;
   /** Originalname beim Import */
   originalName: string;
-  kind: 'image' | 'model' | 'gcode' | 'other';
+  kind: DatasetFileKind;
   caption?: string;
 }
 
@@ -240,6 +244,8 @@ export interface PublishRun {
   finishedAt?: string;
   /** Erkannte Ergebnis-URLs, z. B. { resultUrl: 'https://…/model/123' } */
   captured: Record<string, string>;
+  /** Finale URL am Ende eines erfolgreichen Laufs (z. B. Detailseite nach dem Absenden) */
+  resultUrl?: string;
   errorStepIndex?: number;
   errorMessage?: string;
   log: StepLogEntry[];

@@ -78,6 +78,8 @@ function resolveFiles(source: FileSource, dataset: Dataset): string[] {
       return dataset.files.filter((f) => f.kind === 'image').map((f) => base(f.file));
     case 'datasetFiles':
       return dataset.files.filter((f) => f.kind !== 'image').map((f) => base(f.file));
+    case 'datasetKind':
+      return dataset.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
     case 'fixedFiles':
       return source.paths;
   }
@@ -100,6 +102,84 @@ function logStep(
     at: new Date().toISOString(),
     durationMs: Date.now() - startedAt,
   });
+}
+
+interface PageMessage {
+  text: string;
+  tone: 'info' | 'warning' | 'error';
+}
+
+/**
+ * Liest sichtbare Toast-/Notification-Texte der Zielseite aus.
+ * Bewusst rein lesend: Jeder Fehler wird ignoriert, damit die eigentliche
+ * Automatisierung nie durch die Log-Beobachtung beeinflusst wird.
+ */
+async function readPageMessages(page: Page): Promise<PageMessage[]> {
+  try {
+    return await page.evaluate(() => {
+      type Tone = 'info' | 'warning' | 'error';
+      const selectors = [
+        '.el-message',
+        '.el-notification',
+        '.el-message-box',
+        '[class*="toast"]',
+        '[class*="Toast"]',
+      ];
+      const selector = selectors.join(',');
+      const messages: { text: string; tone: Tone }[] = [];
+      const seen = new Set<string>();
+
+      const isVisible = (el: Element): boolean => {
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') {
+          return false;
+        }
+        if (Number(style.opacity) === 0) return false;
+        return el.getClientRects().length > 0;
+      };
+
+      for (const el of Array.from(document.querySelectorAll(selector))) {
+        // Bei verschachtelten Toast-Strukturen nur die äußerste Box nehmen,
+        // sonst landen dieselben Texte mehrfach im Log.
+        if (el.parentElement?.closest(selector)) continue;
+        if (!isVisible(el)) continue;
+
+        const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+
+        const classText = el.getAttribute('class') ?? '';
+        const tone: Tone = /error|danger/i.test(classText)
+          ? 'error'
+          : /warn/i.test(classText)
+            ? 'warning'
+            : 'info';
+        messages.push({ text: text.slice(0, 500), tone });
+      }
+
+      return messages;
+    });
+  } catch {
+    return [];
+  }
+}
+
+function formatPageMessages(messages: PageMessage[]): string | undefined {
+  if (messages.length === 0) return undefined;
+  const parts = messages.map((message) => {
+    const label = message.tone === 'error' ? 'Fehler' : message.tone === 'warning' ? 'Warnung' : 'Hinweis';
+    return `${label}: ${message.text}`;
+  });
+  return `Seitenmeldung${messages.length === 1 ? '' : 'en'}: ${parts.join(' | ')}`;
+}
+
+function shouldReadPageMessages(step: Step): boolean {
+  return (
+    step.type === 'upload' ||
+    step.type === 'wait' ||
+    step.type === 'waitFor' ||
+    (step.type === 'click' && step.isSubmit === true)
+  );
 }
 
 /** Tippt Text React/Vue-kompatibel ein: erst fill, bei Mismatch Tastatur */
@@ -255,7 +335,7 @@ export async function runFlow(
       }
 
       try {
-        await executeStep(page, step, dataset, run, {
+        const stepResult = await executeStep(page, step, dataset, run, {
           autoSubmit,
           stepTimeout,
           requestInput: (label) => cb.requestInput(run.id, label),
@@ -271,7 +351,23 @@ export async function runFlow(
           },
           isAborted: () => state.aborted,
         });
-        logStep(run, step, i, 'ok', stepStart);
+
+        const messageParts: string[] = [];
+        if (step.type === 'upload') {
+          const count = stepResult?.filesUploaded;
+          const fileCount = count === undefined ? undefined : count === 1 ? '1 Datei' : `${count} Dateien`;
+          if (step.slotName) {
+            messageParts.push(`Upload-Slot „${step.slotName}“${fileCount ? `: ${fileCount}` : ''}`);
+          } else if (fileCount) {
+            messageParts.push(`${fileCount} hochgeladen`);
+          }
+        }
+        if (shouldReadPageMessages(step)) {
+          const pageMessage = formatPageMessages(await readPageMessages(page));
+          if (pageMessage) messageParts.push(pageMessage);
+        }
+
+        logStep(run, step, i, 'ok', stepStart, messageParts.length > 0 ? messageParts.join(' · ') : undefined);
         update();
       } catch (err) {
         if (err instanceof RunAbortedError) {
@@ -293,7 +389,12 @@ export async function runFlow(
           }
         }
 
-        const message = err instanceof Error ? err.message : String(err);
+        let message = err instanceof Error ? err.message : String(err);
+        const pageMessage = formatPageMessages(await readPageMessages(page));
+        if (pageMessage) message = `${message} · ${pageMessage}`;
+        if (step.type === 'upload' && step.slotName) {
+          message = `Upload-Slot „${step.slotName}“: ${message}`;
+        }
         if (step.optional) {
           logStep(run, step, i, 'skipped', stepStart, `optional, Fehler: ${message}`);
           update();
@@ -310,6 +411,13 @@ export async function runFlow(
     }
 
     if (run.status !== 'waiting_user') {
+      // Die Zielseite steht nach erfolgreichem Absenden oft bereits auf der
+      // Detailseite. Diese URL ist das wertvollste Ergebnis des Laufs.
+      try {
+        run.resultUrl = page.url();
+      } catch {
+        // Seite bereits geschlossen — dann gibt es keine Ergebnis-URL.
+      }
       run.status = 'success';
     }
     run.finishedAt = new Date().toISOString();
@@ -338,13 +446,17 @@ interface StepContext {
   isAborted(): boolean;
 }
 
+interface StepExecutionResult {
+  filesUploaded?: number;
+}
+
 async function executeStep(
   page: Page,
   step: Step,
   dataset: Dataset,
   run: PublishRun,
   ctx: StepContext,
-): Promise<void> {
+): Promise<StepExecutionResult | undefined> {
   switch (step.type) {
     case 'navigate': {
       await page.goto(step.url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
@@ -357,14 +469,21 @@ async function executeStep(
         const mode = await ctx.waitForUserConfirm(
           'Letzter Schritt: Prüfe im Browser, ob alles stimmt. Dann automatisch absenden lassen – oder selbst im Browser absenden.',
         );
-        if (mode === 'skip') return; // Nutzer hat selbst im Browser abgesendet
+        if (mode === 'skip') {
+          // Der Nutzer hat selbst abgesendet. Nach dem Einreichen brauchen
+          // viele Seiten einen Moment, bis sie auf die Detailseite weiterleiten.
+          await page.waitForTimeout(2500);
+          return;
+        }
       }
       if (ctx.isAborted()) throw new RunAbortedError();
       const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
       await resolved.locator.scrollIntoViewIfNeeded().catch(() => undefined);
       await page.waitForTimeout(150);
       await resolved.locator.click({ timeout: ctx.stepTimeout });
-      await page.waitForTimeout(400);
+      // Beim endgültigen Absenden etwas länger warten, damit eine Weiterleitung
+      // zur Ergebnis-/Detailseite noch vor dem URL-Lesen stattfinden kann.
+      await page.waitForTimeout(step.isSubmit ? 2500 : 400);
       return;
     }
 
@@ -405,7 +524,7 @@ async function executeStep(
       const input = await resolveFileInput(page, step.target, ctx.stepTimeout);
       await input.setInputFiles(files);
       await page.waitForTimeout(800);
-      return;
+      return { filesUploaded: files.length };
     }
 
     case 'select': {

@@ -73,3 +73,84 @@ npx electron-builder --win dir
 - `package.json` nicht eigenmächtig umbauen; Build-Skripte und Dependency-Versionen sind abgestimmt.
 - Bei Änderungen an der Browser-Automatisierung beachten: persistente Profile und `playwright-core` sind zentrale Bestandteile der App.
 - Bei Packaging-Änderungen beachten: `playwright-core` muss per `asarUnpack` aus dem ASAR-Archiv entpackt werden.
+
+## Erkenntnisse Creality Cloud (Live-Analyse 2026-12-15)
+
+Die Upload-Seite `/de/create-model` ist ein 2-Schritte-Wizard (Nuxt.js + Element Plus):
+
+1. **Dateityp-Radio** oben: „Druckkonfigurationsdatei" (3MF mit Slicer-Einstellungen, STANDARD) vs. „STL/CAD-Dateien". Solange das Radio auf Druckkonfiguration steht, ist die 3MF-Box **Pflicht** („Bitte Druckeinstellungen hinzufügen") und Weiter blockiert. Für reine STL-Uploads MUSS zuerst das STL/CAD-Radio gesetzt werden.
+2. **Zwei getrennte Upload-Boxen**: „Creality Print Datei (Druckeinstellungen)" (nur 3MF-Konfig) und „Modelldateien" (stl/obj/ply/off/3mf/step). Beide haben eigene `input[type=file]` (`.el-upload__input`). Der erste `input.el-upload__input` auf der Seite ist die 3MF-Box — NICHT blind `.first()` nehmen!
+3. Uploads funktionieren zuverlässig per `setInputFiles` direkt auf die versteckten Inputs — KEINE Klicks auf die Dropzone nötig (die öffnen den nativen Dialog und blockieren alles).
+4. Nach dem Upload **verarbeitet** die Seite die Datei sichtbar (grüner Fortschrittsbalken pro Datei) — vor „Weiter" muss gewartet werden, bis die Verarbeitung durch ist.
+5. `.el-radio` Texte sind leer im textContent — der sichtbare Label-Text steckt tiefer/anderswo; `{hasText:...}`-Selektoren auf `.el-radio` greifen NICHT. Besser: input.el-radio__original + zugehöriges Label oder Position.
+6. Element-Plus-IDs (`el-id-1024-*`) erscheinen stabil innerhalb der Session, sind aber NICHT vertrauenswürdig über Sessions hinweg — captureScript sollte sie künftig als dynamisch filtern.
+7. Wizard-Schritt-2-Felder existieren im DOM, sind aber unsichtbar (v-show), bis Schritt 1 wirklich abgeschlossen ist — „element is not visible" heißt: Wizard ist nicht weitergegangen.
+
+Stand des Flows in Stefans Daten: 17 Schritte, operiert aus 41 aufgezeichneten.
+Offene Reparaturen (nächste Iteration): (a) Radio STL/CAD als Schritt 2 einfügen, (b) Upload-Schritt präzise auf die Modelldateien-Box zielen (nicht erste Box), (c) Wait-Schritt nach Upload bis Verarbeitung fertig (auf Fortschrittsbalken/Thumbnail warten), (d) Schritt-2-Felder danach durcharbeiten (Titel, Kategorie-Dropdown, Tags, Titelbild+Cropper, Bilder, Lizenz, Checkbox, Einreichen).
+
+## GEKNACKT: Creality Schritt-1-Gewinner-Sequenz (2026-12-15, verifiziert katVisible:true)
+
+1. navigate create-model
+2. click STL/CAD-Radio: Ziel `label.file-type-option` (stabile Klasse!), Text „STL/CAD-Dateien" — KEIN is-checked auf .el-radio sichtbar, aber funktioniert trotzdem (custom Render)
+3. upload: Ziel-Selektor `input[accept*=".stl"]` — unterscheidet Modell-Box von 3MF-Box (accept ".3mf") und Bild-Inputs (".jpeg,.png,..."). Als css-Strategie im Target hinterlegt.
+4. wait 6000 (Verarbeitung, gruener Fortschrittsbalken)
+5. click .step-one-btn.submit → Wizard geht auf Schritt 2 (verifiziert!)
+
+Offen fuer naechste Iteration (Schritt 2 des Wizards, alles noch ungetestet):
+- Titel (type laeuft), Kategorie-Dropdown: Klick oeffnet Liste, Option klicken — Selektorstrategie unklar, el-select Dropdown rendert popper-Overlay
+- Tags: type+enter Modus implementiert, ungetestet gegen echtes Feld
+- Titelbild: input[accept*=".jpeg"] — es gibt MEHRERE Bild-Inputs (Cover vs. Galerie, ~7 Stueck!) — Unterscheidung noetig, vermutlich ueber umgebende Box
+- Cropper-Bestaetigen nach Cover-Upload
+- Lizenz-Radio (value="5" war eines der Radios), AGB-Checkbox, Einreichen
+- HINWEIS: Stefan hat waehrend einer Probe das Browserfenster geschlossen ("Target closed") — beim Testen Fenster nicht anfassen!
+- Probe-Skripte: scripts/probe-cc*.ts (mit electron-stub-real.js bauen), test-live-cc.ts fuer Volltest
+
+## WICHTIGE Korrektur von Stefan (2026-12-15 spaet): beide Boxen fuellen!
+
+Der gewuenschte Ablauf ist NICHT das STL/CAD-Radio, sondern der Standard-Pfad:
+1. 3MF (Druckkonfiguration, z.B. aus Creality Print/Orca exportiert) in die OBERE Box `input[accept=".3mf"]`
+2. STL in die UNTERE Box `input[accept*=".stl"]`
+3. warten, Weiter
+
+Dafuer noetige Engine-Erweiterung (naechste Session, erste Aufgabe!):
+- FileSource muss nach DatasetFile.kind unterscheiden koennen: 'model' (STL) vs. 'gcode'/Konfig (3MF). Aktuell liefert datasetFiles ALLE Nicht-Bilder — beide Uploads wuerden beide Dateien bekommen! Vorschlag: FileSource um { kind:'datasetKind', fileKind:'model'|'gcode'|'image' } erweitern oder Upload-Schritt um Datei-Filter ergaenzen.
+- Die 3MF liegt bereits im Eintrag als kind:'gcode' (Creality_Lineal_15cm_Multicolor.3mf).
+- Radio-Klick-Schritt (STL/CAD) aus dem Flow ENTFERNEN — er schaltet weg vom Standard-Pfad!
+- Danach: Schritt-6-Fehler (type title Timeout) untersuchen — vermutlich loest der Resolver auf ein unsichtbares/erstes el-input__inner auf; Eindeutigkeit vs. Sichtbarkeit pruefen.
+
+## Live-Erkenntnis (Test 3): Obere Box lehnt Modell-3MF ab!
+
+Creality meldete „Die 3MF-Datei enthaelt keine Maschinenmodelle" — die obere Box nimmt NUR Slicer-Projektdateien MIT Druckeinstellungen (Creality Print 5+/Orca/Bambu exportiert). Stefans Multicolor-3MF ist ein reines Modell.
+KONSEGUENZ: Es gibt ZWEI legitime Veroeffentlichungs-Pfade je nach Dateibestand des Eintrags:
+- Pfad A (hat Slicer-3MF): obere Box 3MF + untere STL, kein Radio-Klick
+- Pfad B (nur STL/Modell): Radio STL/CAD + untere Box — der Radio-Schritt war also doch kein Irrweg, sondern ist Pfad B!
+Der Flow muss je nach Dateibestand variieren ODER zwei separate Flows pro Seite angelegt werden.
+FEATURE-LUECKE (Stefan explizit gewuenscht): Der Runner soll Fehlermeldungen/Toasts der Seite mitlesen und ins Run-Log schreiben — sonst sieht man nur Timeout statt dem echten Grund. Umsetzung: nach Upload/Waits die typischen Toast-Selektoren (.el-message, .el-notification, [class*=toast]) auslesen.
+
+## TEST-MEILENSTEIN: Mit echtem Slicer-3MF (K1M) laufen BEIDE Uploads + Titel durch! Naechste Huerde Schritt 7: Kategorie-Dropdown (el-select, Klick oeffnet Popper-Overlay — Option dann aus Overlay-Liste waehlen, liegt ausserhalb des Formular-DOMs am body-Ende).
+
+## Stefan-Wunschliste: MCP-Server in der App an-/abschaltbar machen (nicht immer aktiv). Laut Stefan lief ein weiterer Test bis Beschreibung, dann Abbruch beim Upload — genaue Logs naechste Session aus runs.json lesen und analysieren.
+
+## MISSION BRIEFING (Stefan, 2026-12-15) — hoechste Prioritaet beim Sessionstart lesen!
+
+Stefan gibt volle Autonomie. KEIN weiteres Nachfragen noetig. Eigenstaendig arbeiten bis zur vorzeigbaren App:
+
+1. Ziel: 100 gruene Testlaeufe. Dafuer separaten TEST-Account bei Creality Cloud erstellen (NICHT Stefans echten Account!), ggf. KI-generierte 3D-Testinhalte hochladen.
+2. Arbeitsweise: ca. 10 Agenten mit Rollen parallel — UI, Code, Usability, Features, Tester, plus ein "Neuling"-Agent, der von den anderen eingelernt wird und frisches Feedback gibt. Agenten sollen sich gegenseitig gegenpruefen, kontern, Verbesserungen aufdecken.
+3. Rebranding erwuenscht: Repository UND Programm umbenennen — eigene kreative Idee besser als MultiFile/MultiPublish entwickeln und umsetzen (Stefan ist explizit einverstanden!).
+4. Reihenfolge: erst Creality-Ablauf komplett gruen (siehe oben), dann ROADMAP.md priorisiert abarbeiten.
+5. Erst melden, wenn die App vorzeigbar ist — nicht zwischendurch.
+
+## MEILENSTEIN 2026-12-15: Kompletter Creality-Flow laeuft 23/23 gruen!
+
+Gewinner-Selektoren Schritt 2 (verifiziert live):
+- Name: input[placeholder*="Modellnamen"] (clearFirst! Seite fuellt Dateinamen vor)
+- Kategorie: in input[placeholder*="Kategorie"] tippen -> 2s warten -> li.el-cascader__suggestion-item klicken (Inline-Vorschlaege, KEIN Popper!)
+- Tags: input[placeholder*="Stichwort"] + tagMode enter — funktioniert
+- Cover Web 4:3: input[accept*=".jpeg"]:not([multiple]) first — danach Cropper: button.creality-button-comp.base-confirm-btn
+- Galerie: input[accept*=".jpeg"][multiple]
+- Checkbox: NUR label.agreement-checkbox klickbar! input.el-checkbox__original ist unsichtbar -> click-Timeout
+- Einreichen: .step-two-btn .submit — WICHTIG: isSubmit:true muss am finalen Step gesetzt sein, sonst klickt der Runner die Veroeffentlichung wirklich durch! (passiert im Test — zum Glueck hat die Seiten-Validierung nichts publiziert)
+- Modellquelle/Preis-Radios sind sinnvoll voreingestellt (Original/Kostenlos) — keine Schritte noetig
+- Verarbeitung nach Upload dauert 4-8s — wait 8000 ist sicher

@@ -210,6 +210,54 @@ const FLOW_EDITOR_CSS = `
 .step-item { flex-wrap: wrap; }
 .step-desc { min-width: 160px; flex-basis: 240px; }
 .step-actions { flex-wrap: wrap; justify-content: flex-end; flex-shrink: 1; margin-left: auto; }
+.fe-step-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  margin-bottom: 8px;
+}
+.fe-select-all {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-dim);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+.fe-select-all:hover { color: var(--text); }
+.fe-select-all input, .fe-step-checkbox {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.fe-select-all input:disabled, .fe-step-checkbox:disabled { cursor: not-allowed; }
+.fe-step-selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.fe-step-selection-count {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 12px;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+.step-item.fe-step-selected {
+  border-color: var(--accent);
+  background: var(--bg-overlay);
+}
 `;
 
 function errorText(err: unknown): string {
@@ -1063,9 +1111,39 @@ function describeStepForDisplay(step: Step): string {
   return describeStep(step);
 }
 
+function SelectAllCheckbox(props: {
+  checked: boolean;
+  indeterminate: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (inputRef.current) inputRef.current.indeterminate = props.indeterminate;
+  }, [props.indeterminate]);
+
+  return (
+    <input
+      ref={inputRef}
+      type="checkbox"
+      checked={props.checked}
+      disabled={props.disabled}
+      onChange={(e) => props.onChange(e.target.checked)}
+      aria-label="Alle Schritte auswählen"
+    />
+  );
+}
+
 function StepList(props: {
   steps: Step[];
   busy: boolean;
+  selectedStepIds: ReadonlySet<string>;
+  onToggleSelected: (stepId: string, selected: boolean) => void;
+  onSelectAll: () => void;
+  onClearSelection: () => void;
+  onMoveSelected: (delta: -1 | 1) => void;
+  onDeleteSelected: () => void;
   onEdit: (index: number) => void;
   onDuplicate: (index: number) => void;
   onMove: (index: number, delta: -1 | 1) => void;
@@ -1088,69 +1166,141 @@ function StepList(props: {
     );
   }
 
+  const selectedCount = props.steps.reduce(
+    (count, step) => count + (props.selectedStepIds.has(step.id) ? 1 : 0),
+    0,
+  );
+  const allSelected = props.steps.length > 0 && selectedCount === props.steps.length;
+  const partiallySelected = selectedCount > 0 && !allSelected;
+  const canMoveSelectedUp = props.steps.some(
+    (step, index) =>
+      index > 0 && props.selectedStepIds.has(step.id) && !props.selectedStepIds.has(props.steps[index - 1].id),
+  );
+  const canMoveSelectedDown = props.steps.some(
+    (step, index) =>
+      index < props.steps.length - 1 &&
+      props.selectedStepIds.has(step.id) &&
+      !props.selectedStepIds.has(props.steps[index + 1].id),
+  );
+
   return (
-    <div className="step-list">
-      {props.steps.map((step, index) => {
-        const desc = describeStepForDisplay(step);
-        const reviewNote = splitRecorderReviewNote(step.note);
-        const visibleNote = reviewNote.visibleNote;
-        const reviewTitle =
-          step.type === 'upload'
-            ? 'Aus der Aufnahme übernommen — prüfe, ob die Dateiquelle passt.'
-            : 'Fester Text — soll hier stattdessen ein Formularfeld verwendet werden?';
-        return (
-          <div key={step.id} className={`step-item${step.disabled ? ' disabled' : ''}`}>
-            <div className="step-num">{index + 1}</div>
-            <div className={stepTypeClass(step.type)}>{STEP_TYPE_LABELS[step.type]}</div>
-            <div className="step-desc" title={`${desc}${visibleNote ? ` — ${visibleNote}` : ''}`}>
-              {desc}
-              {visibleNote && <span className="faint"> · {visibleNote}</span>}
-            </div>
-            <div className="fe-step-flags">
-              {reviewNote.needsReview && (
-                <span title={reviewTitle}>
-                  <Badge color="amber">prüfen</Badge>
-                </span>
-              )}
-              {step.optional && <Badge color="amber">optional</Badge>}
-              {step.type === 'click' && step.isSubmit && <Badge color="red">Absenden</Badge>}
-              {step.disabled && <Badge>deaktiviert</Badge>}
-            </div>
-            <div className="step-actions">
-              <button className="btn ghost small" onClick={() => props.onEdit(index)}>
-                Bearbeiten
-              </button>
-              <button className="btn ghost small" onClick={() => props.onDuplicate(index)} disabled={props.busy}>
-                Duplizieren
-              </button>
-              <button
-                className="btn ghost small"
-                onClick={() => props.onMove(index, -1)}
-                disabled={props.busy || index === 0}
-                title="Schritt nach oben verschieben"
-                aria-label="Schritt nach oben verschieben"
-              >
-                ↑
-              </button>
-              <button
-                className="btn ghost small"
-                onClick={() => props.onMove(index, 1)}
-                disabled={props.busy || index === props.steps.length - 1}
-                title="Schritt nach unten verschieben"
-                aria-label="Schritt nach unten verschieben"
-              >
-                ↓
-              </button>
-              <button className="btn ghost small" onClick={() => props.onToggleDisabled(index)} disabled={props.busy}>
-                {step.disabled ? 'Aktivieren' : 'Deaktivieren'}
-              </button>
-              <button className="btn danger small" onClick={() => props.onDelete(step.id)} disabled={props.busy}>
-                Löschen
-              </button>
-            </div>
+    <div>
+      <div className="fe-step-selection-bar">
+        <label className="fe-select-all">
+          <SelectAllCheckbox
+            checked={allSelected}
+            indeterminate={partiallySelected}
+            onChange={(checked) => (checked ? props.onSelectAll() : props.onClearSelection())}
+          />
+          <span>Alle auswählen</span>
+        </label>
+
+        {selectedCount > 0 && (
+          <div className="fe-step-selection-actions">
+            <span className="fe-step-selection-count">{selectedCount} ausgewählt</span>
+            <button
+              className="btn ghost small"
+              onClick={() => props.onMoveSelected(-1)}
+              disabled={props.busy || !canMoveSelectedUp}
+              title="Ausgewählte Schritte nach oben verschieben"
+              aria-label="Ausgewählte Schritte nach oben verschieben"
+            >
+              ↑
+            </button>
+            <button
+              className="btn ghost small"
+              onClick={() => props.onMoveSelected(1)}
+              disabled={props.busy || !canMoveSelectedDown}
+              title="Ausgewählte Schritte nach unten verschieben"
+              aria-label="Ausgewählte Schritte nach unten verschieben"
+            >
+              ↓
+            </button>
+            <button className="btn danger small" onClick={props.onDeleteSelected} disabled={props.busy}>
+              Löschen
+            </button>
+            <button className="btn ghost small" onClick={props.onClearSelection}>
+              Auswahl aufheben
+            </button>
           </div>
-        );
-      })}
+        )}
+      </div>
+
+      <div className="step-list">
+        {props.steps.map((step, index) => {
+          const desc = describeStepForDisplay(step);
+          const reviewNote = splitRecorderReviewNote(step.note);
+          const visibleNote = reviewNote.visibleNote;
+          const reviewTitle =
+            step.type === 'upload'
+              ? 'Aus der Aufnahme übernommen — prüfe, ob die Dateiquelle passt.'
+              : 'Fester Text — soll hier stattdessen ein Formularfeld verwendet werden?';
+          const isSelected = props.selectedStepIds.has(step.id);
+          return (
+            <div
+              key={step.id}
+              className={`step-item${step.disabled ? ' disabled' : ''}${isSelected ? ' fe-step-selected' : ''}`}
+            >
+              <input
+                className="fe-step-checkbox"
+                type="checkbox"
+                checked={isSelected}
+                onChange={(e) => props.onToggleSelected(step.id, e.target.checked)}
+                title="Schritt auswählen"
+                aria-label={`Schritt ${index + 1} auswählen`}
+              />
+              <div className="step-num">{index + 1}</div>
+              <div className={stepTypeClass(step.type)}>{STEP_TYPE_LABELS[step.type]}</div>
+              <div className="step-desc" title={`${desc}${visibleNote ? ` — ${visibleNote}` : ''}`}>
+                {desc}
+                {visibleNote && <span className="faint"> · {visibleNote}</span>}
+              </div>
+              <div className="fe-step-flags">
+                {reviewNote.needsReview && (
+                  <span title={reviewTitle}>
+                    <Badge color="amber">prüfen</Badge>
+                  </span>
+                )}
+                {step.optional && <Badge color="amber">optional</Badge>}
+                {step.type === 'click' && step.isSubmit && <Badge color="red">Absenden</Badge>}
+                {step.disabled && <Badge>deaktiviert</Badge>}
+              </div>
+              <div className="step-actions">
+                <button className="btn ghost small" onClick={() => props.onEdit(index)}>
+                  Bearbeiten
+                </button>
+                <button className="btn ghost small" onClick={() => props.onDuplicate(index)} disabled={props.busy}>
+                  Duplizieren
+                </button>
+                <button
+                  className="btn ghost small"
+                  onClick={() => props.onMove(index, -1)}
+                  disabled={props.busy || index === 0}
+                  title="Schritt nach oben verschieben"
+                  aria-label="Schritt nach oben verschieben"
+                >
+                  ↑
+                </button>
+                <button
+                  className="btn ghost small"
+                  onClick={() => props.onMove(index, 1)}
+                  disabled={props.busy || index === props.steps.length - 1}
+                  title="Schritt nach unten verschieben"
+                  aria-label="Schritt nach unten verschieben"
+                >
+                  ↓
+                </button>
+                <button className="btn ghost small" onClick={() => props.onToggleDisabled(index)} disabled={props.busy}>
+                  {step.disabled ? 'Aktivieren' : 'Deaktivieren'}
+                </button>
+                <button className="btn danger small" onClick={() => props.onDelete(step.id)} disabled={props.busy}>
+                  Löschen
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -1620,7 +1770,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
 
   const [addStepOpen, setAddStepOpen] = useState(false);
   const [editing, setEditing] = useState<{ step: Step; index: number | null } | null>(null);
-  const [deleteStepId, setDeleteStepId] = useState<string | null>(null);
+  const [selectedStepIds, setSelectedStepIds] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const [deleteStepIds, setDeleteStepIds] = useState<string[] | null>(null);
 
   const [testOpen, setTestOpen] = useState(false);
   const [testRunBusy, setTestRunBusy] = useState(false);
@@ -1669,7 +1820,8 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     flowRef.current = null;
     persistedFlowRef.current = null;
     setEditing(null);
-    setDeleteStepId(null);
+    setSelectedStepIds(new Set<string>());
+    setDeleteStepIds(null);
     setAddStepOpen(false);
     setTestOpen(false);
     setRecording(false);
@@ -1708,6 +1860,22 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       cancelled = true;
     };
   }, [siteId, flowId]);
+
+  // Die Mehrfachauswahl speichert ausschließlich Schritt-IDs. Dadurch bleibt sie
+  // beim Umsortieren stabil und wird hier nur bereinigt, wenn Einträge wirklich
+  // aus dem Ablauf verschwunden sind.
+  useEffect(() => {
+    const existingIds = new Set((flow?.steps ?? []).map((step) => step.id));
+    setSelectedStepIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (existingIds.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [flow?.steps]);
 
   // Live-Recorder-Events abonnieren. Wichtig: Cleanup beim Unmount.
   useEffect(() => {
@@ -1787,6 +1955,33 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     const current = flowRef.current;
     if (!current) return false;
     return persistFlow({ ...current, steps: updater(current.steps) });
+  };
+
+  const toggleStepSelection = (stepId: string, selected: boolean) => {
+    setSelectedStepIds((prev) => {
+      const next = new Set(prev);
+      if (selected) next.add(stepId);
+      else next.delete(stepId);
+      return next;
+    });
+  };
+
+  const selectAllSteps = () => {
+    const current = flowRef.current;
+    if (!current) return;
+    setSelectedStepIds(new Set(current.steps.map((step) => step.id)));
+  };
+
+  const clearStepSelection = () => {
+    setSelectedStepIds(new Set<string>());
+  };
+
+  const requestDeleteSelected = () => {
+    const current = flowRef.current;
+    if (!current) return;
+    // In der sichtbaren Reihenfolge löschen, damit Dialog und Daten konsistent bleiben.
+    const orderedIds = current.steps.filter((step) => selectedStepIds.has(step.id)).map((step) => step.id);
+    if (orderedIds.length > 0) setDeleteStepIds(orderedIds);
   };
 
   const saveSettings = async () => {
@@ -1957,6 +2152,35 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     });
   };
 
+  const moveSelectedSteps = async (delta: -1 | 1) => {
+    const idsToMove = new Set(selectedStepIds);
+    if (idsToMove.size === 0) return;
+
+    await updateSteps((steps) => {
+      const next = [...steps];
+      let changed = false;
+
+      if (delta === -1) {
+        // Von oben nach unten tauschen, damit zusammenhängende Auswahlblöcke
+        // ihre Reihenfolge behalten und als Gruppe wandern.
+        for (let index = 1; index < next.length; index++) {
+          if (!idsToMove.has(next[index].id) || idsToMove.has(next[index - 1].id)) continue;
+          [next[index - 1], next[index]] = [next[index], next[index - 1]];
+          changed = true;
+        }
+      } else {
+        // Beim Abwärtsbewegen spiegelverkehrt von unten nach oben arbeiten.
+        for (let index = next.length - 2; index >= 0; index--) {
+          if (!idsToMove.has(next[index].id) || idsToMove.has(next[index + 1].id)) continue;
+          [next[index], next[index + 1]] = [next[index + 1], next[index]];
+          changed = true;
+        }
+      }
+
+      return changed ? next : steps;
+    });
+  };
+
   const toggleDisabled = async (index: number) => {
     await updateSteps((steps) => {
       const step = steps[index];
@@ -1968,13 +2192,13 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
   };
 
   const confirmDelete = async () => {
-    if (deleteStepId === null || deletingStepRef.current) return;
+    if (!deleteStepIds || deleteStepIds.length === 0 || deletingStepRef.current) return;
     deletingStepRef.current = true;
-    const stepIdToDelete = deleteStepId;
+    const idsToDelete = new Set(deleteStepIds);
     // Optimistisch schließen; bei einem Speicherfehler wird die Schrittliste ohnehin zurückgerollt.
-    setDeleteStepId(null);
+    setDeleteStepIds(null);
     try {
-      await updateSteps((steps) => steps.filter((step) => step.id !== stepIdToDelete));
+      await updateSteps((steps) => steps.filter((step) => !idsToDelete.has(step.id)));
     } finally {
       deletingStepRef.current = false;
     }
@@ -2013,8 +2237,14 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
     );
   }
 
-  const deleteStepIndex = deleteStepId !== null ? flow.steps.findIndex((step) => step.id === deleteStepId) : -1;
-  const deleteStep = deleteStepIndex >= 0 ? flow.steps[deleteStepIndex] : undefined;
+  const deleteStepIdSet = deleteStepIds ? new Set(deleteStepIds) : null;
+  const deleteSteps = deleteStepIdSet ? flow.steps.filter((step) => deleteStepIdSet.has(step.id)) : [];
+  const deleteStepIndex = deleteSteps.length === 1 ? flow.steps.findIndex((step) => step.id === deleteSteps[0].id) : -1;
+  const deleteStep = deleteSteps.length === 1 ? deleteSteps[0] : undefined;
+  const deleteDialogMessage =
+    deleteStep && deleteStepIndex >= 0
+      ? `Schritt ${deleteStepIndex + 1} „${describeStepForDisplay(deleteStep)}“ wirklich löschen? Das kann nicht rückgängig gemacht werden.`
+      : `${deleteSteps.length} ausgewählte Schritte wirklich löschen? Das kann nicht rückgängig gemacht werden.`;
 
   return (
     <div>
@@ -2114,6 +2344,12 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
       <StepList
         steps={flow.steps}
         busy={savingFlow}
+        selectedStepIds={selectedStepIds}
+        onToggleSelected={toggleStepSelection}
+        onSelectAll={selectAllSteps}
+        onClearSelection={clearStepSelection}
+        onMoveSelected={(delta) => void moveSelectedSteps(delta)}
+        onDeleteSelected={requestDeleteSelected}
         onEdit={(index) => {
           const step = flow.steps[index];
           if (step) setEditing({ step: withoutRecorderReviewMarker(cloneStep(step)), index });
@@ -2121,7 +2357,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
         onDuplicate={(index) => void duplicateStep(index)}
         onMove={(index, delta) => void moveStep(index, delta)}
         onToggleDisabled={(index) => void toggleDisabled(index)}
-        onDelete={setDeleteStepId}
+        onDelete={(stepId) => setDeleteStepIds([stepId])}
         onAdd={() => setAddStepOpen(true)}
       />
 
@@ -2153,13 +2389,13 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
         />
       )}
 
-      {deleteStep && deleteStepIndex >= 0 && (
+      {deleteSteps.length > 0 && (
         <ConfirmDialog
-          title="Schritt löschen"
-          message={`Schritt ${deleteStepIndex + 1} „${describeStepForDisplay(deleteStep)}“ wirklich löschen? Das kann nicht rückgängig gemacht werden.`}
+          title={deleteSteps.length === 1 ? 'Schritt löschen' : 'Schritte löschen'}
+          message={deleteDialogMessage}
           confirmLabel="Löschen"
           danger
-          onCancel={() => setDeleteStepId(null)}
+          onCancel={() => setDeleteStepIds(null)}
           onConfirm={() => void confirmDelete()}
         />
       )}
