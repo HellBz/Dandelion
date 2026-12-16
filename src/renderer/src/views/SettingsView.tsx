@@ -176,22 +176,19 @@ export function SettingsView({ nav: _nav }: ViewProps) {
             <div className="card-title">{t('settings.language.title')}</div>
             <div className="card-meta">{t('settings.language.subtitle')}</div>
           </div>
-        </div>
-        <div className="mt-16">
-          <div className="field" style={{ maxWidth: 360 }}>
-            <label>{t('settings.language.label')}</label>
-            <select
-              className="select"
-              value={language}
-              onChange={(event) => setLanguage(event.target.value as typeof language)}
-            >
-              {LANGUAGE_CODES.map((code) => (
-                <option key={code} value={code}>
-                  {LANGUAGE_NATIVE_NAMES[code]}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            className="select"
+            style={{ minWidth: 180 }}
+            aria-label={t('settings.language.label')}
+            value={language}
+            onChange={(event) => setLanguage(event.target.value as typeof language)}
+          >
+            {LANGUAGE_CODES.map((code) => (
+              <option key={code} value={code}>
+                {LANGUAGE_NATIVE_NAMES[code]}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
