@@ -6,6 +6,8 @@ import { STEP_TYPE_LABELS } from '../stepUtils';
 
 type RunFilter = 'all' | 'success' | 'error';
 
+const percentFormatter = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
+
 function statusBadge(status: RunStatus) {
   switch (status) {
     case 'running':
@@ -117,6 +119,15 @@ export function HistoryView(_props: ViewProps) {
     }
   }, [runs, filter]);
 
+  const runStats = useMemo(() => {
+    const total = runs.length;
+    const successful = runs.filter((run) => run.status === 'success').length;
+    const failed = runs.filter((run) => run.status === 'error').length;
+    const aborted = runs.filter((run) => run.status === 'aborted').length;
+    const successRate = total > 0 ? (successful / total) * 100 : null;
+    return { total, successful, failed, aborted, successRate };
+  }, [runs]);
+
   const toggleExpanded = (runId: string) => {
     setExpanded((prev) => ({ ...prev, [runId]: !prev[runId] }));
   };
@@ -173,6 +184,36 @@ export function HistoryView(_props: ViewProps) {
       </div>
 
       {error && <ErrorBox message={error} onClose={() => setError(null)} />}
+
+      {!loading && (
+        <div className="history-stats" aria-label="Statistik aller Läufe">
+          <div className="history-stat">
+            <span className="label">Läufe gesamt</span>
+            <span className="value">{runStats.total.toLocaleString('de-DE')}</span>
+          </div>
+          <div className="history-stat success">
+            <span className="label">Erfolgreich</span>
+            <span className="value">{runStats.successful.toLocaleString('de-DE')}</span>
+          </div>
+          <div className="history-stat error">
+            <span className="label">Fehlgeschlagen</span>
+            <span className="value">{runStats.failed.toLocaleString('de-DE')}</span>
+          </div>
+          <div className="history-stat aborted">
+            <span className="label">Abgebrochen</span>
+            <span className="value">{runStats.aborted.toLocaleString('de-DE')}</span>
+          </div>
+          <div
+            className="history-stat rate"
+            title="Anteil erfolgreicher Läufe an allen gespeicherten Läufen"
+          >
+            <span className="label">Erfolgsquote</span>
+            <span className="value">
+              {runStats.successRate === null ? '—' : `${percentFormatter.format(runStats.successRate)} %`}
+            </span>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <div className="card flex-center gap-8">

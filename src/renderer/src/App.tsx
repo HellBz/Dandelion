@@ -11,6 +11,7 @@ import { FormDetail } from './views/FormDetail';
 import { EntryEditor } from './views/EntryEditor';
 import { PublishView } from './views/PublishView';
 import { HistoryView } from './views/HistoryView';
+import { DocsView } from './views/DocsView';
 
 const NAV_ITEMS: { view: Route['view']; label: string; icon: string }[] = [
   { view: 'dashboard', label: 'Übersicht', icon: '⌂' },
@@ -18,6 +19,7 @@ const NAV_ITEMS: { view: Route['view']; label: string; icon: string }[] = [
   { view: 'forms', label: 'Formulare', icon: '📋' },
   { view: 'publish', label: 'Veröffentlichen', icon: '🚀' },
   { view: 'history', label: 'Verlauf', icon: '📋' },
+  { view: 'docs', label: 'Hilfe', icon: '❓' },
 ];
 
 export function App() {
@@ -58,6 +60,7 @@ export function App() {
       case 'forms': case 'formDetail': case 'entryEditor': return 'forms';
       case 'publish': return 'publish';
       case 'history': return 'history';
+      case 'docs': return 'docs';
     }
   })();
 
@@ -88,6 +91,7 @@ export function App() {
         {route.view === 'entryEditor' && <EntryEditor nav={nav} formId={route.formId} datasetId={route.datasetId} />}
         {route.view === 'publish' && <PublishView nav={nav} />}
         {route.view === 'history' && <HistoryView nav={nav} />}
+        {route.view === 'docs' && <DocsView nav={nav} />}
       </main>
       <InteractionHost />
     </div>

@@ -63,6 +63,15 @@ export function describeFiles(source: FileSource): string {
       return '[Dateien des Eintrags]';
     case 'fixedFiles':
       return `${source.paths.length} feste Datei(en)`;
+    case 'datasetKind': {
+      const kinds: Record<string, string> = {
+        model: 'Modelle des Eintrags',
+        gcode: 'Druckkonfigurationen des Eintrags',
+        image: 'Bilder des Eintrags',
+        other: 'Sonstige Dateien des Eintrags',
+      };
+      return `[${kinds[source.fileKind] ?? source.fileKind}]`;
+    }
   }
 }
 

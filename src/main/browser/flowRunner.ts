@@ -139,16 +139,27 @@ async function readPageMessages(page: Page): Promise<PageMessage[]> {
       };
 
       for (const el of Array.from(document.querySelectorAll(selector))) {
+        const classText = el.getAttribute('class') ?? '';
+        const containerLike = /container|wrapper|group/i.test(classText);
+
+        // Reine Sammel-Container nicht als eine einzige Riesenmeldung lesen,
+        // wenn sie einzelne Toast-Elemente enthalten (z. B. Toastify).
+        if (containerLike && el.querySelector(selector)) continue;
+
         // Bei verschachtelten Toast-Strukturen nur die äußerste Box nehmen,
-        // sonst landen dieselben Texte mehrfach im Log.
-        if (el.parentElement?.closest(selector)) continue;
+        // sonst landen dieselben Texte mehrfach im Log. Container sind die
+        // Ausnahme: Dort ist erst das Kind die eigentliche Meldung.
+        const parentHit = el.parentElement?.closest(selector);
+        if (parentHit) {
+          const parentClass = parentHit.getAttribute('class') ?? '';
+          if (!/container|wrapper|group/i.test(parentClass)) continue;
+        }
         if (!isVisible(el)) continue;
 
         const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
         if (!text || seen.has(text)) continue;
         seen.add(text);
 
-        const classText = el.getAttribute('class') ?? '';
         const tone: Tone = /error|danger/i.test(classText)
           ? 'error'
           : /warn/i.test(classText)
@@ -291,6 +302,8 @@ export async function runFlow(
 
   const stepTimeout = opts.stepTimeoutMs ?? 10_000;
   const autoSubmit = opts.autoSubmit ?? flow.autoSubmit;
+  let lastSubmitAt = 0;
+  let lastSubmitLogEntry: StepLogEntry | null = null;
 
   let page: Page | null = null;
 
@@ -352,6 +365,10 @@ export async function runFlow(
           isAborted: () => state.aborted,
         });
 
+        if (step.type === 'click' && step.isSubmit) {
+          lastSubmitAt = Date.now();
+        }
+
         const messageParts: string[] = [];
         if (step.type === 'upload') {
           const count = stepResult?.filesUploaded;
@@ -368,6 +385,9 @@ export async function runFlow(
         }
 
         logStep(run, step, i, 'ok', stepStart, messageParts.length > 0 ? messageParts.join(' · ') : undefined);
+        if (step.type === 'click' && step.isSubmit) {
+          lastSubmitLogEntry = run.log[run.log.length - 1] ?? null;
+        }
         update();
       } catch (err) {
         if (err instanceof RunAbortedError) {
@@ -411,6 +431,23 @@ export async function runFlow(
     }
 
     if (run.status !== 'waiting_user') {
+      // Nach dem finalen Absenden kurz warten: Viele Seiten leiten erst mit
+      // etwas Verzögerung auf die Detailseite weiter. Wenn zwischen Klick und
+      // Flow-Ende schon Zeit vergangen ist, wird nur die Restzeit ergänzt.
+      if (lastSubmitAt > 0) {
+        const remainingMs = 2500 - (Date.now() - lastSubmitAt);
+        if (remainingMs > 0) await page.waitForTimeout(remainingMs).catch(() => undefined);
+
+        // Manche Fehler (z. B. Server-Antworten nach dem Einreichen) erscheinen
+        // erst während dieser Weiterleitungszeit. Sie werden nachträglich an
+        // den Submit-Logeintrag angehängt.
+        const pageMessage = formatPageMessages(await readPageMessages(page));
+        if (pageMessage && lastSubmitLogEntry && !lastSubmitLogEntry.message?.includes(pageMessage)) {
+          lastSubmitLogEntry.message = lastSubmitLogEntry.message
+            ? `${lastSubmitLogEntry.message} · ${pageMessage}`
+            : pageMessage;
+        }
+      }
       // Die Zielseite steht nach erfolgreichem Absenden oft bereits auf der
       // Detailseite. Diese URL ist das wertvollste Ergebnis des Laufs.
       try {
@@ -469,21 +506,14 @@ async function executeStep(
         const mode = await ctx.waitForUserConfirm(
           'Letzter Schritt: Prüfe im Browser, ob alles stimmt. Dann automatisch absenden lassen – oder selbst im Browser absenden.',
         );
-        if (mode === 'skip') {
-          // Der Nutzer hat selbst abgesendet. Nach dem Einreichen brauchen
-          // viele Seiten einen Moment, bis sie auf die Detailseite weiterleiten.
-          await page.waitForTimeout(2500);
-          return;
-        }
+        if (mode === 'skip') return; // Nutzer hat selbst im Browser abgesendet
       }
       if (ctx.isAborted()) throw new RunAbortedError();
       const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
       await resolved.locator.scrollIntoViewIfNeeded().catch(() => undefined);
       await page.waitForTimeout(150);
       await resolved.locator.click({ timeout: ctx.stepTimeout });
-      // Beim endgültigen Absenden etwas länger warten, damit eine Weiterleitung
-      // zur Ergebnis-/Detailseite noch vor dem URL-Lesen stattfinden kann.
-      await page.waitForTimeout(step.isSubmit ? 2500 : 400);
+      await page.waitForTimeout(400);
       return;
     }
 
@@ -520,7 +550,10 @@ async function executeStep(
 
     case 'upload': {
       const files = resolveFiles(step.source, dataset);
-      if (files.length === 0) throw new Error('Keine Dateien im Eintrag für diesen Upload');
+      if (files.length === 0) {
+        const kindText = step.source.kind === 'datasetKind' ? ` der Art „${step.source.fileKind}“` : '';
+        throw new Error(`Keine Dateien${kindText} im Eintrag für diesen Upload`);
+      }
       const input = await resolveFileInput(page, step.target, ctx.stepTimeout);
       await input.setInputFiles(files);
       await page.waitForTimeout(800);

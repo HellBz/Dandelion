@@ -909,6 +909,8 @@ function resolveFiles(source, dataset2) {
       return dataset2.files.filter((f) => f.kind === "image").map((f) => base2(f.file));
     case "datasetFiles":
       return dataset2.files.filter((f) => f.kind !== "image").map((f) => base2(f.file));
+    case "datasetKind":
+      return dataset2.files.filter((f) => f.kind === source.fileKind).map((f) => base2(f.file));
     case "fixedFiles":
       return source.paths;
   }
@@ -923,6 +925,60 @@ function logStep(run, step, index, status, startedAt, message) {
     at: (/* @__PURE__ */ new Date()).toISOString(),
     durationMs: Date.now() - startedAt
   });
+}
+async function readPageMessages(page) {
+  try {
+    return await page.evaluate(() => {
+      const selectors = [
+        ".el-message",
+        ".el-notification",
+        ".el-message-box",
+        '[class*="toast"]',
+        '[class*="Toast"]'
+      ];
+      const selector = selectors.join(",");
+      const messages = [];
+      const seen = /* @__PURE__ */ new Set();
+      const isVisible = (el) => {
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") {
+          return false;
+        }
+        if (Number(style.opacity) === 0) return false;
+        return el.getClientRects().length > 0;
+      };
+      for (const el of Array.from(document.querySelectorAll(selector))) {
+        const classText = el.getAttribute("class") ?? "";
+        const containerLike = /container|wrapper|group/i.test(classText);
+        if (containerLike && el.querySelector(selector)) continue;
+        const parentHit = el.parentElement?.closest(selector);
+        if (parentHit) {
+          const parentClass = parentHit.getAttribute("class") ?? "";
+          if (!/container|wrapper|group/i.test(parentClass)) continue;
+        }
+        if (!isVisible(el)) continue;
+        const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+        const tone = /error|danger/i.test(classText) ? "error" : /warn/i.test(classText) ? "warning" : "info";
+        messages.push({ text: text.slice(0, 500), tone });
+      }
+      return messages;
+    });
+  } catch {
+    return [];
+  }
+}
+function formatPageMessages(messages) {
+  if (messages.length === 0) return void 0;
+  const parts = messages.map((message) => {
+    const label = message.tone === "error" ? "Fehler" : message.tone === "warning" ? "Warnung" : "Hinweis";
+    return `${label}: ${message.text}`;
+  });
+  return `Seitenmeldung${messages.length === 1 ? "" : "en"}: ${parts.join(" | ")}`;
+}
+function shouldReadPageMessages(step) {
+  return step.type === "upload" || step.type === "wait" || step.type === "waitFor" || step.type === "click" && step.isSubmit === true;
 }
 async function typeIntoElement(page, ref, text, clearFirst, timeout) {
   const resolved = await resolveElement(page, ref, timeout);
@@ -990,6 +1046,8 @@ async function runFlow(dataset2, siteId, flow2, opts, cb) {
   activeRuns.set(run.id, state);
   const stepTimeout = opts.stepTimeoutMs ?? 1e4;
   const autoSubmit = opts.autoSubmit ?? flow2.autoSubmit;
+  let lastSubmitAt = 0;
+  let lastSubmitLogEntry = null;
   let page = null;
   const update = () => {
     storage.saveRun(run);
@@ -1026,7 +1084,7 @@ async function runFlow(dataset2, siteId, flow2, opts, cb) {
         continue;
       }
       try {
-        await executeStep(page, step, dataset2, run, {
+        const stepResult = await executeStep(page, step, dataset2, run, {
           autoSubmit,
           stepTimeout,
           requestInput: (label) => cb.requestInput(run.id, label),
@@ -1042,7 +1100,27 @@ async function runFlow(dataset2, siteId, flow2, opts, cb) {
           },
           isAborted: () => state.aborted
         });
-        logStep(run, step, i, "ok", stepStart);
+        if (step.type === "click" && step.isSubmit) {
+          lastSubmitAt = Date.now();
+        }
+        const messageParts = [];
+        if (step.type === "upload") {
+          const count = stepResult?.filesUploaded;
+          const fileCount = count === void 0 ? void 0 : count === 1 ? "1 Datei" : `${count} Dateien`;
+          if (step.slotName) {
+            messageParts.push(`Upload-Slot \u201E${step.slotName}\u201C${fileCount ? `: ${fileCount}` : ""}`);
+          } else if (fileCount) {
+            messageParts.push(`${fileCount} hochgeladen`);
+          }
+        }
+        if (shouldReadPageMessages(step)) {
+          const pageMessage = formatPageMessages(await readPageMessages(page));
+          if (pageMessage) messageParts.push(pageMessage);
+        }
+        logStep(run, step, i, "ok", stepStart, messageParts.length > 0 ? messageParts.join(" \xB7 ") : void 0);
+        if (step.type === "click" && step.isSubmit) {
+          lastSubmitLogEntry = run.log[run.log.length - 1] ?? null;
+        }
         update();
       } catch (err) {
         if (err instanceof RunAbortedError) {
@@ -1063,7 +1141,12 @@ async function runFlow(dataset2, siteId, flow2, opts, cb) {
             }
           }
         }
-        const message = err instanceof Error ? err.message : String(err);
+        let message = err instanceof Error ? err.message : String(err);
+        const pageMessage = formatPageMessages(await readPageMessages(page));
+        if (pageMessage) message = `${message} \xB7 ${pageMessage}`;
+        if (step.type === "upload" && step.slotName) {
+          message = `Upload-Slot \u201E${step.slotName}\u201C: ${message}`;
+        }
         if (step.optional) {
           logStep(run, step, i, "skipped", stepStart, `optional, Fehler: ${message}`);
           update();
@@ -1079,6 +1162,18 @@ async function runFlow(dataset2, siteId, flow2, opts, cb) {
       }
     }
     if (run.status !== "waiting_user") {
+      if (lastSubmitAt > 0) {
+        const remainingMs = 2500 - (Date.now() - lastSubmitAt);
+        if (remainingMs > 0) await page.waitForTimeout(remainingMs).catch(() => void 0);
+        const pageMessage = formatPageMessages(await readPageMessages(page));
+        if (pageMessage && lastSubmitLogEntry && !lastSubmitLogEntry.message?.includes(pageMessage)) {
+          lastSubmitLogEntry.message = lastSubmitLogEntry.message ? `${lastSubmitLogEntry.message} \xB7 ${pageMessage}` : pageMessage;
+        }
+      }
+      try {
+        run.resultUrl = page.url();
+      } catch {
+      }
       run.status = "success";
     }
     run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -1145,11 +1240,14 @@ async function executeStep(page, step, dataset2, run, ctx) {
     }
     case "upload": {
       const files = resolveFiles(step.source, dataset2);
-      if (files.length === 0) throw new Error("Keine Dateien im Eintrag f\xFCr diesen Upload");
+      if (files.length === 0) {
+        const kindText = step.source.kind === "datasetKind" ? ` der Art \u201E${step.source.fileKind}\u201C` : "";
+        throw new Error(`Keine Dateien${kindText} im Eintrag f\xFCr diesen Upload`);
+      }
       const input = await resolveFileInput(page, step.target, ctx.stepTimeout);
       await input.setInputFiles(files);
       await page.waitForTimeout(800);
-      return;
+      return { filesUploaded: files.length };
     }
     case "select": {
       let promptValue;

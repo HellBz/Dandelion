@@ -9,7 +9,8 @@ export type Route =
   | { view: 'formDetail'; formId: string }
   | { view: 'entryEditor'; formId: string; datasetId: string }
   | { view: 'publish' }
-  | { view: 'history' };
+  | { view: 'history' }
+  | { view: 'docs' };
 
 /**
  * Veraltete Navigationsziele aus der Zeit vor der Formular-Verwaltung.

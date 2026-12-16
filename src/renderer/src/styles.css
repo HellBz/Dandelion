@@ -411,3 +411,82 @@ h3.section-title {
   font-size: 12px;
 }
 .file-pill .kind { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-faint); }
+
+/* ---------- Hilfe / Dokumentation ---------- */
+.docs-intro {
+  border-color: var(--accent);
+  background: linear-gradient(135deg, var(--accent-dim), var(--bg-raised) 65%);
+}
+.docs-step-list { display: flex; flex-direction: column; gap: 12px; }
+.docs-step { display: flex; align-items: flex-start; gap: 12px; }
+.docs-step .step-num {
+  margin-top: 1px;
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+.docs-flow {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+.docs-flow-node {
+  flex: 1 1 145px;
+  min-width: 145px;
+  padding: 10px 12px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.docs-flow-node span { display: block; color: var(--text-dim); font-size: 12px; margin-top: 2px; }
+.docs-flow-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  font-weight: 700;
+  padding: 0 2px;
+}
+.docs-note-list { display: flex; flex-direction: column; gap: 10px; }
+.docs-flow + .docs-note-list { margin-top: 12px; }
+.docs-note {
+  padding: 10px 12px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+}
+.docs-note .muted { margin-top: 2px; }
+.docs-coming { border-style: dashed; }
+
+/* ---------- Verlauf-Statistik ---------- */
+.history-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.history-stat {
+  padding: 9px 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.history-stat .label {
+  display: block;
+  color: var(--text-faint);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.history-stat .value { display: block; font-size: 19px; font-weight: 700; margin-top: 2px; }
+.history-stat.success .value { color: var(--green); }
+.history-stat.error .value { color: var(--red); }
+.history-stat.aborted .value { color: var(--amber); }
+.history-stat.rate { border-color: var(--border-strong); }
+.history-stat.rate .value { color: var(--accent); }
+
+@media (max-width: 1100px) {
+  .history-stats { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
+}

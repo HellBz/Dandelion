@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noUnusedLocals": false
+  },
+  "include": [
+    "scripts/test-replica.ts",
+    "scripts/replica/server.ts",
+    "src/**/*"
+  ]
+}
