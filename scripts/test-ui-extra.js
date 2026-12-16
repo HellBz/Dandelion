@@ -78,7 +78,7 @@ function countMultifileChromeProcesses() {
     const psScript = [
       '$ProgressPreference = \'SilentlyContinue\';',
       '$items = @(Get-CimInstance Win32_Process -Filter "Name=\'chrome.exe\'" |',
-      '  Where-Object { $_.CommandLine -and $_.CommandLine -like \'*multifile*profiles*\' });',
+      '  Where-Object { $_.CommandLine -and $_.CommandLine -like \'*multipublish*profiles*\' });',
       '[Console]::Out.Write($items.Count)',
     ].join(' ');
     const encoded = Buffer.from(psScript, 'utf16le').toString('base64');

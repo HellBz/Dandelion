@@ -1,4 +1,4 @@
-import type { PublishRun } from '@shared/types';
+import type { PublishRun, RunFlowOptions } from '@shared/types';
 import { storage } from '../storage';
 
 /**
@@ -23,7 +23,7 @@ export type RunExecutor = (
   datasetId: string,
   siteId: string,
   flowId: string,
-  opts?: { autoSubmit?: boolean; keepOpen?: boolean; loginId?: string },
+  opts?: RunFlowOptions,
 ) => Promise<PublishRun>;
 
 let runExecutor: RunExecutor | null = null;
@@ -78,6 +78,28 @@ export function publishQueueLength(): number {
   return queueLength;
 }
 
+/**
+ * Reiht eine einzelne Ausführung in die globale serielle Publish-Queue ein.
+ * API-/MCP-Läufe und Startup-Scheduler-Läufe nutzen denselben Mechanismus,
+ * damit sich Browser-Automationen niemals überlappen. Fehler werden geloggt,
+ * aber nicht weiter geworfen: Die Queue muss immer mit dem nächsten Lauf
+ * fortsetzen können.
+ */
+export function enqueuePublishTask(label: string, task: () => Promise<void>): Promise<void> {
+  queueLength += 1;
+  const execution = queueTail.then(async () => {
+    try {
+      await task();
+    } catch (err) {
+      console.error(`${label} fehlgeschlagen:`, err);
+    } finally {
+      queueLength -= 1;
+    }
+  });
+  queueTail = execution;
+  return execution;
+}
+
 function uniqueStrings(values: string[]): string[] {
   return [...new Set(values)];
 }
@@ -88,7 +110,7 @@ function uniqueStrings(values: string[]): string[] {
  * Logins der Seite. loginIds akzeptiert bewusst sowohl einen einzelnen String
  * als auch ein Array, damit REST-Clients beide naheliegenden Formen nutzen können.
  */
-function resolveLoginPlan(siteId: string, siteName: string, options?: PublishLoginOptions): { id: string; name: string }[] {
+export function resolveLoginPlan(siteId: string, siteName: string, options?: PublishLoginOptions): { id: string; name: string }[] {
   storage.ensureDefaultLogin(siteId);
   const all = storage.listLoginsForSite(siteId);
   if (all.length === 0) {
@@ -184,22 +206,13 @@ export function startPublish(
   }
 
   const startedAt = new Date().toISOString();
-  queueLength += planned.length;
 
   for (const item of planned) {
-    queueTail = queueTail.then(async () => {
-      try {
-        if (!runExecutor) {
-          throw new Error('Veröffentlichungs-Ausführung ist nicht initialisiert (setRunExecutor)');
-        }
-        await runExecutor(dataset.id, item.siteId, item.flowId, { loginId: item.loginId });
-      } catch (err) {
-        // Fehler sind bereits im Run selbst dokumentiert — die Warteschlange
-        // darf deshalb nicht abbrechen, sondern macht mit dem nächsten Ziel weiter.
-        console.error(`API-Lauf auf ${item.siteName} fehlgeschlagen:`, err);
-      } finally {
-        queueLength -= 1;
+    void enqueuePublishTask(`API-Lauf auf ${item.siteName}`, async () => {
+      if (!runExecutor) {
+        throw new Error('Veröffentlichungs-Ausführung ist nicht initialisiert (setRunExecutor)');
       }
+      await runExecutor(dataset.id, item.siteId, item.flowId, { loginId: item.loginId });
     });
   }
 

@@ -1,8 +1,6 @@
 import { app, BrowserWindow, Menu, shell } from 'electron';
 import * as path from 'path';
-import { registerIpc } from './api';
-import { sessionManager } from './browser/sessionManager';
-import { initServerManager, shutdownServers } from './server/serverManager';
+import { migrateLegacyUserData } from './userDataMigration';
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL;
 
@@ -42,14 +40,44 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
+let shutdownRuntime: (() => void) | null = null;
+
+async function startApp(): Promise<void> {
+  // KRITISCH: Die Migration muss vor dem ersten Import/ Zugriff des Storage-
+  // Moduls laufen. Deshalb werden api/storage/server hier bewusst dynamisch
+  // geladen statt oben statisch zu importieren.
+  migrateLegacyUserData();
+
+  const [{ registerIpc }, { initServerManager, shutdownServers }, { sessionManager }, { scheduleStartupJobs }] =
+    await Promise.all([
+      import('./api'),
+      import('./server/serverManager'),
+      import('./browser/sessionManager'),
+      import('./startupScheduler'),
+    ]);
+
+  shutdownRuntime = () => {
+    // Browser-Kontexte sauber schließen, damit Profile konsistent bleiben
+    void sessionManager.closeAll();
+    // Lokale Server sauber stoppen (Ports freigeben)
+    void shutdownServers();
+  };
+
   registerIpc();
   // Lokale API + MCP-Server gemäß den Einstellungen starten (falls aktiviert)
   initServerManager();
   createWindow();
+  // Zeitplan-Jobs erst nach Fenster/Server-Initialisierung verzögert einreihen
+  scheduleStartupJobs();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+}
+
+app.whenReady().then(() => {
+  startApp().catch((err) => {
+    console.error('App-Start fehlgeschlagen:', err);
   });
 });
 
@@ -60,8 +88,5 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-  // Browser-Kontexte sauber schließen, damit Profile konsistent bleiben
-  void sessionManager.closeAll();
-  // Lokale Server sauber stoppen (Ports freigeben)
-  void shutdownServers();
+  shutdownRuntime?.();
 });

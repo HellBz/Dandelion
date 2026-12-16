@@ -304,6 +304,15 @@ export interface PublishRun {
   log: StepLogEntry[];
 }
 
+/** Optionen eines Veröffentlichungs-/Ausführungslaufs */
+export interface RunFlowOptions {
+  autoSubmit?: boolean;
+  keepOpen?: boolean;
+  loginId?: string;
+  /** Maximale Wartezeit auf Input-/Confirm-Interaktionen (Standard im Main-Prozess) */
+  interactionTimeoutMs?: number;
+}
+
 // ---------------------------------------------------------------------------
 // Einstellungen: lokale API, MCP-Server und Browser-Ausführung.
 // Werden als settings.json im userData/data-Verzeichnis gespeichert.
@@ -344,6 +353,44 @@ export interface ServerEndpointStatus {
 export interface ServerStatus {
   api: ServerEndpointStatus;
   mcp: ServerEndpointStatus;
+}
+
+// ---------------------------------------------------------------------------
+// Windows-Autostart. Der tatsächliche Zustand wird bewusst aus dem
+// Betriebssystem gelesen und nicht als eigene Einstellung gespiegelt.
+// ---------------------------------------------------------------------------
+
+export interface AutostartStatus {
+  /** Derzeit nur unter Windows verfügbar; in Tests/Nicht-Windows-Umgebungen false */
+  available: boolean;
+  openAtLogin: boolean;
+  /** Fehlertext, falls das Betriebssystem den Status nicht liefern/setzen konnte */
+  error?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Zeitplan-Jobs für den App-Start. Ein Job wählt genau einen Ablauf und
+// entweder einen bestimmten Login oder alle Logins der Seite. datasetId ist
+// bewusst optional, damit reine Check-in-/Klickabläufe ohne Eintragsdaten
+// ausgeführt werden können.
+// ---------------------------------------------------------------------------
+
+export interface SchedulerJobInput {
+  siteId: string;
+  flowId: string;
+  /** Ausführung mit genau diesem Login — alternativ allLogins: true */
+  loginId?: string;
+  /** true = nacheinander mit allen Logins der Seite ausführen */
+  allLogins?: boolean;
+  /** Optional: Eintrag für Abläufe, die Formularfelder oder Uploads nutzen */
+  datasetId?: string;
+  enabled: boolean;
+}
+
+export interface SchedulerJob extends SchedulerJobInput {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -452,7 +499,7 @@ export interface MultiFileApi {
   pickElement(siteId: string, url: string, loginId?: string): Promise<ElementRef | null>;
 
   // Ausführen
-  runFlow(datasetId: string, siteId: string, flowId: string, opts?: { autoSubmit?: boolean; keepOpen?: boolean; loginId?: string }): Promise<PublishRun>;
+  runFlow(datasetId: string, siteId: string, flowId: string, opts?: RunFlowOptions): Promise<PublishRun>;
   abortRun(runId: string): Promise<void>;
 
   // Historie
@@ -464,6 +511,16 @@ export interface MultiFileApi {
   updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
   regenerateApiKey(): Promise<AppSettings>;
   getServerStatus(): Promise<ServerStatus>;
+
+  // Windows-Autostart (Ist-Status kommt direkt vom Betriebssystem)
+  getAutostartStatus(): Promise<AutostartStatus>;
+  setAutostartEnabled(enabled: boolean): Promise<AutostartStatus>;
+
+  // Zeitplan-Jobs für den App-Start
+  listSchedulerJobs(): Promise<SchedulerJob[]>;
+  createSchedulerJob(input: SchedulerJobInput): Promise<SchedulerJob>;
+  updateSchedulerJob(job: SchedulerJob): Promise<SchedulerJob>;
+  deleteSchedulerJob(jobId: string): Promise<void>;
 
   // Eigene Sprachpakete (Export/Import mit nativem Dateidialog)
   listCustomLanguages(): Promise<CustomLanguagePackage[]>;

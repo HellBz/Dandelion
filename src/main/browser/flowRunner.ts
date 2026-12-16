@@ -5,6 +5,7 @@ import type {
   FileSource,
   Flow,
   PublishRun,
+  RunFlowOptions,
   Step,
   StepLogEntry,
   ValueSource,
@@ -285,12 +286,37 @@ async function resolveFileInput(page: Page, ref: ElementRef, timeout: number) {
   throw new Error('Kein Datei-Upload-Feld (input[type=file]) gefunden');
 }
 
-export interface RunOptions {
-  autoSubmit?: boolean;
-  keepOpen?: boolean;
+export const DEFAULT_INTERACTION_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * Begrenzt Input-/Confirm-Rückfragen. Ohne diese Grenze könnte eine einzelne
+ * unbeantwortete Rückfrage — besonders bei automatisch gestarteten Läufen —
+ * die serielle Ausführung für immer blockieren. Die Originale Promise bleibt
+ * nach einem Timeout unschädlich bestehen; der Run ist dann bereits als
+ * fehlgeschlagen beendet und die Main-API räumt ihre Pending-Maps auf.
+ */
+function withInteractionTimeout<T>(promise: Promise<T>, timeoutMs: number, description: string): Promise<T> {
+  const timeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_INTERACTION_TIMEOUT_MS;
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const seconds = Math.max(1, Math.round(timeout / 1000));
+      reject(new Error(`Keine Antwort auf ${description} innerhalb von ${seconds} Sekunden`));
+    }, timeout);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+export interface RunOptions extends RunFlowOptions {
   stepTimeoutMs?: number;
-  /** Login/Account, mit dem dieser Lauf ausgeführt werden soll */
-  loginId?: string;
 }
 
 export async function runFlow(
@@ -320,6 +346,7 @@ export async function runFlow(
   activeRuns.set(run.id, state);
 
   const stepTimeout = opts.stepTimeoutMs ?? 10_000;
+  const interactionTimeout = opts.interactionTimeoutMs ?? DEFAULT_INTERACTION_TIMEOUT_MS;
   const autoSubmit = opts.autoSubmit ?? flow.autoSubmit;
   let lastSubmitAt = 0;
   let lastSubmitUrl = '';
@@ -372,11 +399,19 @@ export async function runFlow(
         const stepResult = await executeStep(page, step, dataset, run, {
           autoSubmit,
           stepTimeout,
-          requestInput: (label) => cb.requestInput(run.id, label),
+          requestInput: (label) => withInteractionTimeout(
+            cb.requestInput(run.id, label),
+            interactionTimeout,
+            `die Eingabeaufforderung „${label}“`,
+          ),
           waitForUserConfirm: (msg) => {
             run.status = 'waiting_user';
             update();
-            return cb.waitForUserConfirm(run.id, msg).then((mode) => {
+            return withInteractionTimeout(
+              cb.waitForUserConfirm(run.id, msg),
+              interactionTimeout,
+              'die Bestätigungspause',
+            ).then((mode) => {
               if (state.aborted) throw new RunAbortedError();
               if (run.status === 'waiting_user') run.status = 'running';
               update();

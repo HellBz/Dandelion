@@ -39,7 +39,7 @@ Die Speicherung erfolgt als einfache JSON-Dateien im Electron-`userData`-Verzeic
 - `datasets/<datasetId>/` für kopierte Dateien
 - `profiles/<siteId>/` für Chrome-Profile
 
-Unter Windows liegt `userData` typischerweise unter `%APPDATA%/multifile`.
+Unter Windows liegt `userData` typischerweise unter `%APPDATA%/MultiPublish`. Beim ersten Start werden vorhandene Bestandsdaten einmalig aus dem früheren `%APPDATA%/multifile` kopiert.
 
 ## Build- und Testbefehle
 

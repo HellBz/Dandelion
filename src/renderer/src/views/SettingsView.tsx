@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AppSettings, CustomLanguagePackage, ServerStatus } from '@shared/types';
+import type { AppSettings, AutostartStatus, CustomLanguagePackage, ServerStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
-import { Badge, ConfirmDialog, ErrorBox, Spinner } from '../components';
+import { Badge, ConfirmDialog, ErrorBox, Spinner, Toggle } from '../components';
+import { SchedulerSettings } from './SchedulerSettings';
 import {
   LANGUAGE_CODES,
   TRANSLATION_KEYS,
@@ -73,24 +74,6 @@ function unknownPackageKeys(pack: CustomLanguagePackage): string[] {
   return Object.keys(pack.keys).filter((key) => !MASTER_KEY_SET.has(key));
 }
 
-/** Umschalter im Switch-Stil */
-function Toggle(props: { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; label: string }) {
-  const { t, tp, locale } = useI18n();
-  return (
-    <button
-      type="button"
-      className={`toggle${props.checked ? ' on' : ''}`}
-      role="switch"
-      aria-checked={props.checked}
-      aria-label={props.label}
-      disabled={props.disabled}
-      onClick={() => props.onChange(!props.checked)}
-    >
-      <span className="toggle-knob" />
-    </button>
-  );
-}
-
 function ServerStatusBadge(props: { status: { running: boolean; port: number; error?: string }; enabled: boolean }) {
   const { t, tp, locale } = useI18n();
   const { status, enabled } = props;
@@ -156,6 +139,8 @@ export function SettingsView({ nav: _nav }: ViewProps) {
   } = useI18n();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
+  const [autostartStatus, setAutostartStatus] = useState<AutostartStatus | null>(null);
+  const [autostartBusy, setAutostartBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -167,12 +152,14 @@ export function SettingsView({ nav: _nav }: ViewProps) {
 
   const load = useCallback(async () => {
     try {
-      const [s, status] = await Promise.all([
+      const [s, status, autostart] = await Promise.all([
         window.multifile.getSettings(),
         window.multifile.getServerStatus(),
+        window.multifile.getAutostartStatus(),
       ]);
       setSettings(s);
       setServerStatus(status);
+      setAutostartStatus(autostart);
       setError(null);
     } catch (err) {
       setError(t('errors.settingsLoad', { error: errorMessage(err) }));
@@ -199,6 +186,19 @@ export function SettingsView({ nav: _nav }: ViewProps) {
       setError(t('errors.settingSave', { error: errorMessage(err) }));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const changeAutostart = async (enabled: boolean) => {
+    if (autostartBusy) return;
+    setAutostartBusy(true);
+    try {
+      const updated = await window.multifile.setAutostartEnabled(enabled);
+      setAutostartStatus(updated);
+    } catch (err) {
+      setError(t('errors.autostartSave', { error: errorMessage(err) }));
+    } finally {
+      setAutostartBusy(false);
     }
   };
 
@@ -536,6 +536,34 @@ export function SettingsView({ nav: _nav }: ViewProps) {
             <strong>{t('settings.headless.notesTitle')}</strong> {t('settings.headless.notes')}</div>
         )}
       </div>
+
+      {/* -------------------------------------------------- Windows-Autostart */}
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <div className="card-title">{t('settings.autostart.title')}</div>
+            <div className="card-meta">{t('settings.autostart.subtitle')}</div>
+          </div>
+          <Toggle
+            label={t('settings.autostart.enable')}
+            checked={autostartStatus?.openAtLogin === true}
+            disabled={autostartBusy || autostartStatus?.available !== true}
+            onChange={(enabled) => void changeAutostart(enabled)}
+          />
+        </div>
+        <div className="card-meta mt-8">
+          {autostartStatus?.error ? (
+            <span style={{ color: 'var(--red)' }}>{autostartStatus.error}</span>
+          ) : autostartStatus?.available !== true ? (
+            t('settings.autostart.unavailable')
+          ) : (
+            ''
+          )}
+        </div>
+      </div>
+
+      {/* -------------------------------------------------- Zeitplan für den App-Start */}
+      <SchedulerSettings />
 
       {confirmRegenerate && (
         <ConfirmDialog

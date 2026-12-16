@@ -116,6 +116,23 @@ export function Field(props: {
   );
 }
 
+/** Umschalter im Switch-Stil */
+export function Toggle(props: { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; label: string }) {
+  return (
+    <button
+      type="button"
+      className={`toggle${props.checked ? ' on' : ''}`}
+      role="switch"
+      aria-checked={props.checked}
+      aria-label={props.label}
+      disabled={props.disabled}
+      onClick={() => props.onChange(!props.checked)}
+    >
+      <span className="toggle-knob" />
+    </button>
+  );
+}
+
 export function ErrorBox(props: { message: string; onClose?: () => void }) {
   return (
     <div

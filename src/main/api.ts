@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type {
   AppSettings,
+  AutostartStatus,
   CustomLanguagePackage,
   Dataset,
   DatasetFile,
@@ -16,6 +17,9 @@ import type {
   MultiFileApi,
   PublishRun,
   RecorderEvent,
+  RunFlowOptions,
+  SchedulerJob,
+  SchedulerJobInput,
   ServerStatus,
   Site,
   SiteLogin,
@@ -32,6 +36,15 @@ import {
 } from './server/settings';
 import { getServerStatus } from './server/serverManager';
 import { setRunExecutor } from './server/publishService';
+import { getAutostartStatus, setAutostartEnabled } from './autostart';
+import {
+  deleteSchedulerJobRecord,
+  getSchedulerJob,
+  insertSchedulerJob,
+  listSchedulerJobs,
+  updateSchedulerJobRecord,
+} from './schedulerStore';
+import { setStartupRunExecutor } from './startupScheduler';
 
 /**
  * Verdrahtet die komplette MultiFileApi über Electron-IPC.
@@ -65,6 +78,80 @@ function requireLogin(siteId: string, loginId?: string): SiteLogin {
   const login = storage.resolveLogin(siteId, loginId);
   if (!login) throw new Error(`Login nicht gefunden: ${loginId ?? '(Standard)'}`);
   return login;
+}
+
+/**
+ * Gemeinsame Ausführung für Renderer, lokale API/MCP und Startup-Scheduler.
+ * Der einzige Unterschied der Aufrufer ist, woher der Dataset-Datensatz kommt;
+ * Validierung, Live-Updates, Interaktionen und Historie bleiben identisch.
+ */
+async function executeDatasetRun(
+  dataset: Dataset,
+  siteId: string,
+  flowId: string,
+  opts?: RunFlowOptions,
+): Promise<PublishRun> {
+  const site = requireSite(siteId);
+  const flow = site.flows.find((f) => f.id === flowId);
+  if (!flow) throw new Error(`Flow nicht gefunden: ${flowId}`);
+  if (opts?.loginId) requireLogin(siteId, opts.loginId);
+
+  const run = await executeFlow(dataset, siteId, flow, opts ?? {}, {
+    onUpdate: (r) => {
+      r.siteName = site.name;
+      broadcast('run:update', r);
+    },
+    requestInput: (runId, promptLabel) => {
+      broadcast('run:inputRequest', { runId, promptLabel });
+      return new Promise<string>((resolve) => {
+        pendingInputs.set(runId, resolve);
+      });
+    },
+    waitForUserConfirm: (runId, message) => {
+      broadcast('run:confirmRequest', { runId, message });
+      return new Promise<'click' | 'skip'>((resolve) => {
+        pendingConfirms.set(runId, resolve);
+      });
+    },
+  });
+  run.siteName = site.name;
+  storage.saveRun(run);
+  // ausstehende Interaktionen dieses Laufs aufräumen (keine hängenden Promises)
+  pendingInputs.delete(run.id);
+  pendingConfirms.delete(run.id);
+  broadcast('run:update', run);
+  return run;
+}
+
+function validateSchedulerJobInput(input: SchedulerJobInput): SchedulerJobInput {
+  const siteId = typeof input.siteId === 'string' ? input.siteId.trim() : '';
+  const flowId = typeof input.flowId === 'string' ? input.flowId.trim() : '';
+  const site = siteId ? requireSite(siteId) : undefined;
+  if (!site) throw new Error('Bitte eine Seite für den Zeitplan-Job wählen.');
+  const flow = site.flows.find((entry) => entry.id === flowId);
+  if (!flow) throw new Error('Bitte einen Ablauf für den Zeitplan-Job wählen.');
+
+  const allLogins = input.allLogins === true;
+  const loginId = typeof input.loginId === 'string' && input.loginId.trim() ? input.loginId.trim() : undefined;
+  if (allLogins && loginId) throw new Error('Zeitplan-Job ungültig: loginId und allLogins schließen sich aus.');
+  if (!allLogins) {
+    if (!loginId) throw new Error('Bitte einen Login oder „alle Logins“ für den Zeitplan-Job wählen.');
+    requireLogin(siteId, loginId);
+  } else if (storage.listLoginsForSite(siteId).length === 0) {
+    throw new Error('Diese Seite hat keinen Login für „alle Logins“.');
+  }
+
+  const datasetId = typeof input.datasetId === 'string' && input.datasetId.trim() ? input.datasetId.trim() : undefined;
+  if (datasetId) requireDataset(datasetId);
+
+  return {
+    siteId,
+    flowId,
+    loginId: allLogins ? undefined : loginId,
+    allLogins,
+    datasetId,
+    enabled: input.enabled !== false,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -351,39 +438,10 @@ export const apiImpl = {
     datasetId: string,
     siteId: string,
     flowId: string,
-    opts?: { autoSubmit?: boolean; keepOpen?: boolean; loginId?: string },
+    opts?: RunFlowOptions,
   ): Promise<PublishRun> {
     const dataset = requireDataset(datasetId);
-    const site = requireSite(siteId);
-    const flow = site.flows.find((f) => f.id === flowId);
-    if (!flow) throw new Error(`Flow nicht gefunden: ${flowId}`);
-    if (opts?.loginId) requireLogin(siteId, opts.loginId);
-
-    const run = await executeFlow(dataset, siteId, flow, opts ?? {}, {
-      onUpdate: (r) => {
-        r.siteName = site.name;
-        broadcast('run:update', r);
-      },
-      requestInput: (runId, promptLabel) => {
-        broadcast('run:inputRequest', { runId, promptLabel });
-        return new Promise<string>((resolve) => {
-          pendingInputs.set(runId, resolve);
-        });
-      },
-      waitForUserConfirm: (runId, message) => {
-        broadcast('run:confirmRequest', { runId, message });
-        return new Promise<'click' | 'skip'>((resolve) => {
-          pendingConfirms.set(runId, resolve);
-        });
-      },
-    });
-    run.siteName = site.name;
-    storage.saveRun(run);
-    // ausstehende Interaktionen dieses Laufs aufräumen (keine hängenden Promises)
-    pendingInputs.delete(run.id);
-    pendingConfirms.delete(run.id);
-    broadcast('run:update', run);
-    return run;
+    return executeDatasetRun(dataset, siteId, flowId, opts);
   },
 
   async abortRun(runId: string): Promise<void> {
@@ -420,6 +478,34 @@ export const apiImpl = {
 
   async getServerStatus(): Promise<ServerStatus> {
     return getServerStatus();
+  },
+
+  // ---- Windows-Autostart ----
+  async getAutostartStatus(): Promise<AutostartStatus> {
+    return getAutostartStatus();
+  },
+
+  async setAutostartEnabled(enabled: boolean): Promise<AutostartStatus> {
+    return setAutostartEnabled(enabled === true);
+  },
+
+  // ---- Zeitplan-Jobs für den App-Start ----
+  async listSchedulerJobs(): Promise<SchedulerJob[]> {
+    return listSchedulerJobs();
+  },
+
+  async createSchedulerJob(input: SchedulerJobInput): Promise<SchedulerJob> {
+    return insertSchedulerJob(validateSchedulerJobInput(input));
+  },
+
+  async updateSchedulerJob(job: SchedulerJob): Promise<SchedulerJob> {
+    if (!getSchedulerJob(job.id)) throw new Error(`Zeitplan-Job nicht gefunden: ${job.id}`);
+    const validated = validateSchedulerJobInput(job);
+    return updateSchedulerJobRecord({ ...job, ...validated });
+  },
+
+  async deleteSchedulerJob(jobId: string): Promise<void> {
+    deleteSchedulerJobRecord(jobId);
   },
 
   // ---- Eigene Sprachpakete ----
@@ -482,6 +568,9 @@ export const apiImpl = {
 // Veröffentlichungs-Ausführung für die Server-Schicht (lokale API + MCP)
 // registrieren — ohne Import-Zirkel, siehe server/publishService.ts.
 setRunExecutor((datasetId, siteId, flowId, opts) => apiImpl.runFlow(datasetId, siteId, flowId, opts));
+// Der Scheduler nutzt dieselbe Ausführung inklusive Interaktionen und Verlauf,
+// darf aber Eintragsdaten optional als leeren Datensatz übergeben.
+setStartupRunExecutor((dataset, siteId, flowId, opts) => executeDatasetRun(dataset, siteId, flowId, opts));
 
 export type ApiImpl = typeof apiImpl;
 

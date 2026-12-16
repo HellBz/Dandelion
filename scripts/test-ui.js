@@ -2,7 +2,7 @@
  * UI-Haupttest für MultiFile (Playwright Electron), angepasst an die
  * Formular-/Eintrags-Oberfläche und den 4-Schritte-Veröffentlichungs-Wizard.
  *
- * - nutzt die echte userData-Installation (%APPDATA%/multifile) via args: ['.']
+ * - nutzt die echte userData-Installation (%APPDATA%/MultiPublish) via args: ['.']
  * - verändert vorhandene Nutzerdaten möglichst nicht; notwendige Testobjekte
  *   bekommen ein UITEST-Präfix und werden am Ende wieder entfernt
  * - schreibt Screenshots + report.txt nach scripts/shots/
@@ -78,7 +78,7 @@ async function readData(win) {
 }
 
 /**
- * Zählt chrome.exe-Prozesse, deren Kommandozeile auf ein MultiFile-Profil zeigt.
+ * Zählt chrome.exe-Prozesse, deren Kommandozeile auf ein MultiPublish-Profil zeigt.
  * Das ist der eigentliche Browser der Automatisierung — der Electron-Prozess
  * selbst heißt nicht chrome.exe und wird daher nicht mitgezählt.
  */
@@ -87,7 +87,7 @@ function countMultifileChromeProcesses() {
     const psScript = [
       '$ProgressPreference = \'SilentlyContinue\';',
       '$items = @(Get-CimInstance Win32_Process -Filter "Name=\'chrome.exe\'" |',
-      '  Where-Object { $_.CommandLine -and $_.CommandLine -like \'*multifile*profiles*\' });',
+      '  Where-Object { $_.CommandLine -and $_.CommandLine -like \'*multipublish*profiles*\' });',
       '[Console]::Out.Write($items.Count)',
     ].join(' ');
     const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
@@ -427,7 +427,7 @@ async function cleanupCreated(win, created) {
   try {
     console.log('Starte Electron-App…');
     // HINWEIS: args ['.'] statt 'out/main/index.js', damit Electron package.json liest
-    // und userData korrekt auf %APPDATA%/multifile zeigt (sonst %APPDATA%/Electron!).
+    // und userData korrekt auf %APPDATA%/MultiPublish zeigt (sonst %APPDATA%/Electron!).
     app = await _electron.launch({
       args: ['.'],
       executablePath: electronPath,

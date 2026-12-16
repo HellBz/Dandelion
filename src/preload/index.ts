@@ -62,6 +62,14 @@ const api: MultiFileApi = {
   regenerateApiKey: () => invoke('regenerateApiKey'),
   getServerStatus: () => invoke('getServerStatus'),
 
+  getAutostartStatus: () => invoke('getAutostartStatus'),
+  setAutostartEnabled: (enabled) => invoke('setAutostartEnabled', enabled),
+
+  listSchedulerJobs: () => invoke('listSchedulerJobs'),
+  createSchedulerJob: (input) => invoke('createSchedulerJob', input),
+  updateSchedulerJob: (job) => invoke('updateSchedulerJob', job),
+  deleteSchedulerJob: (jobId) => invoke('deleteSchedulerJob', jobId),
+
   listCustomLanguages: () => invoke('listCustomLanguages'),
   saveCustomLanguage: (language) => invoke('saveCustomLanguage', language),
   deleteCustomLanguage: (code) => invoke('deleteCustomLanguage', code),
