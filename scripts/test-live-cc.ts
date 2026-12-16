@@ -49,6 +49,7 @@ async function main() {
 
   if (run) {
     console.log(`\nEndstatus: ${run.status}`);
+  if (run.errorMessage) console.log('Run-Fehlermeldung:', run.errorMessage.slice(0, 300));
     const errors = run.log.filter((l) => l.status === 'error');
     if (errors.length) {
       console.log('Fehler:');

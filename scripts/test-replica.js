@@ -1640,6 +1640,13 @@ function resolveValue(source, dataset, promptValue) {
     }
   }
 }
+function imageRoleOfCaption(caption) {
+  if (caption) {
+    const m = /^role:(coverWide|coverTall|gallery|print)/.exec(caption.trim());
+    if (m) return m[1];
+  }
+  return "gallery";
+}
 function resolveFiles(source, dataset) {
   const base = (f) => storage.datasetFilePath(dataset.id, f);
   switch (source.kind) {
@@ -1649,6 +1656,8 @@ function resolveFiles(source, dataset) {
       return dataset.files.filter((f) => f.kind !== "image").map((f) => base(f.file));
     case "datasetKind":
       return dataset.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
+    case "datasetImageRole":
+      return dataset.files.filter((f) => f.kind === "image" && imageRoleOfCaption(f.caption) === source.role).map((f) => base(f.file));
     case "fixedFiles":
       return source.paths;
   }
@@ -1785,6 +1794,7 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
   const stepTimeout = opts.stepTimeoutMs ?? 1e4;
   const autoSubmit = opts.autoSubmit ?? flow.autoSubmit;
   let lastSubmitAt = 0;
+  let lastSubmitUrl = "";
   let lastSubmitLogEntry = null;
   let page = null;
   const update = () => {
@@ -1840,6 +1850,7 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
         });
         if (step.type === "click" && step.isSubmit) {
           lastSubmitAt = Date.now();
+          lastSubmitUrl = page.url();
         }
         const messageParts = [];
         if (step.type === "upload") {
@@ -1901,8 +1912,17 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
     }
     if (run.status !== "waiting_user") {
       if (lastSubmitAt > 0) {
-        const remainingMs = 2500 - (Date.now() - lastSubmitAt);
-        if (remainingMs > 0) await page.waitForTimeout(remainingMs).catch(() => void 0);
+        const deadline = lastSubmitAt + 6e3;
+        while (Date.now() < deadline) {
+          let current = "";
+          try {
+            current = page.url();
+          } catch {
+            break;
+          }
+          if (current && lastSubmitUrl && current !== lastSubmitUrl) break;
+          await page.waitForTimeout(250).catch(() => void 0);
+        }
         const pageMessage = formatPageMessages(await readPageMessages(page));
         if (pageMessage && lastSubmitLogEntry && !lastSubmitLogEntry.message?.includes(pageMessage)) {
           lastSubmitLogEntry.message = lastSubmitLogEntry.message ? `${lastSubmitLogEntry.message} \xB7 ${pageMessage}` : pageMessage;

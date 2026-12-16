@@ -984,7 +984,7 @@ function resolveValue(source, dataset2, promptValue) {
 }
 function imageRoleOfCaption(caption) {
   if (caption) {
-    const m = /^role:(coverWide|coverTall|gallery|print)/.exec(caption.trim());
+    const m = /^role:(coverWide|coverTall|gallery|print)/.exec(caption.trim());
     if (m) return m[1];
   }
   return "gallery";
@@ -1430,6 +1430,7 @@ async function main() {
   if (run) {
     console.log(`
 Endstatus: ${run.status}`);
+    if (run.errorMessage) console.log("Run-Fehlermeldung:", run.errorMessage.slice(0, 300));
     const errors = run.log.filter((l) => l.status === "error");
     if (errors.length) {
       console.log("Fehler:");

@@ -75,7 +75,7 @@ function resolveValue(source: ValueSource, dataset: Dataset, promptValue?: strin
  * Bilder ohne role-Praefix gelten als Galerie (Altbestand). */
 function imageRoleOfCaption(caption?: string): 'coverWide' | 'coverTall' | 'gallery' | 'print' {
   if (caption) {
-    const m = /^role:(coverWide|coverTall|gallery|print)/.exec(caption.trim());
+    const m = /^role:(coverWide|coverTall|gallery|print)/.exec(caption.trim());
     if (m) return m[1] as 'coverWide' | 'coverTall' | 'gallery' | 'print';
   }
   return 'gallery';
@@ -317,6 +317,7 @@ export async function runFlow(
   const stepTimeout = opts.stepTimeoutMs ?? 10_000;
   const autoSubmit = opts.autoSubmit ?? flow.autoSubmit;
   let lastSubmitAt = 0;
+  let lastSubmitUrl = '';
   let lastSubmitLogEntry: StepLogEntry | null = null;
 
   let page: Page | null = null;
@@ -381,6 +382,7 @@ export async function runFlow(
 
         if (step.type === 'click' && step.isSubmit) {
           lastSubmitAt = Date.now();
+          lastSubmitUrl = page.url();
         }
 
         const messageParts: string[] = [];
@@ -449,8 +451,21 @@ export async function runFlow(
       // etwas Verzögerung auf die Detailseite weiter. Wenn zwischen Klick und
       // Flow-Ende schon Zeit vergangen ist, wird nur die Restzeit ergänzt.
       if (lastSubmitAt > 0) {
-        const remainingMs = 2500 - (Date.now() - lastSubmitAt);
-        if (remainingMs > 0) await page.waitForTimeout(remainingMs).catch(() => undefined);
+        // Auf die Weiterleitung pollen statt blind zu warten: Sobald sich die
+        // URL aendert, ist das Ziel erreicht und es geht sofort weiter. So
+        // bleibt der Lauf schnell, aber auch langsame Weiterleitungen (bis
+        // 6s nach dem Absenden) werden noch erfasst.
+        const deadline = lastSubmitAt + 6000;
+        while (Date.now() < deadline) {
+          let current = '';
+          try {
+            current = page.url();
+          } catch {
+            break;
+          }
+          if (current && lastSubmitUrl && current !== lastSubmitUrl) break;
+          await page.waitForTimeout(250).catch(() => undefined);
+        }
 
         // Manche Fehler (z. B. Server-Antworten nach dem Einreichen) erscheinen
         // erst während dieser Weiterleitungszeit. Sie werden nachträglich an
