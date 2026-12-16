@@ -10,6 +10,7 @@ export type Route =
   | { view: 'entryEditor'; formId: string; datasetId: string }
   | { view: 'publish' }
   | { view: 'history' }
+  | { view: 'settings' }
   | { view: 'docs' };
 
 /**

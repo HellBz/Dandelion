@@ -35,6 +35,11 @@ function capturedUrls(run: PublishRun): { key: string; url: string }[] {
     .map(([key, url]) => ({ key, url }));
 }
 
+/** Finale URL des Laufs — nur wenn sie wirklich eine abrufbare Web-Adresse ist. */
+function resultHttpUrl(run: PublishRun): string | null {
+  return run.resultUrl && /^https?:\/\//i.test(run.resultUrl) ? run.resultUrl : null;
+}
+
 function shortenMiddle(text: string, maxLength: number): string {
   if (text.length <= maxLength) return text;
   const keep = Math.max(4, Math.floor((maxLength - 1) / 2));
@@ -245,6 +250,9 @@ export function HistoryView(_props: ViewProps) {
               {filteredRuns.map((run) => {
                 const urls = capturedUrls(run);
                 const firstUrl = urls[0];
+                const resultUrl = resultHttpUrl(run);
+                // Erfasste URLs, die nicht ohnehin schon als Ergebnis-Link gezeigt werden.
+                const otherUrls = resultUrl ? urls.filter((entry) => entry.url !== resultUrl) : urls;
                 const isExpanded = !!expanded[run.id];
                 return (
                   <Fragment key={run.id}>
@@ -267,7 +275,23 @@ export function HistoryView(_props: ViewProps) {
                       </td>
                       <td>{statusBadge(run.status)}</td>
                       <td>
-                        {firstUrl ? (
+                        {resultUrl ? (
+                          <span className="flex-center gap-4">
+                            <a
+                              href={resultUrl}
+                              title={resultUrl}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                openExternal(resultUrl);
+                              }}
+                              style={{ color: 'var(--accent)', fontWeight: 600, whiteSpace: 'nowrap' }}
+                            >
+                              Zum veröffentlichten Modell ↗
+                            </a>
+                            {otherUrls.length > 0 && <Badge color="blue">+{otherUrls.length} weitere</Badge>}
+                          </span>
+                        ) : firstUrl ? (
                           <span className="flex-center gap-4">
                             <a
                               href={firstUrl.url}
@@ -322,6 +346,56 @@ export function HistoryView(_props: ViewProps) {
                     {isExpanded && (
                       <tr>
                         <td colSpan={7} style={{ cursor: 'default' }}>
+                          {(resultUrl || otherUrls.length > 0) && (
+                            <div style={{ marginBottom: 12 }}>
+                              {resultUrl && (
+                                <div
+                                  className="flex-center gap-8 wrap"
+                                  style={{ marginBottom: otherUrls.length > 0 ? 10 : 0 }}
+                                >
+                                  <a
+                                    href={resultUrl}
+                                    title={resultUrl}
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      openExternal(resultUrl);
+                                    }}
+                                    style={{ color: 'var(--accent)', fontWeight: 600, whiteSpace: 'nowrap' }}
+                                  >
+                                    Zum veröffentlichten Modell ↗
+                                  </a>
+                                  <span className="faint mono" style={{ overflowWrap: 'anywhere' }}>
+                                    {resultUrl}
+                                  </span>
+                                </div>
+                              )}
+                              {otherUrls.length > 0 && (
+                                <div>
+                                  <div className="faint mb-8">Erkannte URLs</div>
+                                  <div className="flex wrap gap-8">
+                                    {otherUrls.map(({ key, url }) => (
+                                      <div className="file-pill" key={key}>
+                                        <span className="kind">{key}</span>
+                                        <a
+                                          href={url}
+                                          title={url}
+                                          onClick={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            openExternal(url);
+                                          }}
+                                          style={{ color: 'var(--accent)', overflowWrap: 'anywhere' }}
+                                        >
+                                          {shortenMiddle(url, 64)}
+                                        </a>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
                           <div className="log-view">
                             {run.log.length === 0 ? (
                               <div className="log-line info">

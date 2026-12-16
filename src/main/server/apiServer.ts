@@ -1,0 +1,254 @@
+import * as http from 'http';
+import type { AddressInfo } from 'net';
+import { storage } from '../storage';
+import { loadSettings } from './settings';
+import {
+  PublishValidationError,
+  listRunsForApi,
+  getRunForApi,
+  publishQueueLength,
+  startPublish,
+} from './publishService';
+
+/**
+ * Lokale HTTP-API von MultiFile — bewusst ohne Framework, nur node:http.
+ *
+ * Sicherheit:
+ *  - Bindet ausschließlich auf 127.0.0.1 (kein Zugriff aus dem Netzwerk).
+ *  - Jeder Endpunkt verlangt den Header `x-api-key` mit dem Schlüssel
+ *    aus den Einstellungen, sonst 401.
+ *
+ * Endpunkte (alle JSON):
+ *  - GET  /api/status       Serverinfo: Version, Uptime, Warteschlange
+ *  - GET  /api/sites        alle Seiten inkl. ihrer Abläufe
+ *  - GET  /api/datasets     alle Einträge
+ *  - GET  /api/forms        alle Formular-Vorlagen
+ *  - POST /api/publish      Body: { datasetId, siteIds: string[], flowIds? }
+ *                           startet Veröffentlichungs-Läufe (asynchron, seriell)
+ *  - GET  /api/runs         Lauf-Historie (neueste zuerst), optional ?limit=N
+ *  - GET  /api/runs/<id>    einzelner Lauf inkl. Status, Log und resultUrl
+ *
+ * Fehler kommen als { "error": "…" } mit passendem HTTP-Statuscode zurück.
+ */
+
+const MAX_BODY_BYTES = 1024 * 1024; // 1 MB — mehr braucht die API nie
+const startedAt = Date.now();
+
+export class ApiServer {
+  private server: http.Server | null = null;
+  private listenPort: number | null = null;
+  private lastError: string | undefined;
+
+  get running(): boolean {
+    return this.server !== null;
+  }
+
+  get port(): number | null {
+    return this.listenPort;
+  }
+
+  get error(): string | undefined {
+    return this.lastError;
+  }
+
+  async start(port: number): Promise<void> {
+    if (this.server) await this.stop();
+    this.lastError = undefined;
+
+    this.server = http.createServer((req, res) => {
+      void this.handleRequest(req, res).catch((err) => {
+        console.error('API-Server Fehler:', err);
+        sendJson(res, 500, { error: 'Interner Serverfehler' });
+      });
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      const srv = this.server!;
+      const onError = (err: NodeJS.ErrnoException) => {
+        this.server = null;
+        this.lastError =
+          err.code === 'EADDRINUSE'
+            ? `Port ${port} ist bereits belegt`
+            : err.message;
+        reject(new Error(this.lastError));
+      };
+      srv.once('error', onError);
+      srv.listen(port, '127.0.0.1', () => {
+        srv.removeListener('error', onError);
+        const actual = (srv.address() as AddressInfo)?.port ?? port;
+        this.listenPort = actual;
+        console.log(`[MultiFile] Lokale API läuft auf http://127.0.0.1:${actual}/api/status`);
+        resolve();
+      });
+    });
+  }
+
+  async stop(): Promise<void> {
+    const srv = this.server;
+    this.server = null;
+    this.listenPort = null;
+    this.lastError = undefined;
+    if (srv) {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      console.log('[MultiFile] Lokale API gestoppt');
+    }
+  }
+
+  // -------------------------------------------------------------------------
+
+  private checkAuth(req: http.IncomingMessage): boolean {
+    const key = loadSettings().apiKey;
+    if (!key) return false;
+    return req.headers['x-api-key'] === key;
+  }
+
+  private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+    if (!this.checkAuth(req)) {
+      sendJson(res, 401, { error: 'Ungültiger oder fehlender x-api-key Header' });
+      return;
+    }
+
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+    const method = req.method ?? 'GET';
+
+    try {
+      if (method === 'GET' && path === '/api/status') {
+        sendJson(res, 200, {
+          name: 'MultiFile API',
+          server: 'multifile-api',
+          apiVersion: 1,
+          uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+          publishQueueLength: publishQueueLength(),
+          time: new Date().toISOString(),
+          endpoints: [
+            'GET /api/status',
+            'GET /api/sites',
+            'GET /api/datasets',
+            'GET /api/forms',
+            'POST /api/publish',
+            'GET /api/runs',
+            'GET /api/runs/<id>',
+          ],
+        });
+        return;
+      }
+
+      if (method === 'GET' && path === '/api/sites') {
+        sendJson(res, 200, storage.listSites());
+        return;
+      }
+
+      if (method === 'GET' && path === '/api/datasets') {
+        sendJson(res, 200, storage.listDatasets());
+        return;
+      }
+
+      if (method === 'GET' && path === '/api/forms') {
+        sendJson(res, 200, storage.listForms());
+        return;
+      }
+
+      if (method === 'POST' && path === '/api/publish') {
+        const body = await readJsonBody(req);
+        if (typeof body.datasetId !== 'string' || !body.datasetId) {
+          sendJson(res, 400, { error: 'datasetId fehlt oder ist ungültig' });
+          return;
+        }
+        if (!Array.isArray(body.siteIds) || body.siteIds.some((s) => typeof s !== 'string')) {
+          sendJson(res, 400, { error: 'siteIds muss ein Array von Seiten-IDs (Strings) sein' });
+          return;
+        }
+        const flowIds = body.flowIds;
+        if (flowIds !== undefined && (typeof flowIds !== 'object' || flowIds === null || Array.isArray(flowIds))) {
+          sendJson(res, 400, { error: 'flowIds muss ein Objekt { <siteId>: <flowId> } sein' });
+          return;
+        }
+        const result = startPublish(
+          body.datasetId,
+          body.siteIds as string[],
+          flowIds as Record<string, string> | undefined,
+        );
+        sendJson(res, 202, result);
+        return;
+      }
+
+      if (method === 'GET' && path === '/api/runs') {
+        const limit = Number(url.searchParams.get('limit')) || undefined;
+        sendJson(res, 200, listRunsForApi(limit));
+        return;
+      }
+
+      const runMatch = /^\/api\/runs\/([a-zA-Z0-9_-]+)$/.exec(path);
+      if (method === 'GET' && runMatch) {
+        const run = getRunForApi(runMatch[1]);
+        if (!run) {
+          sendJson(res, 404, { error: `Lauf nicht gefunden: ${runMatch[1]}` });
+          return;
+        }
+        sendJson(res, 200, run);
+        return;
+      }
+
+      sendJson(res, 404, { error: `Unbekannter Endpunkt: ${method} ${path}` });
+    } catch (err) {
+      if (err instanceof PublishValidationError) {
+        sendJson(res, err.statusCode, { error: err.message });
+        return;
+      }
+      if (err instanceof BodyParseError) {
+        sendJson(res, 400, { error: err.message });
+        return;
+      }
+      throw err;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helfer
+// ---------------------------------------------------------------------------
+
+function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
+  if (res.writableEnded) return;
+  res.statusCode = status;
+  res.end(JSON.stringify(data, null, 2));
+}
+
+class BodyParseError extends Error {}
+
+export function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new BodyParseError('Request-Body zu groß (Limit: 1 MB)'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf-8').trim();
+      if (!raw) {
+        resolve({});
+        return;
+      }
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          reject(new BodyParseError('Request-Body muss ein JSON-Objekt sein'));
+          return;
+        }
+        resolve(parsed as Record<string, unknown>);
+      } catch {
+        reject(new BodyParseError('Request-Body ist kein gültiges JSON'));
+      }
+    });
+    req.on('error', () => reject(new BodyParseError('Request konnte nicht gelesen werden')));
+  });
+}

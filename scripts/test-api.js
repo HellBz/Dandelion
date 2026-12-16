@@ -1,0 +1,2963 @@
+"use strict";
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __commonJS = (cb, mod) => function __require() {
+  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+
+// scripts/electron-stub.js
+var require_electron_stub = __commonJS({
+  "scripts/electron-stub.js"(exports2, module2) {
+    "use strict";
+    module2.exports = {
+      app: {
+        getPath: (name) => {
+          const path3 = require("path");
+          const os = require("os");
+          if (name === "userData") return path3.join(os.tmpdir(), "mf-test-userdata");
+          return os.tmpdir();
+        }
+      },
+      BrowserWindow: { getAllWindows: () => [] },
+      dialog: {},
+      ipcMain: { handle: () => void 0 },
+      shell: { openPath: async () => "", openExternal: async () => void 0 }
+    };
+  }
+});
+
+// src/main/storage.ts
+var import_electron = __toESM(require_electron_stub());
+var fs = __toESM(require("fs"));
+var path = __toESM(require("path"));
+var import_crypto = require("crypto");
+var Storage = class {
+  root;
+  dataDir;
+  datasetsDir;
+  profilesDir;
+  constructor() {
+    this.root = import_electron.app.getPath("userData");
+    this.dataDir = path.join(this.root, "data");
+    this.datasetsDir = path.join(this.root, "datasets");
+    this.profilesDir = path.join(this.root, "profiles");
+    for (const d of [this.dataDir, this.datasetsDir, this.profilesDir]) {
+      fs.mkdirSync(d, { recursive: true });
+    }
+  }
+  readJson(file, fallback) {
+    try {
+      if (!fs.existsSync(file)) return fallback;
+      return JSON.parse(fs.readFileSync(file, "utf-8"));
+    } catch (err) {
+      const backup = file + ".broken-" + Date.now();
+      try {
+        fs.copyFileSync(file, backup);
+      } catch {
+      }
+      console.error("Korrupte JSON-Datei, Backup nach", backup, err);
+      return fallback;
+    }
+  }
+  writeJson(file, data) {
+    const tmp = file + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf-8");
+    fs.renameSync(tmp, file);
+  }
+  // ---- Sites -------------------------------------------------------------
+  get sitesFile() {
+    return path.join(this.dataDir, "sites.json");
+  }
+  listSites() {
+    return this.readJson(this.sitesFile, []);
+  }
+  getSite(id) {
+    return this.listSites().find((s) => s.id === id);
+  }
+  saveSite(site) {
+    const sites = this.listSites();
+    const i = sites.findIndex((s) => s.id === site.id);
+    if (i >= 0) sites[i] = site;
+    else sites.push(site);
+    this.writeJson(this.sitesFile, sites);
+    return site;
+  }
+  deleteSite(id) {
+    this.writeJson(this.sitesFile, this.listSites().filter((s) => s.id !== id));
+    const profile = this.profileDir(id);
+    if (fs.existsSync(profile)) fs.rmSync(profile, { recursive: true, force: true });
+  }
+  profileDir(siteId) {
+    return path.join(this.profilesDir, siteId);
+  }
+  // ---- Formulare (Vorlagen) ----------------------------------------------
+  get formsFile() {
+    return path.join(this.dataDir, "forms.json");
+  }
+  listForms() {
+    const forms = this.readJson(this.formsFile, []);
+    if (forms.length === 0) {
+      const datasets = this.listDatasets();
+      const needsMigration = datasets.length > 0 && datasets.some((d) => !d.formId);
+      if (needsMigration) {
+        const standard = this.createStandardForm();
+        for (const ds of datasets) {
+          if (!ds.formId) {
+            ds.formId = standard.id;
+            this.saveDataset(ds);
+          }
+        }
+        return [standard];
+      }
+    }
+    return forms;
+  }
+  /** Das Standard-Formular mit allen Standardfeldern (für Migration und als Startpunkt) */
+  createStandardForm() {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const form = {
+      id: (0, import_crypto.randomUUID)(),
+      name: "Standard-Formular",
+      description: "Alle Felder \u2014 gut als Startpunkt zum Anpassen",
+      fields: [
+        { key: "title", kind: "text", label: "Titel", required: true },
+        { key: "shortDescription", kind: "text", label: "Kurzbeschreibung" },
+        { key: "description", kind: "longtext", label: "Beschreibung" },
+        { key: "tags", kind: "tags", label: "Tags" },
+        { key: "images", kind: "images", label: "Bilder" },
+        { key: "files", kind: "files", label: "Dateien (STL, 3MF, G-Code)" }
+      ],
+      createdAt: now,
+      updatedAt: now
+    };
+    this.saveForm(form);
+    return form;
+  }
+  getForm(id) {
+    return this.listForms().find((f) => f.id === id);
+  }
+  saveForm(form) {
+    const all = this.readJson(this.formsFile, []);
+    const i = all.findIndex((f) => f.id === form.id);
+    form.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    if (i >= 0) all[i] = form;
+    else all.push(form);
+    this.writeJson(this.formsFile, all);
+    return form;
+  }
+  deleteForm(id) {
+    const forms = this.readJson(this.formsFile, []);
+    this.writeJson(this.formsFile, forms.filter((f) => f.id !== id));
+  }
+  // ---- Datasets ----------------------------------------------------------
+  get datasetsFile() {
+    return path.join(this.dataDir, "datasets.json");
+  }
+  listDatasets() {
+    return this.readJson(this.datasetsFile, []);
+  }
+  getDataset(id) {
+    return this.listDatasets().find((d) => d.id === id);
+  }
+  saveDataset(ds) {
+    const all = this.listDatasets();
+    const i = all.findIndex((d) => d.id === ds.id);
+    ds.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    if (i >= 0) all[i] = ds;
+    else all.push(ds);
+    this.writeJson(this.datasetsFile, all);
+    return ds;
+  }
+  deleteDataset(id) {
+    this.writeJson(this.datasetsFile, this.listDatasets().filter((d) => d.id !== id));
+    const dir = this.datasetDirSafe(id);
+    if (dir && fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+  /** IDs müssen UUID-artig sein — sonst wird nichts angelegt (Traversal-Schutz) */
+  assertValidId(id) {
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+      throw new Error("Ung\xFCltige ID");
+    }
+  }
+  datasetDirSafe(id) {
+    try {
+      this.assertValidId(id);
+      return path.join(this.datasetsDir, id);
+    } catch {
+      return null;
+    }
+  }
+  datasetDir(id) {
+    this.assertValidId(id);
+    const dir = path.join(this.datasetsDir, id);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+  /** Kopiert eine externe Datei in den Dataset-Ordner, gibt den neuen Dateinamen zurück */
+  importFileIntoDataset(datasetId, sourcePath) {
+    const dir = this.datasetDir(datasetId);
+    const base = path.basename(sourcePath);
+    let target = base;
+    let n = 1;
+    while (fs.existsSync(path.join(dir, target))) {
+      const ext = path.extname(base);
+      target = `${path.basename(base, ext)}-${n++}${ext}`;
+    }
+    fs.copyFileSync(sourcePath, path.join(dir, target));
+    return target;
+  }
+  /** Dateinamen werden flach im Dataset-Ordner gespeichert — keine Pfadbestandteile erlaubt */
+  assertPlainFileName(file) {
+    if (!file || file !== path.basename(file) || file.startsWith(".")) {
+      throw new Error("Ung\xFCltiger Dateiname");
+    }
+  }
+  removeFileFromDataset(datasetId, file) {
+    this.assertPlainFileName(file);
+    const p = path.join(this.datasetDir(datasetId), file);
+    if (fs.existsSync(p)) fs.rmSync(p, { force: true });
+  }
+  datasetFilePath(datasetId, file) {
+    this.assertPlainFileName(file);
+    return path.join(this.datasetDir(datasetId), file);
+  }
+  // ---- Runs --------------------------------------------------------------
+  get runsFile() {
+    return path.join(this.dataDir, "runs.json");
+  }
+  listRuns() {
+    return this.readJson(this.runsFile, []);
+  }
+  saveRun(run) {
+    const all = this.listRuns();
+    const i = all.findIndex((r) => r.id === run.id);
+    if (i >= 0) all[i] = run;
+    else all.unshift(run);
+    this.writeJson(this.runsFile, all.slice(0, 500));
+    return run;
+  }
+  deleteRun(id) {
+    this.writeJson(this.runsFile, this.listRuns().filter((r) => r.id !== id));
+  }
+};
+function newId() {
+  return (0, import_crypto.randomUUID)();
+}
+var storage = new Storage();
+
+// src/main/server/settings.ts
+var fs2 = __toESM(require("fs"));
+var path2 = __toESM(require("path"));
+var import_crypto2 = require("crypto");
+
+// src/shared/types.ts
+var DEFAULT_SETTINGS = {
+  apiEnabled: false,
+  apiKey: "",
+  apiPort: 4173,
+  mcpEnabled: false,
+  mcpPort: 4174,
+  headless: false
+};
+
+// src/main/server/settings.ts
+function settingsFile() {
+  return path2.join(storage.dataDir, "settings.json");
+}
+function sanitizePort(value, fallback) {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(n) || n < 1024 || n > 65535) return fallback;
+  return n;
+}
+function normalize(raw) {
+  const r = raw ?? {};
+  return {
+    apiEnabled: r.apiEnabled === true,
+    apiKey: typeof r.apiKey === "string" ? r.apiKey : "",
+    apiPort: sanitizePort(r.apiPort, DEFAULT_SETTINGS.apiPort),
+    mcpEnabled: r.mcpEnabled === true,
+    mcpPort: sanitizePort(r.mcpPort, DEFAULT_SETTINGS.mcpPort),
+    headless: r.headless === true
+  };
+}
+function loadSettings() {
+  try {
+    const file = settingsFile();
+    if (!fs2.existsSync(file)) return { ...DEFAULT_SETTINGS };
+    const raw = JSON.parse(fs2.readFileSync(file, "utf-8"));
+    return normalize(raw);
+  } catch (err) {
+    console.error("settings.json konnte nicht gelesen werden, verwende Standardwerte:", err);
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+function saveSettings(settings) {
+  const file = settingsFile();
+  const tmp = file + ".tmp";
+  fs2.writeFileSync(tmp, JSON.stringify(settings, null, 2), "utf-8");
+  fs2.renameSync(tmp, file);
+  return settings;
+}
+var listeners = [];
+function notifySettingsChanged(settings) {
+  for (const listener of listeners) {
+    try {
+      listener(settings);
+    } catch (err) {
+      console.error("Fehler in Einstellungs-Listener:", err);
+    }
+  }
+}
+function updateSettings(patch) {
+  const current = loadSettings();
+  const next = normalize({ ...current, ...patch });
+  if (patch.apiPort !== void 0 && sanitizePort(patch.apiPort, -1) === -1) {
+    throw new Error("Ung\xFCltiger API-Port (erlaubt: 1024\u201365535)");
+  }
+  if (patch.mcpPort !== void 0 && sanitizePort(patch.mcpPort, -1) === -1) {
+    throw new Error("Ung\xFCltiger MCP-Port (erlaubt: 1024\u201365535)");
+  }
+  if ((next.apiEnabled || next.mcpEnabled) && !next.apiKey) {
+    next.apiKey = (0, import_crypto2.randomUUID)();
+  }
+  if (next.apiEnabled && next.mcpEnabled && next.apiPort === next.mcpPort) {
+    throw new Error("API- und MCP-Port d\xFCrfen nicht identisch sein.");
+  }
+  const saved = saveSettings(next);
+  notifySettingsChanged(saved);
+  return saved;
+}
+function regenerateApiKey() {
+  const current = loadSettings();
+  const saved = saveSettings({ ...current, apiKey: (0, import_crypto2.randomUUID)() });
+  notifySettingsChanged(saved);
+  return saved;
+}
+
+// src/main/server/apiServer.ts
+var http = __toESM(require("http"));
+
+// src/main/server/publishService.ts
+var runExecutor = null;
+function setRunExecutor(executor) {
+  runExecutor = executor;
+}
+var PublishValidationError = class extends Error {
+  constructor(message, statusCode = 400) {
+    super(message);
+    this.statusCode = statusCode;
+    this.name = "PublishValidationError";
+  }
+};
+var queueTail = Promise.resolve();
+var queueLength = 0;
+function publishQueueLength() {
+  return queueLength;
+}
+function startPublish(datasetId, siteIds, flowIds) {
+  if (!datasetId || typeof datasetId !== "string") {
+    throw new PublishValidationError("datasetId fehlt oder ist ung\xFCltig");
+  }
+  const dataset = storage.getDataset(datasetId);
+  if (!dataset) {
+    throw new PublishValidationError(`Eintrag nicht gefunden: ${datasetId}`, 404);
+  }
+  if (!Array.isArray(siteIds) || siteIds.length === 0) {
+    throw new PublishValidationError("siteIds muss ein nicht-leeres Array sein");
+  }
+  const planned = [];
+  for (const siteId of siteIds) {
+    if (typeof siteId !== "string" || !siteId) {
+      throw new PublishValidationError("siteIds enth\xE4lt einen ung\xFCltigen Eintrag");
+    }
+    const site = storage.getSite(siteId);
+    if (!site) {
+      throw new PublishValidationError(`Seite nicht gefunden: ${siteId}`, 404);
+    }
+    if (site.flows.length === 0) {
+      throw new PublishValidationError(
+        `Die Seite \u201E${site.name}\u201C hat keinen Ablauf. Zeichne zuerst einen Ablauf auf.`,
+        422
+      );
+    }
+    const wantedFlowId = flowIds?.[siteId];
+    const flow = wantedFlowId ? site.flows.find((f) => f.id === wantedFlowId) : site.flows[0];
+    if (!flow) {
+      throw new PublishValidationError(
+        `Ablauf ${wantedFlowId} nicht gefunden auf Seite \u201E${site.name}\u201C`,
+        404
+      );
+    }
+    planned.push({
+      siteId: site.id,
+      siteName: site.name,
+      flowId: flow.id,
+      flowName: flow.name,
+      queuePosition: queueLength + planned.length
+    });
+  }
+  const startedAt2 = (/* @__PURE__ */ new Date()).toISOString();
+  queueLength += planned.length;
+  for (const item of planned) {
+    queueTail = queueTail.then(async () => {
+      try {
+        if (!runExecutor) {
+          throw new Error("Ver\xF6ffentlichungs-Ausf\xFChrung ist nicht initialisiert (setRunExecutor)");
+        }
+        await runExecutor(dataset.id, item.siteId, item.flowId, {});
+      } catch (err) {
+        console.error(`API-Lauf auf ${item.siteName} fehlgeschlagen:`, err);
+      } finally {
+        queueLength -= 1;
+      }
+    });
+  }
+  return {
+    datasetId: dataset.id,
+    datasetTitle: dataset.title,
+    planned,
+    startedAt: startedAt2,
+    statusUrl: "/api/runs",
+    note: "Die L\xE4ufe werden nacheinander ausgef\xFChrt und erscheinen innerhalb weniger Sekunden in GET /api/runs (neueste zuerst). Status und Ergebnis-URL pro Lauf \xFCber GET /api/runs/<id>."
+  };
+}
+function listRunsForApi(limit) {
+  const runs = storage.listRuns();
+  return limit && limit > 0 ? runs.slice(0, limit) : runs;
+}
+function getRunForApi(runId) {
+  return storage.listRuns().find((r) => r.id === runId);
+}
+
+// src/main/server/apiServer.ts
+var MAX_BODY_BYTES = 1024 * 1024;
+var startedAt = Date.now();
+var ApiServer = class {
+  server = null;
+  listenPort = null;
+  lastError;
+  get running() {
+    return this.server !== null;
+  }
+  get port() {
+    return this.listenPort;
+  }
+  get error() {
+    return this.lastError;
+  }
+  async start(port) {
+    if (this.server) await this.stop();
+    this.lastError = void 0;
+    this.server = http.createServer((req, res) => {
+      void this.handleRequest(req, res).catch((err) => {
+        console.error("API-Server Fehler:", err);
+        sendJson(res, 500, { error: "Interner Serverfehler" });
+      });
+    });
+    await new Promise((resolve, reject) => {
+      const srv = this.server;
+      const onError = (err) => {
+        this.server = null;
+        this.lastError = err.code === "EADDRINUSE" ? `Port ${port} ist bereits belegt` : err.message;
+        reject(new Error(this.lastError));
+      };
+      srv.once("error", onError);
+      srv.listen(port, "127.0.0.1", () => {
+        srv.removeListener("error", onError);
+        const actual = srv.address()?.port ?? port;
+        this.listenPort = actual;
+        console.log(`[MultiFile] Lokale API l\xE4uft auf http://127.0.0.1:${actual}/api/status`);
+        resolve();
+      });
+    });
+  }
+  async stop() {
+    const srv = this.server;
+    this.server = null;
+    this.listenPort = null;
+    this.lastError = void 0;
+    if (srv) {
+      await new Promise((resolve) => srv.close(() => resolve()));
+      console.log("[MultiFile] Lokale API gestoppt");
+    }
+  }
+  // -------------------------------------------------------------------------
+  checkAuth(req) {
+    const key = loadSettings().apiKey;
+    if (!key) return false;
+    return req.headers["x-api-key"] === key;
+  }
+  async handleRequest(req, res) {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    if (!this.checkAuth(req)) {
+      sendJson(res, 401, { error: "Ung\xFCltiger oder fehlender x-api-key Header" });
+      return;
+    }
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const path3 = url.pathname.replace(/\/+$/, "") || "/";
+    const method = req.method ?? "GET";
+    try {
+      if (method === "GET" && path3 === "/api/status") {
+        sendJson(res, 200, {
+          name: "MultiFile API",
+          server: "multifile-api",
+          apiVersion: 1,
+          uptimeSeconds: Math.round((Date.now() - startedAt) / 1e3),
+          publishQueueLength: publishQueueLength(),
+          time: (/* @__PURE__ */ new Date()).toISOString(),
+          endpoints: [
+            "GET /api/status",
+            "GET /api/sites",
+            "GET /api/datasets",
+            "GET /api/forms",
+            "POST /api/publish",
+            "GET /api/runs",
+            "GET /api/runs/<id>"
+          ]
+        });
+        return;
+      }
+      if (method === "GET" && path3 === "/api/sites") {
+        sendJson(res, 200, storage.listSites());
+        return;
+      }
+      if (method === "GET" && path3 === "/api/datasets") {
+        sendJson(res, 200, storage.listDatasets());
+        return;
+      }
+      if (method === "GET" && path3 === "/api/forms") {
+        sendJson(res, 200, storage.listForms());
+        return;
+      }
+      if (method === "POST" && path3 === "/api/publish") {
+        const body = await readJsonBody(req);
+        if (typeof body.datasetId !== "string" || !body.datasetId) {
+          sendJson(res, 400, { error: "datasetId fehlt oder ist ung\xFCltig" });
+          return;
+        }
+        if (!Array.isArray(body.siteIds) || body.siteIds.some((s) => typeof s !== "string")) {
+          sendJson(res, 400, { error: "siteIds muss ein Array von Seiten-IDs (Strings) sein" });
+          return;
+        }
+        const flowIds = body.flowIds;
+        if (flowIds !== void 0 && (typeof flowIds !== "object" || flowIds === null || Array.isArray(flowIds))) {
+          sendJson(res, 400, { error: "flowIds muss ein Objekt { <siteId>: <flowId> } sein" });
+          return;
+        }
+        const result = startPublish(
+          body.datasetId,
+          body.siteIds,
+          flowIds
+        );
+        sendJson(res, 202, result);
+        return;
+      }
+      if (method === "GET" && path3 === "/api/runs") {
+        const limit = Number(url.searchParams.get("limit")) || void 0;
+        sendJson(res, 200, listRunsForApi(limit));
+        return;
+      }
+      const runMatch = /^\/api\/runs\/([a-zA-Z0-9_-]+)$/.exec(path3);
+      if (method === "GET" && runMatch) {
+        const run = getRunForApi(runMatch[1]);
+        if (!run) {
+          sendJson(res, 404, { error: `Lauf nicht gefunden: ${runMatch[1]}` });
+          return;
+        }
+        sendJson(res, 200, run);
+        return;
+      }
+      sendJson(res, 404, { error: `Unbekannter Endpunkt: ${method} ${path3}` });
+    } catch (err) {
+      if (err instanceof PublishValidationError) {
+        sendJson(res, err.statusCode, { error: err.message });
+        return;
+      }
+      if (err instanceof BodyParseError) {
+        sendJson(res, 400, { error: err.message });
+        return;
+      }
+      throw err;
+    }
+  }
+};
+function sendJson(res, status, data) {
+  if (res.writableEnded) return;
+  res.statusCode = status;
+  res.end(JSON.stringify(data, null, 2));
+}
+var BodyParseError = class extends Error {
+};
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new BodyParseError("Request-Body zu gro\xDF (Limit: 1 MB)"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf-8").trim();
+      if (!raw) {
+        resolve({});
+        return;
+      }
+      try {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          reject(new BodyParseError("Request-Body muss ein JSON-Objekt sein"));
+          return;
+        }
+        resolve(parsed);
+      } catch {
+        reject(new BodyParseError("Request-Body ist kein g\xFCltiges JSON"));
+      }
+    });
+    req.on("error", () => reject(new BodyParseError("Request konnte nicht gelesen werden")));
+  });
+}
+
+// src/main/server/mcpServer.ts
+var http2 = __toESM(require("http"));
+var PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18"];
+var DEFAULT_PROTOCOL_VERSION = "2025-06-18";
+var RPC = {
+  PARSE_ERROR: -32700,
+  INVALID_REQUEST: -32600,
+  METHOD_NOT_FOUND: -32601,
+  INVALID_PARAMS: -32602,
+  INTERNAL_ERROR: -32603
+};
+function rpcResult(id, result) {
+  return { jsonrpc: "2.0", id: id ?? null, result };
+}
+function rpcError(id, code, message, data) {
+  return { jsonrpc: "2.0", id: id ?? null, error: { code, message, ...data !== void 0 ? { data } : {} } };
+}
+var TOOLS = [
+  {
+    name: "publish_model",
+    description: "Ver\xF6ffentlicht einen Eintrag (Modell) auf einer oder mehreren Webseiten. Die L\xE4ufe starten asynchron und werden nacheinander abgearbeitet. IDs vorher \xFCber list_datasets und list_sites ermitteln. Danach mit get_run_status den Fortschritt pr\xFCfen (neueste L\xE4ufe zuerst).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        datasetId: { type: "string", description: "ID des Eintrags (aus list_datasets)" },
+        siteIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "IDs der Zielseiten (aus list_sites)"
+        }
+      },
+      required: ["datasetId", "siteIds"]
+    }
+  },
+  {
+    name: "list_sites",
+    description: "Listet alle angelegten Webseiten mit ihren Abl\xE4ufen (Flows) auf.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "list_datasets",
+    description: "Listet alle gespeicherten Eintr\xE4ge (Titel, Tags, Dateien) auf.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "get_run_status",
+    description: "Gibt Status, Ergebnis-URL und die letzten Log-Eintr\xE4ge eines Ver\xF6ffentlichungs-Laufs zur\xFCck.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        runId: { type: "string", description: "ID des Laufs" }
+      },
+      required: ["runId"]
+    }
+  }
+];
+function textContent(data) {
+  const text = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+  return { content: [{ type: "text", text }] };
+}
+function toolError(message) {
+  return { content: [{ type: "text", text: message }], isError: true };
+}
+function callTool(name, args) {
+  const a = args ?? {};
+  switch (name) {
+    case "list_sites": {
+      const sites = storage.listSites().map((s) => ({
+        id: s.id,
+        name: s.name,
+        baseUrl: s.baseUrl,
+        flows: s.flows.map((f) => ({ id: f.id, name: f.name, steps: f.steps.length }))
+      }));
+      return textContent(sites);
+    }
+    case "list_datasets": {
+      const datasets = storage.listDatasets().map((d) => ({
+        id: d.id,
+        title: d.title,
+        tags: d.tags,
+        files: d.files.map((f) => ({ file: f.originalName, kind: f.kind })),
+        updatedAt: d.updatedAt
+      }));
+      return textContent(datasets);
+    }
+    case "publish_model": {
+      const datasetId = a.datasetId;
+      const siteIds = a.siteIds;
+      if (typeof datasetId !== "string" || !datasetId) {
+        return toolError("datasetId fehlt oder ist ung\xFCltig");
+      }
+      if (!Array.isArray(siteIds) || siteIds.length === 0 || siteIds.some((s) => typeof s !== "string")) {
+        return toolError("siteIds muss ein nicht-leeres Array von Seiten-IDs sein");
+      }
+      try {
+        const result = startPublish(datasetId, siteIds);
+        return textContent({
+          gestartet: true,
+          eintrag: result.datasetTitle,
+          ziele: result.planned.map((p) => ({ seite: p.siteName, ablauf: p.flowName })),
+          hinweis: "L\xE4ufe werden nacheinander ausgef\xFChrt. Aktuelle L\xE4ufe und ihre IDs liefert die REST-API (GET /api/runs) oder der Verlauf in der App \u2014 danach get_run_status mit der runId aufrufen."
+        });
+      } catch (err) {
+        if (err instanceof PublishValidationError) return toolError(err.message);
+        throw err;
+      }
+    }
+    case "get_run_status": {
+      const runId = a.runId;
+      if (typeof runId !== "string" || !runId) {
+        return toolError("runId fehlt oder ist ung\xFCltig");
+      }
+      const run = getRunForApi(runId);
+      if (!run) return toolError(`Lauf nicht gefunden: ${runId}`);
+      return textContent({
+        id: run.id,
+        status: run.status,
+        eintrag: run.datasetTitle,
+        seite: run.siteName,
+        ablauf: run.flowName,
+        gestartet: run.startedAt,
+        beendet: run.finishedAt,
+        ergebnisUrl: run.resultUrl,
+        erfasst: run.captured,
+        fehler: run.errorMessage,
+        letzteLogEintraege: run.log.slice(-8).map((l) => ({
+          schritt: l.stepIndex + 1,
+          typ: l.stepType,
+          status: l.status,
+          meldung: l.message
+        }))
+      });
+    }
+    default:
+      throw Object.assign(new Error(`Unbekanntes Werkzeug: ${name}`), { rpcCode: RPC.INVALID_PARAMS });
+  }
+}
+function dispatch(msg) {
+  const isNotification = msg.id === void 0 || msg.id === null;
+  if (msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
+    if (isNotification) return null;
+    return rpcError(msg.id ?? null, RPC.INVALID_REQUEST, "Ung\xFCltige JSON-RPC-2.0-Nachricht");
+  }
+  const method = msg.method;
+  if (method.startsWith("notifications/")) {
+    return null;
+  }
+  if (isNotification) {
+    return null;
+  }
+  const id = msg.id ?? null;
+  switch (method) {
+    case "initialize": {
+      const requested = msg.params?.protocolVersion;
+      const version = typeof requested === "string" && PROTOCOL_VERSIONS.includes(requested) ? requested : DEFAULT_PROTOCOL_VERSION;
+      return rpcResult(id, {
+        protocolVersion: version,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "multifile", version: "1.0.0" },
+        instructions: "MultiFile ver\xF6ffentlicht Eintr\xE4ge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, dann publish_model mit datasetId + siteIds. L\xE4ufe laufen nacheinander asynchron; Status \xFCber get_run_status (runId aus der App/REST-API, neueste L\xE4ufe zuerst)."
+      });
+    }
+    case "ping":
+      return rpcResult(id, {});
+    case "tools/list":
+      return rpcResult(id, { tools: TOOLS });
+    case "tools/call": {
+      const params = msg.params;
+      if (!params || typeof params.name !== "string") {
+        return rpcError(id, RPC.INVALID_PARAMS, "params.name fehlt");
+      }
+      if (!TOOLS.some((t) => t.name === params.name)) {
+        return rpcError(id, RPC.INVALID_PARAMS, `Unbekanntes Werkzeug: ${params.name}`);
+      }
+      try {
+        const result = callTool(params.name, params.arguments);
+        return rpcResult(id, result);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return rpcResult(id, toolError(`Werkzeugfehler: ${message}`));
+      }
+    }
+    default:
+      return rpcError(id, RPC.METHOD_NOT_FOUND, `Unbekannte Methode: ${method}`);
+  }
+}
+var McpServer = class {
+  server = null;
+  listenPort = null;
+  lastError;
+  get running() {
+    return this.server !== null;
+  }
+  get port() {
+    return this.listenPort;
+  }
+  get error() {
+    return this.lastError;
+  }
+  async start(port) {
+    if (this.server) await this.stop();
+    this.lastError = void 0;
+    this.server = http2.createServer((req, res) => {
+      void this.handleRequest(req, res).catch((err) => {
+        console.error("MCP-Server Fehler:", err);
+        if (!res.writableEnded) {
+          res.statusCode = 500;
+          res.end(JSON.stringify(rpcError(null, RPC.INTERNAL_ERROR, "Interner Serverfehler")));
+        }
+      });
+    });
+    await new Promise((resolve, reject) => {
+      const srv = this.server;
+      const onError = (err) => {
+        this.server = null;
+        this.lastError = err.code === "EADDRINUSE" ? `Port ${port} ist bereits belegt` : err.message;
+        reject(new Error(this.lastError));
+      };
+      srv.once("error", onError);
+      srv.listen(port, "127.0.0.1", () => {
+        srv.removeListener("error", onError);
+        const actual = srv.address()?.port ?? port;
+        this.listenPort = actual;
+        console.log(`[MultiFile] MCP-Server l\xE4uft auf http://127.0.0.1:${actual}/mcp`);
+        resolve();
+      });
+    });
+  }
+  async stop() {
+    const srv = this.server;
+    this.server = null;
+    this.listenPort = null;
+    this.lastError = void 0;
+    if (srv) {
+      await new Promise((resolve) => srv.close(() => resolve()));
+      console.log("[MultiFile] MCP-Server gestoppt");
+    }
+  }
+  // -------------------------------------------------------------------------
+  checkAuth(req) {
+    const key = loadSettings().apiKey;
+    if (!key) return false;
+    if (req.headers["x-api-key"] === key) return true;
+    const auth = req.headers["authorization"];
+    return typeof auth === "string" && auth === `Bearer ${key}`;
+  }
+  async handleRequest(req, res) {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const path3 = url.pathname.replace(/\/+$/, "") || "/";
+    if (path3 !== "/mcp") {
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: `Unbekannter Pfad: ${path3} \u2014 der MCP-Endpunkt lautet /mcp` }));
+      return;
+    }
+    if (!this.checkAuth(req)) {
+      res.statusCode = 401;
+      res.end(JSON.stringify({ error: "Ung\xFCltiger oder fehlender API-Schl\xFCssel (x-api-key oder Bearer)" }));
+      return;
+    }
+    if (req.method === "GET") {
+      res.statusCode = 405;
+      res.setHeader("Allow", "POST");
+      res.end(JSON.stringify({ error: "Dieser MCP-Server unterst\xFCtzt nur POST (keine SSE-Streams)" }));
+      return;
+    }
+    if (req.method !== "POST") {
+      res.statusCode = 405;
+      res.setHeader("Allow", "POST");
+      res.end(JSON.stringify({ error: `Methode ${req.method} nicht erlaubt` }));
+      return;
+    }
+    let bodyText = "";
+    try {
+      bodyText = await readBody(req);
+    } catch {
+      res.statusCode = 413;
+      res.end(JSON.stringify(rpcError(null, RPC.PARSE_ERROR, "Request-Body zu gro\xDF oder unlesbar")));
+      return;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(bodyText);
+    } catch {
+      res.statusCode = 400;
+      res.end(JSON.stringify(rpcError(null, RPC.PARSE_ERROR, "Parse error \u2014 kein g\xFCltiges JSON")));
+      return;
+    }
+    if (Array.isArray(parsed)) {
+      if (parsed.length === 0) {
+        res.statusCode = 400;
+        res.end(JSON.stringify(rpcError(null, RPC.INVALID_REQUEST, "Leerer Batch")));
+        return;
+      }
+      const replies = parsed.map((m) => dispatch(m)).filter((r) => r !== null);
+      if (replies.length === 0) {
+        res.statusCode = 202;
+        res.end();
+        return;
+      }
+      res.statusCode = 200;
+      res.end(JSON.stringify(replies));
+      return;
+    }
+    const reply = dispatch(parsed);
+    if (reply === null) {
+      res.statusCode = 202;
+      res.end();
+      return;
+    }
+    res.statusCode = 200;
+    res.end(JSON.stringify(reply));
+  }
+};
+var MAX_BODY_BYTES2 = 1024 * 1024;
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES2) {
+        reject(new Error("too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
+    req.on("error", reject);
+  });
+}
+
+// src/main/server/serverManager.ts
+var apiServer = new ApiServer();
+var mcpServer = new McpServer();
+var applyChain = Promise.resolve();
+async function applyOne(server, enabled, port, label) {
+  try {
+    if (!enabled) {
+      if (server.running) await server.stop();
+      return;
+    }
+    if (server.running && server.port === port) return;
+    await server.start(port);
+  } catch (err) {
+    console.error(`${label} konnte nicht gestartet werden:`, err instanceof Error ? err.message : err);
+  }
+}
+function applyServerSettings(settings) {
+  applyChain = applyChain.then(async () => {
+    await applyOne(apiServer, settings.apiEnabled, settings.apiPort, "API-Server");
+    await applyOne(mcpServer, settings.mcpEnabled, settings.mcpPort, "MCP-Server");
+  });
+  return applyChain;
+}
+async function shutdownServers() {
+  await apiServer.stop().catch(() => void 0);
+  await mcpServer.stop().catch(() => void 0);
+}
+function getServerStatus() {
+  const settings = loadSettings();
+  return {
+    api: {
+      running: apiServer.running,
+      port: apiServer.port ?? settings.apiPort,
+      error: apiServer.error
+    },
+    mcp: {
+      running: mcpServer.running,
+      port: mcpServer.port ?? settings.mcpPort,
+      error: mcpServer.error
+    }
+  };
+}
+
+// src/main/browser/sessionManager.ts
+var import_playwright_core = require("playwright-core");
+
+// src/main/browser/captureScript.ts
+var CAPTURE_SCRIPT_SOURCE = `
+(function () {
+  if (window.__mf) return;
+
+  function isDynamicish(str) {
+    if (!str) return true;
+    // typische generierte IDs/Klassen: lange Hex-/Zufallssegmente, uuid-artig, emotion/styled css-xxxx
+    if (/^[0-9a-f]{8,}$/i.test(str)) return true;
+    if (/[0-9a-f]{8}-[0-9a-f]{4}/i.test(str)) return true;
+    if (/^(css|sc|jsx|ember|svelte|ng)-[a-z0-9]+$/i.test(str)) return true;
+    if (/^[a-z]+_[0-9a-z]{6,}$/i.test(str)) return true;
+    if (/\\d{5,}/.test(str)) return true;
+    return false;
+  }
+
+  function visibleText(el) {
+    var t = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+    if (!t && el.getAttribute) {
+      t = el.getAttribute('aria-label') || el.getAttribute('title') || '';
+    }
+    return t.slice(0, 120);
+  }
+
+  function isVisible(el) {
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function cssEscapeIdent(s) {
+    if (window.CSS && CSS.escape) return CSS.escape(s);
+    return s.replace(/[^a-zA-Z0-9_-]/g, '\\\\$&');
+  }
+
+  function buildCssPath(el) {
+    var parts = [];
+    var node = el;
+    var depth = 0;
+    while (node && node.nodeType === 1 && depth < 6) {
+      var part = node.tagName.toLowerCase();
+      var stableClasses = [];
+      if (node.classList) {
+        for (var i = 0; i < node.classList.length; i++) {
+          var c = node.classList[i];
+          if (!isDynamicish(c) && c.length < 40) stableClasses.push(c);
+          if (stableClasses.length >= 2) break;
+        }
+      }
+      for (var j = 0; j < stableClasses.length; j++) {
+        part += '.' + cssEscapeIdent(stableClasses[j]);
+      }
+      // Eindeutigkeit unter Geschwistern herstellen
+      var parent = node.parentElement;
+      if (parent) {
+        var sameTag = [];
+        for (var k = 0; k < parent.children.length; k++) {
+          if (parent.children[k].tagName === node.tagName) sameTag.push(parent.children[k]);
+        }
+        if (sameTag.length > 1) {
+          var idx = sameTag.indexOf(node) + 1;
+          part += ':nth-of-type(' + idx + ')';
+        }
+      }
+      parts.unshift(part);
+      // Abbruch, wenn ein Vorfahre eine stabile ID hat
+      if (parent && parent.id && !isDynamicish(parent.id)) {
+        parts.unshift('#' + cssEscapeIdent(parent.id));
+        break;
+      }
+      node = parent;
+      depth++;
+    }
+    return parts.join(' > ');
+  }
+
+  function buildXPath(el) {
+    var parts = [];
+    var node = el;
+    var depth = 0;
+    while (node && node.nodeType === 1 && depth < 8) {
+      var part = node.tagName.toLowerCase();
+      if (node.id && !isDynamicish(node.id)) {
+        parts.unshift('//' + part + '[@id="' + node.id + '"]');
+        return parts.join('/');
+      }
+      var parent = node.parentElement;
+      if (parent) {
+        var idx = 1;
+        for (var sib = node.previousElementSibling; sib; sib = sib.previousElementSibling) {
+          if (sib.tagName === node.tagName) idx++;
+        }
+        part += '[' + idx + ']';
+      }
+      parts.unshift(part);
+      node = parent;
+      depth++;
+    }
+    return '/' + parts.join('/');
+  }
+
+  function findLabelText(el) {
+    // aria-label
+    var al = el.getAttribute && el.getAttribute('aria-label');
+    if (al) return al.slice(0, 80);
+    // verkn\xFCpftes label[for]
+    if (el.id) {
+      try {
+        var lbl = document.querySelector('label[for="' + cssEscapeIdent(el.id) + '"]');
+        if (lbl) return visibleText(lbl).slice(0, 80);
+      } catch (e) {}
+    }
+    // umschlie\xDFendes label
+    var p = el.parentElement;
+    var depth = 0;
+    while (p && depth < 4) {
+      if (p.tagName === 'LABEL') return visibleText(p).slice(0, 80);
+      p = p.parentElement;
+      depth++;
+    }
+    return '';
+  }
+
+  function roleOf(el) {
+    var explicit = el.getAttribute && el.getAttribute('role');
+    if (explicit) return explicit;
+    var map = {
+      BUTTON: 'button', A: 'link', SELECT: 'combobox', TEXTAREA: 'textbox',
+      INPUT: null, H1: 'heading', H2: 'heading', H3: 'heading', IMG: 'img'
+    };
+    var r = map[el.tagName];
+    if (el.tagName === 'INPUT') {
+      var t = (el.getAttribute('type') || 'text').toLowerCase();
+      if (t === 'button' || t === 'submit') return 'button';
+      if (t === 'checkbox') return 'checkbox';
+      if (t === 'radio') return 'radio';
+      return 'textbox';
+    }
+    return r || null;
+  }
+
+  function buildRef(el) {
+    if (!el || el.nodeType !== 1) return null;
+    var strategies = [];
+    var tag = el.tagName;
+    var text = visibleText(el);
+
+    // data-testid & Co.
+    var testAttrs = ['data-testid', 'data-test', 'data-cy', 'data-qa', 'data-test-id'];
+    for (var i = 0; i < testAttrs.length; i++) {
+      var v = el.getAttribute && el.getAttribute(testAttrs[i]);
+      if (v) {
+        strategies.push({ kind: 'testId', value: v, score: 95 });
+        break;
+      }
+    }
+
+    // id
+    if (el.id && !isDynamicish(el.id)) {
+      strategies.push({ kind: 'id', value: el.id, score: 90 });
+    }
+
+    // name
+    var nm = el.getAttribute && el.getAttribute('name');
+    if (nm) strategies.push({ kind: 'name', value: nm, score: 82 });
+
+    // cssClasses: tag + stabile Klassen \u2014 sprachunabh\xE4ngig (keine sichtbaren
+    // Texte!) und robust gegen\xFCber Layout-Verschiebungen (keine Positionen).
+    if (el.classList) {
+      var cls = [];
+      for (var ci = 0; ci < el.classList.length; ci++) {
+        var cn = el.classList[ci];
+        if (!isDynamicish(cn) && cn.length < 40) cls.push(cn);
+        if (cls.length >= 3) break;
+      }
+      if (cls.length > 0) {
+        var sel = tag.toLowerCase();
+        for (var cj = 0; cj < cls.length; cj++) sel += '.' + cssEscapeIdent(cls[cj]);
+        strategies.push({ kind: 'cssClasses', value: sel, score: 75 });
+      }
+    }
+
+    // placeholder
+    var ph = el.getAttribute && el.getAttribute('placeholder');
+    if (ph) strategies.push({ kind: 'placeholder', value: ph, score: 72 });
+
+    // label
+    var lt = findLabelText(el);
+    if (lt) strategies.push({ kind: 'label', value: lt, score: 70 });
+
+    // text (f\xFCr klickbare Elemente)
+    if (text && (tag === 'BUTTON' || tag === 'A' || roleOf(el) === 'button' || tag === 'SUMMARY' || tag === 'SPAN' || tag === 'DIV')) {
+      if (text.length <= 60) {
+        strategies.push({ kind: 'text', value: text, score: tag === 'SPAN' || tag === 'DIV' ? 45 : 62 });
+      }
+    }
+
+    // role + name kombiniert (als json)
+    var role = roleOf(el);
+    if (role) {
+      var accName = el.getAttribute && (el.getAttribute('aria-label') || '') || text;
+      if (accName && accName.length <= 60) {
+        strategies.push({ kind: 'role', value: JSON.stringify({ role: role, name: accName }), score: 68 });
+      }
+    }
+
+    // css + xpath immer als Fallback
+    try { strategies.push({ kind: 'css', value: buildCssPath(el), score: 40 }); } catch (e) {}
+    try { strategies.push({ kind: 'xpath', value: buildXPath(el), score: 35 }); } catch (e) {}
+
+    // Koordinaten als allerletzter Ausweg
+    var rect = el.getBoundingClientRect();
+    strategies.push({
+      kind: 'coords',
+      value: JSON.stringify({
+        x: Math.round(rect.left + rect.width / 2),
+        y: Math.round(rect.top + rect.height / 2),
+        vw: window.innerWidth,
+        vh: window.innerHeight
+      }),
+      score: 10
+    });
+
+    // Sortieren absteigend nach score
+    strategies.sort(function (a, b) { return b.score - a.score; });
+
+    return {
+      strategies: strategies,
+      tagName: tag,
+      textSnippet: text.slice(0, 60),
+      label: (tag === 'BUTTON' ? 'Button' : tag === 'INPUT' ? 'Eingabefeld' : tag === 'SELECT' ? 'Dropdown' : tag === 'TEXTAREA' ? 'Textfeld' : tag) + (text ? ' "' + text.slice(0, 40) + '"' : ''),
+      frameChain: describeFrameChain()
+    };
+  }
+
+  function describeFrameChain() {
+    // Index dieses Frames im Parent, zur sp\xE4teren Wiederfindung
+    try {
+      if (window === window.top) return [];
+      var chain = [];
+      var w = window;
+      while (w !== w.top) {
+        var frames = w.parent.frames;
+        var idx = -1;
+        for (var i = 0; i < frames.length; i++) {
+          if (frames[i] === w) { idx = i; break; }
+        }
+        var url = '';
+        try { url = w.location.href; } catch (e) {}
+        chain.unshift({ index: idx, url: url });
+        w = w.parent;
+      }
+      return chain;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  window.__mf = {
+    buildRef: buildRef,
+    visibleText: visibleText,
+    isVisible: isVisible,
+    frameChain: describeFrameChain,
+    version: 1
+  };
+})();
+`;
+
+// src/main/browser/sessionManager.ts
+var STEALTH_ARGS = [
+  "--disable-blink-features=AutomationControlled",
+  "--disable-features=AutomationControlled",
+  "--no-first-run",
+  "--no-default-browser-check",
+  "--start-maximized"
+];
+function clearProfileLocks(profileDir) {
+  try {
+    const fs3 = require("fs");
+    const path3 = require("path");
+    for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+      for (const base of [profileDir, path3.join(profileDir, "Default")]) {
+        const p = path3.join(base, name);
+        try {
+          if (fs3.existsSync(p)) fs3.rmSync(p, { force: true });
+        } catch {
+        }
+      }
+    }
+  } catch {
+  }
+}
+function isBlankPage(page) {
+  try {
+    const url = page.url();
+    return url === "about:blank" || url.startsWith("chrome://newtab") || url.startsWith("chrome://new-tab-page");
+  } catch {
+    return false;
+  }
+}
+var contextInitHook = null;
+var SessionManager = class {
+  sessions = /* @__PURE__ */ new Map();
+  launching = /* @__PURE__ */ new Map();
+  isOpen(siteId) {
+    return this.sessions.has(siteId);
+  }
+  /**
+   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext einer Site —
+   * für sichtbare Interaktionen (Login, Recorder, Picker). Ein evtl. laufender
+   * unsichtbarer Kontext wird dafür sauber geschlossen und sichtbar neu gestartet.
+   */
+  async getContext(siteId) {
+    return this.ensureContext(siteId, true);
+  }
+  /**
+   * Zentrale Kontext-Beschaffung.
+   * @param needVisible true = sichtbarer Browser zwingend (Login/Recorder/Picker);
+   *                    false = Lauf-Kontext, darf je nach Einstellung headless sein
+   */
+  async ensureContext(siteId, needVisible) {
+    const existing = this.sessions.get(siteId);
+    if (existing) {
+      if (needVisible && existing.headless) {
+        await this.close(siteId);
+      } else {
+        return existing.context;
+      }
+    }
+    const pending = this.launching.get(siteId);
+    if (pending) return (await pending).context;
+    const headless = needVisible ? false : loadSettings().headless;
+    const launchPromise = this.launch(siteId, headless);
+    this.launching.set(siteId, launchPromise);
+    try {
+      const session = await launchPromise;
+      return session.context;
+    } finally {
+      this.launching.delete(siteId);
+    }
+  }
+  async launch(siteId, headless) {
+    const profileDir = storage.profileDir(siteId);
+    const doLaunch = () => import_playwright_core.chromium.launchPersistentContext(profileDir, {
+      channel: "chrome",
+      // echtes installiertes Chrome verwenden
+      headless,
+      // Sichtbar: Fenstergröße statt festem Viewport (viewport: null).
+      // Headless: kein Fenster vorhanden — deterministischer Viewport nötig,
+      // damit Layout und Koordinaten-Fallbacks reproduzierbar bleiben.
+      viewport: headless ? { width: 1600, height: 1e3 } : null,
+      ignoreDefaultArgs: ["--enable-automation"],
+      args: STEALTH_ARGS,
+      acceptDownloads: true,
+      timeout: 2e4
+    });
+    let context;
+    try {
+      context = await doLaunch();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/singleton|lock|in use|timeout/i.test(message)) {
+        clearProfileLocks(profileDir);
+        context = await doLaunch();
+      } else {
+        throw err;
+      }
+    }
+    await context.addInitScript(CAPTURE_SCRIPT_SOURCE);
+    if (contextInitHook) {
+      await contextInitHook(context, siteId).catch(
+        (err) => console.error("contextInitHook Fehler:", err)
+      );
+    }
+    const session = { siteId, context, pages: /* @__PURE__ */ new Set(), headless };
+    this.sessions.set(siteId, session);
+    const trackPage = (page) => {
+      session.pages.add(page);
+      page.on("close", () => session.pages.delete(page));
+    };
+    for (const page of context.pages()) trackPage(page);
+    context.on("page", trackPage);
+    context.on("close", () => {
+      this.sessions.delete(siteId);
+    });
+    return session;
+  }
+  /** Gibt eine nutzbare Page zurück: bevorzugt einen leeren Tab, sonst die zuletzt offene */
+  async getPage(siteId) {
+    const context = await this.getContext(siteId);
+    const session = this.sessions.get(siteId);
+    const open = [...session.pages].filter((p) => !p.isClosed());
+    if (open.length > 0) {
+      const blank = open.find((p) => isBlankPage(p));
+      const page = blank ?? open[open.length - 1];
+      await page.bringToFront().catch(() => void 0);
+      return page;
+    }
+    return context.newPage();
+  }
+  /**
+   * Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht.
+   * Einzigartig am Run-Pfad: Hier greift der Headless-Modus, sofern in den
+   * Einstellungen aktiviert und der Browser nicht bereits läuft.
+   */
+  async newPage(siteId) {
+    const context = await this.ensureContext(siteId, false);
+    const session = this.sessions.get(siteId);
+    if (session) {
+      const open = [...session.pages].filter((p) => !p.isClosed());
+      if (open.length === 1 && isBlankPage(open[0])) {
+        return open[0];
+      }
+    }
+    try {
+      return await context.newPage();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/new tab|closed|crash|target/i.test(message)) {
+        this.sessions.delete(siteId);
+        const fresh = await this.getContext(siteId);
+        return fresh.newPage();
+      }
+      throw err;
+    }
+  }
+  async close(siteId) {
+    const session = this.sessions.get(siteId);
+    if (session) {
+      await session.context.close().catch(() => void 0);
+      this.sessions.delete(siteId);
+    }
+  }
+  async closeAll() {
+    for (const siteId of [...this.sessions.keys()]) {
+      await this.close(siteId);
+    }
+  }
+  /**
+   * Heuristik: gilt die Session als eingeloggt?
+   * WICHTIG: Darf niemals den Browser starten (Seiteneffekt!) — wenn der
+   * Kontext nicht läuft, wird nur das Profil-Verzeichnis auf eine
+   * Cookie-Datenbank geprüft. Das ist keine Garantie, aber ein Indikator.
+   */
+  async hasSessionCookies(siteId, baseUrl) {
+    try {
+      const session = this.sessions.get(siteId);
+      if (session) {
+        const cookies = await session.context.cookies(baseUrl);
+        return cookies.length > 0;
+      }
+      const fs3 = await import("fs");
+      const path3 = await import("path");
+      const profile = storage.profileDir(siteId);
+      const candidates = [
+        path3.join(profile, "Default", "Network", "Cookies"),
+        path3.join(profile, "Default", "Cookies")
+      ];
+      return candidates.some((p) => {
+        try {
+          return fs3.existsSync(p) && fs3.statSync(p).size > 4096;
+        } catch {
+          return false;
+        }
+      });
+    } catch {
+      return false;
+    }
+  }
+};
+var sessionManager = new SessionManager();
+
+// src/main/api.ts
+var import_electron2 = __toESM(require_electron_stub());
+
+// src/main/browser/recorderScript.ts
+var RECORDER_SCRIPT_SOURCE = `
+(function () {
+  if (window.__mfRecorderActive) return;
+  window.__mfRecorderActive = true;
+
+  function send(payload) {
+    try {
+      if (window.__mfSend) {
+        window.__mfSend(JSON.stringify(payload));
+      }
+    } catch (e) {}
+  }
+
+  function interactiveTarget(el) {
+    var node = el;
+    var depth = 0;
+    while (node && node.nodeType === 1 && depth < 5) {
+      var tag = node.tagName;
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'SUMMARY' || tag === 'LABEL') {
+        return node;
+      }
+      var role = node.getAttribute && node.getAttribute('role');
+      if (role === 'button' || role === 'link' || role === 'option' || role === 'menuitem' || role === 'tab' || role === 'checkbox' || role === 'combobox') {
+        return node;
+      }
+      node = node.parentElement;
+      depth++;
+    }
+    return el;
+  }
+
+  function basePayload(el) {
+    return {
+      ref: window.__mf ? window.__mf.buildRef(el) : null,
+      frameChain: window.__mf ? window.__mf.frameChain() : [],
+      url: location.href
+    };
+  }
+
+  // --- Klicks -------------------------------------------------------------
+  document.addEventListener('click', function (ev) {
+    if (!ev.isTrusted) return;
+    var el = interactiveTarget(ev.target);
+    if (!el) return;
+    var tag = el.tagName;
+    // Texteingaben: Klick nicht als Schritt n\xF6tig, aber f\xFCr Kontext trotzdem senden;
+    // die Nachbearbeitung r\xE4umt auf.
+    var p = basePayload(el);
+    p.kind = 'click';
+    send(p);
+  }, true);
+
+  // --- Texteingaben (debounced) -------------------------------------------
+  var inputTimers = new WeakMap();
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+    var type = (el.getAttribute('type') || 'text').toLowerCase();
+    if (el.tagName === 'INPUT' && ['checkbox', 'radio', 'file', 'button', 'submit', 'hidden', 'password'].indexOf(type) >= 0) return;
+    var existing = inputTimers.get(el);
+    if (existing) clearTimeout(existing);
+    inputTimers.set(el, setTimeout(function () {
+      var p = basePayload(el);
+      p.kind = 'type';
+      p.value = el.value;
+      send(p);
+    }, 900));
+  }, true);
+
+  // --- Selects, Checkboxen, Dateien ----------------------------------------
+  document.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el || el.tagName !== 'SELECT' && el.tagName !== 'INPUT') return;
+    if (el.tagName === 'SELECT') {
+      var opt = el.options[el.selectedIndex];
+      var p = basePayload(el);
+      p.kind = 'select';
+      p.value = opt ? (opt.label || opt.textContent || opt.value) : el.value;
+      send(p);
+      return;
+    }
+    var type = (el.getAttribute('type') || '').toLowerCase();
+    if (type === 'file') {
+      var pf = basePayload(el);
+      pf.kind = 'upload';
+      send(pf);
+      return;
+    }
+    if (type === 'checkbox' || type === 'radio') {
+      var pc = basePayload(el);
+      pc.kind = 'check';
+      pc.value = el.checked ? 'true' : 'false';
+      send(pc);
+    }
+  }, true);
+
+  // --- Enter/Tab-Tasten -----------------------------------------------------
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter') return;
+    var el = ev.target;
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+    var p = basePayload(el);
+    p.kind = 'press';
+    p.key = 'Enter';
+    send(p);
+  }, true);
+})();
+`;
+var PICKER_SCRIPT_SOURCE = `
+(function () {
+  if (window.__mfPickerActive) return 'already-active';
+  window.__mfPickerActive = true;
+
+  var highlight = document.createElement('div');
+  highlight.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #ff4081;background:rgba(255,64,129,0.12);transition:all 60ms;display:none;';
+  document.documentElement.appendChild(highlight);
+
+  var banner = document.createElement('div');
+  banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#1a1a2e;color:#fff;padding:8px 14px;font:13px sans-serif;text-align:center;pointer-events:none;';
+  banner.textContent = 'MultiFile Picker: Klicke auf das gew\xFCnschte Element (ESC = Abbrechen)';
+  document.documentElement.appendChild(banner);
+
+  var current = null;
+
+  function onMove(ev) {
+    var el = document.elementFromPoint(ev.clientX, ev.clientY);
+    if (!el || el === highlight || el === banner) return;
+    current = el;
+    var r = el.getBoundingClientRect();
+    highlight.style.display = 'block';
+    highlight.style.left = r.left + 'px';
+    highlight.style.top = r.top + 'px';
+    highlight.style.width = r.width + 'px';
+    highlight.style.height = r.height + 'px';
+  }
+
+  function cleanup() {
+    document.removeEventListener('mousemove', onMove, true);
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('keydown', onKey, true);
+    highlight.remove();
+    banner.remove();
+    window.__mfPickerActive = false;
+  }
+
+  function onClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    ev.stopImmediatePropagation();
+    var el = current || ev.target;
+    var ref = window.__mf ? window.__mf.buildRef(el) : null;
+    cleanup();
+    try {
+      if (window.__mfPick) {
+        window.__mfPick(JSON.stringify({ ref: ref, url: location.href }));
+      }
+    } catch (e) {}
+  }
+
+  function onKey(ev) {
+    if (ev.key === 'Escape') {
+      cleanup();
+      try {
+        if (window.__mfPick) window.__mfPick(JSON.stringify({ cancelled: true }));
+      } catch (e) {}
+    }
+  }
+
+  document.addEventListener('mousemove', onMove, true);
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('keydown', onKey, true);
+  return 'active';
+})();
+`;
+
+// src/main/browser/browserController.ts
+var recorderSessions = /* @__PURE__ */ new Map();
+var pickerSessions = /* @__PURE__ */ new Map();
+async function startRecording(siteId, startUrl, onEvent) {
+  await stopRecordingInternal(siteId, false);
+  const page = await sessionManager.getPage(siteId);
+  const session = { siteId, events: [], listeners: [], onEvent };
+  recorderSessions.set(siteId, session);
+  const navHandlers = /* @__PURE__ */ new Map();
+  const trackNav = (p) => {
+    const frameHandler = (frame) => {
+      if (frame !== p.mainFrame()) return;
+      const s = recorderSessions.get(siteId);
+      if (!s || p.isClosed()) return;
+      const ev = { kind: "navigate", url: p.url(), at: (/* @__PURE__ */ new Date()).toISOString() };
+      s.events.push(ev);
+      s.onEvent?.(ev);
+    };
+    navHandlers.set(p, frameHandler);
+    p.on("framenavigated", frameHandler);
+  };
+  const context = page.context();
+  trackNav(page);
+  context.on("page", trackNav);
+  session.listeners.push(() => context.off("page", trackNav));
+  session.listeners.push(() => {
+    for (const [p, handler] of navHandlers) {
+      p.off("framenavigated", handler);
+    }
+    navHandlers.clear();
+  });
+  await context.addInitScript(RECORDER_SCRIPT_SOURCE).catch(() => void 0);
+  await page.evaluate(RECORDER_SCRIPT_SOURCE).catch(() => void 0);
+  for (const frame of page.frames()) {
+    if (frame !== page.mainFrame()) {
+      await frame.evaluate(CAPTURE_SCRIPT_SOURCE + "\n" + RECORDER_SCRIPT_SOURCE).catch(() => void 0);
+    }
+  }
+  if (startUrl && page.url() !== startUrl) {
+    await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch(() => void 0);
+  }
+  await page.bringToFront().catch(() => void 0);
+}
+async function stopRecordingInternal(siteId, cleanup) {
+  const session = recorderSessions.get(siteId);
+  if (!session) return [];
+  recorderSessions.delete(siteId);
+  for (const off of session.listeners) {
+    try {
+      off();
+    } catch {
+    }
+  }
+  if (cleanup) {
+    const pages = sessionManager.isOpen(siteId) ? [await sessionManager.getPage(siteId)] : [];
+    for (const p of pages) {
+      await p.evaluate("window.__mfRecorderActive = false").catch(() => void 0);
+    }
+  }
+  return postProcessEvents(session.events);
+}
+async function stopRecording(siteId) {
+  return stopRecordingInternal(siteId, true);
+}
+function postProcessEvents(events) {
+  const out = [];
+  const key = (t) => t ? `${t.tagName}|${t.textSnippet}|${t.strategies[0]?.value ?? ""}` : "";
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    const next = events[i + 1];
+    if (ev.kind === "click" && next && (next.kind === "type" || next.kind === "check" || next.kind === "select") && key(ev.target) === key(next.target) && ev.target && ["INPUT", "TEXTAREA", "SELECT"].includes(ev.target.tagName ?? "")) {
+      continue;
+    }
+    const prev = out[out.length - 1];
+    if (ev.kind === "click" && prev?.kind === "click" && key(prev.target) === key(ev.target) && new Date(ev.at).getTime() - new Date(prev.at).getTime() < 400) {
+      continue;
+    }
+    out.push(ev);
+  }
+  return out;
+}
+async function pickElement(siteId, url) {
+  const existing = pickerSessions.get(siteId);
+  if (existing) {
+    clearTimeout(existing.timer);
+    existing.resolve(null);
+    pickerSessions.delete(siteId);
+  }
+  const page = await sessionManager.getPage(siteId);
+  if (url && page.url() !== url) {
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch(() => void 0);
+    await page.waitForTimeout(600);
+  }
+  await page.bringToFront().catch(() => void 0);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pickerSessions.delete(siteId);
+      resolve(null);
+    }, 18e4);
+    pickerSessions.set(siteId, { siteId, resolve, timer });
+    const cancel = () => {
+      const sess = pickerSessions.get(siteId);
+      if (!sess) return;
+      clearTimeout(sess.timer);
+      pickerSessions.delete(siteId);
+      sess.resolve(null);
+    };
+    page.once("close", cancel);
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) cancel();
+    });
+    page.evaluate(PICKER_SCRIPT_SOURCE).catch(() => {
+      cancel();
+    });
+  });
+}
+
+// src/main/browser/elementResolver.ts
+var ElementNotFoundError = class extends Error {
+  constructor(ref, tried) {
+    super(
+      `Element nicht gefunden: ${ref.label ?? ref.tagName ?? "unbekannt"} (${tried.length} Strategien versucht)`
+    );
+    this.ref = ref;
+    this.tried = tried;
+  }
+};
+function locatorForStrategy(frame, s) {
+  try {
+    switch (s.kind) {
+      case "testId":
+        return frame.getByTestId(s.value);
+      case "id":
+        return frame.locator(`#${cssEscape(s.value)}`);
+      case "name":
+        return frame.locator(`[name="${escapeAttr(s.value)}"]`);
+      case "placeholder":
+        return frame.getByPlaceholder(s.value, { exact: true });
+      case "label":
+        return frame.getByLabel(s.value, { exact: false });
+      case "text":
+        return frame.getByText(s.value, { exact: true });
+      case "role": {
+        const parsed = JSON.parse(s.value);
+        return frame.getByRole(parsed.role, { name: parsed.name, exact: true });
+      }
+      case "css":
+      case "cssClasses":
+        return frame.locator(`css=${s.value}`);
+      case "xpath":
+        return frame.locator(`xpath=${s.value}`);
+      case "coords":
+        return null;
+    }
+  } catch {
+    return null;
+  }
+}
+function cssEscape(s) {
+  return s.replace(/[^a-zA-Z0-9_-]/g, (c) => "\\" + c);
+}
+function escapeAttr(s) {
+  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+async function validateHints(locator, ref) {
+  try {
+    if (ref.tagName) {
+      const tag = await locator.evaluate((el) => el.tagName).catch(() => null);
+      if (tag && tag !== ref.tagName) {
+        const flexible = ["SPAN", "DIV"];
+        if (!(flexible.includes(ref.tagName) && flexible.includes(String(tag)))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+async function tryStrategyInFrame(frame, ref, s, perStrategyTimeout) {
+  const loc = locatorForStrategy(frame, s);
+  if (!loc) return null;
+  try {
+    await loc.first().waitFor({ state: "attached", timeout: perStrategyTimeout });
+  } catch {
+    return null;
+  }
+  const count = await loc.count();
+  if (count === 0) return null;
+  let chosen = loc.first();
+  if (count > 1) {
+    for (let i = 0; i < Math.min(count, 10); i++) {
+      const cand = loc.nth(i);
+      if (await cand.isVisible().catch(() => false)) {
+        chosen = cand;
+        break;
+      }
+    }
+  }
+  if (!await validateHints(chosen, ref)) return null;
+  return { locator: chosen, strategy: s, frame, matchCount: count };
+}
+function orderFramesByChain(page, ref) {
+  const frames = page.frames();
+  const main2 = page.mainFrame();
+  const rest = frames.filter((f) => f !== main2);
+  const chain = ref.frameChain;
+  if (!chain || chain.length === 0) {
+    return [main2, ...rest];
+  }
+  let target = null;
+  try {
+    let current = main2;
+    for (const hop of chain) {
+      if (!current) break;
+      const kids = current.childFrames();
+      if (hop.index < 0 || hop.index >= kids.length) {
+        current = null;
+        break;
+      }
+      current = kids[hop.index];
+    }
+    target = current;
+  } catch {
+    target = null;
+  }
+  const ordered = [];
+  if (target && target !== main2) ordered.push(target);
+  ordered.push(main2);
+  for (const f of rest) {
+    if (f !== target) ordered.push(f);
+  }
+  return ordered;
+}
+async function resolveElement(page, ref, timeoutMs = 8e3) {
+  const sorted = [...ref.strategies].sort((a, b) => b.score - a.score);
+  const tried = [];
+  const frames = page.frames();
+  const perStrategyTimeout = Math.max(400, Math.floor(timeoutMs / Math.max(sorted.length, 1) / frames.length));
+  const deadline = Date.now() + timeoutMs;
+  const orderedFrames = orderFramesByChain(page, ref);
+  for (const frame of orderedFrames) {
+    for (const s of sorted) {
+      if (s.kind === "coords") continue;
+      if (Date.now() > deadline) break;
+      try {
+        const hit = await tryStrategyInFrame(frame, ref, s, Math.min(perStrategyTimeout, Math.max(300, deadline - Date.now())));
+        if (hit) return hit;
+        tried.push({ strategy: s });
+      } catch (err) {
+        tried.push({ strategy: s, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  }
+  throw new ElementNotFoundError(ref, tried);
+}
+async function clickByCoords(page, coordsValue) {
+  const c = JSON.parse(coordsValue);
+  let vp = page.viewportSize();
+  if (!vp) {
+    vp = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })).catch(() => ({ width: c.vw, height: c.vh }));
+  }
+  const scaleX = vp.width / c.vw;
+  const scaleY = vp.height / c.vh;
+  await page.mouse.click(Math.round(c.x * scaleX), Math.round(c.y * scaleY));
+}
+function coordsStrategy(ref) {
+  return ref.strategies.find((s) => s.kind === "coords");
+}
+
+// src/main/browser/flowRunner.ts
+var RunAbortedError = class extends Error {
+  constructor() {
+    super("aborted");
+    this.name = "RunAbortedError";
+  }
+};
+var activeRuns = /* @__PURE__ */ new Map();
+function abortRun(runId) {
+  const ar = activeRuns.get(runId);
+  if (ar) ar.aborted = true;
+}
+function resolveValue(source, dataset, promptValue) {
+  switch (source.kind) {
+    case "fixed":
+      return source.value;
+    case "prompt":
+      return promptValue ?? "";
+    case "datasetField": {
+      const t = source.transform ?? {};
+      let raw;
+      if (source.field === "tags") {
+        let tags = dataset.tags.map(
+          (tag) => t.hashtagPrefix ? tag.startsWith("#") ? tag : "#" + tag : tag.replace(/^#/, "")
+        );
+        if (t.tagMode === "enter" || t.tagMode === "space") {
+          raw = tags.join(" ");
+        } else {
+          raw = tags.join(", ");
+        }
+      } else if (source.field.startsWith("custom:")) {
+        raw = dataset.customFields[source.field.slice(7)] ?? "";
+      } else {
+        raw = dataset[source.field] ?? "";
+      }
+      if (t.singleLine) raw = raw.replace(/\s*\n\s*/g, " ");
+      if (t.maxLength && raw.length > t.maxLength) raw = raw.slice(0, t.maxLength);
+      return raw;
+    }
+  }
+}
+function resolveFiles(source, dataset) {
+  const base = (f) => storage.datasetFilePath(dataset.id, f);
+  switch (source.kind) {
+    case "datasetImages":
+      return dataset.files.filter((f) => f.kind === "image").map((f) => base(f.file));
+    case "datasetFiles":
+      return dataset.files.filter((f) => f.kind !== "image").map((f) => base(f.file));
+    case "datasetKind":
+      return dataset.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
+    case "fixedFiles":
+      return source.paths;
+  }
+}
+function logStep(run, step, index, status, startedAt2, message) {
+  run.log.push({
+    stepId: step.id,
+    stepIndex: index,
+    stepType: step.type,
+    status,
+    message,
+    at: (/* @__PURE__ */ new Date()).toISOString(),
+    durationMs: Date.now() - startedAt2
+  });
+}
+async function readPageMessages(page) {
+  try {
+    return await page.evaluate(() => {
+      const selectors = [
+        ".el-message",
+        ".el-notification",
+        ".el-message-box",
+        '[class*="toast"]',
+        '[class*="Toast"]'
+      ];
+      const selector = selectors.join(",");
+      const messages = [];
+      const seen = /* @__PURE__ */ new Set();
+      const isVisible = (el) => {
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") {
+          return false;
+        }
+        if (Number(style.opacity) === 0) return false;
+        return el.getClientRects().length > 0;
+      };
+      for (const el of Array.from(document.querySelectorAll(selector))) {
+        const classText = el.getAttribute("class") ?? "";
+        const containerLike = /container|wrapper|group/i.test(classText);
+        if (containerLike && el.querySelector(selector)) continue;
+        const parentHit = el.parentElement?.closest(selector);
+        if (parentHit) {
+          const parentClass = parentHit.getAttribute("class") ?? "";
+          if (!/container|wrapper|group/i.test(parentClass)) continue;
+        }
+        if (!isVisible(el)) continue;
+        const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+        const tone = /error|danger/i.test(classText) ? "error" : /warn/i.test(classText) ? "warning" : "info";
+        messages.push({ text: text.slice(0, 500), tone });
+      }
+      return messages;
+    });
+  } catch {
+    return [];
+  }
+}
+function formatPageMessages(messages) {
+  if (messages.length === 0) return void 0;
+  const parts = messages.map((message) => {
+    const label = message.tone === "error" ? "Fehler" : message.tone === "warning" ? "Warnung" : "Hinweis";
+    return `${label}: ${message.text}`;
+  });
+  return `Seitenmeldung${messages.length === 1 ? "" : "en"}: ${parts.join(" | ")}`;
+}
+function shouldReadPageMessages(step) {
+  return step.type === "upload" || step.type === "wait" || step.type === "waitFor" || step.type === "click" && step.isSubmit === true;
+}
+async function typeIntoElement(page, ref, text, clearFirst, timeout) {
+  const resolved = await resolveElement(page, ref, timeout);
+  const loc = resolved.locator;
+  await loc.scrollIntoViewIfNeeded().catch(() => void 0);
+  await loc.click({ timeout: 5e3 }).catch(() => void 0);
+  if (clearFirst) {
+    await loc.fill("");
+  }
+  await loc.fill(text);
+  const readBack = await loc.inputValue().catch(() => null);
+  if (readBack !== null && readBack !== text) {
+    await loc.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Delete");
+    await loc.pressSequentially(text, { delay: 5 });
+  }
+}
+async function typeTags(page, ref, tags, mode, timeout) {
+  const resolved = await resolveElement(page, ref, timeout);
+  const loc = resolved.locator;
+  await loc.click({ timeout: 5e3 });
+  for (const tag of tags) {
+    await loc.pressSequentially(tag, { delay: 8 });
+    await page.keyboard.press(mode === "enter" ? "Enter" : "Space");
+    await page.waitForTimeout(150);
+  }
+}
+async function resolveFileInput(page, ref, timeout) {
+  const resolved = await resolveElement(page, ref, timeout);
+  const tag = await resolved.locator.evaluate((el) => el.tagName).catch(() => "");
+  const type = await resolved.locator.getAttribute("type").catch(() => null);
+  if (tag === "INPUT" && type === "file") {
+    return resolved.locator;
+  }
+  const nested = resolved.locator.locator('input[type="file"]');
+  if (await nested.count() > 0) return nested.first();
+  const sibling = resolved.locator.locator('xpath=ancestor::*[self::div or self::label or self::form][1]//input[@type="file"]');
+  if (await sibling.count().catch(() => 0) > 0) return sibling.first();
+  const anyInput = resolved.frame.locator('input[type="file"]');
+  const count = await anyInput.count().catch(() => 0);
+  if (count > 0) {
+    for (let i = 0; i < count; i++) {
+      if (await anyInput.nth(i).isVisible().catch(() => false)) return anyInput.nth(i);
+    }
+    return anyInput.first();
+  }
+  throw new Error("Kein Datei-Upload-Feld (input[type=file]) gefunden");
+}
+async function runFlow(dataset, siteId, flow, opts, cb) {
+  const run = {
+    id: newId(),
+    datasetId: dataset.id,
+    datasetTitle: dataset.title,
+    siteId,
+    siteName: "",
+    flowId: flow.id,
+    flowName: flow.name,
+    status: "running",
+    startedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    captured: {},
+    log: []
+  };
+  const state = { run, aborted: false };
+  activeRuns.set(run.id, state);
+  const stepTimeout = opts.stepTimeoutMs ?? 1e4;
+  const autoSubmit = opts.autoSubmit ?? flow.autoSubmit;
+  let lastSubmitAt = 0;
+  let lastSubmitLogEntry = null;
+  let page = null;
+  const update = () => {
+    storage.saveRun(run);
+    cb.onUpdate({ ...run, log: [...run.log] });
+  };
+  try {
+    page = await sessionManager.newPage(siteId);
+    page.setDefaultTimeout(stepTimeout);
+    if (flow.startUrl) {
+      await page.goto(flow.startUrl, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch((err) => {
+        run.log.push({
+          stepId: "nav",
+          stepIndex: -1,
+          stepType: "navigate",
+          status: "error",
+          message: `Navigation fehlgeschlagen: ${err.message}`,
+          at: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      });
+      await page.waitForTimeout(800);
+    }
+    for (let i = 0; i < flow.steps.length; i++) {
+      const step = flow.steps[i];
+      const stepStart = Date.now();
+      if (state.aborted) {
+        run.status = "aborted";
+        run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+        update();
+        return run;
+      }
+      if (step.disabled) {
+        logStep(run, step, i, "skipped", stepStart, "deaktiviert");
+        update();
+        continue;
+      }
+      try {
+        const stepResult = await executeStep(page, step, dataset, run, {
+          autoSubmit,
+          stepTimeout,
+          requestInput: (label) => cb.requestInput(run.id, label),
+          waitForUserConfirm: (msg) => {
+            run.status = "waiting_user";
+            update();
+            return cb.waitForUserConfirm(run.id, msg).then((mode) => {
+              if (state.aborted) throw new RunAbortedError();
+              if (run.status === "waiting_user") run.status = "running";
+              update();
+              return mode;
+            });
+          },
+          isAborted: () => state.aborted
+        });
+        if (step.type === "click" && step.isSubmit) {
+          lastSubmitAt = Date.now();
+        }
+        const messageParts = [];
+        if (step.type === "upload") {
+          const count = stepResult?.filesUploaded;
+          const fileCount = count === void 0 ? void 0 : count === 1 ? "1 Datei" : `${count} Dateien`;
+          if (step.slotName) {
+            messageParts.push(`Upload-Slot \u201E${step.slotName}\u201C${fileCount ? `: ${fileCount}` : ""}`);
+          } else if (fileCount) {
+            messageParts.push(`${fileCount} hochgeladen`);
+          }
+        }
+        if (shouldReadPageMessages(step)) {
+          const pageMessage = formatPageMessages(await readPageMessages(page));
+          if (pageMessage) messageParts.push(pageMessage);
+        }
+        logStep(run, step, i, "ok", stepStart, messageParts.length > 0 ? messageParts.join(" \xB7 ") : void 0);
+        if (step.type === "click" && step.isSubmit) {
+          lastSubmitLogEntry = run.log[run.log.length - 1] ?? null;
+        }
+        update();
+      } catch (err) {
+        if (err instanceof RunAbortedError) {
+          run.status = "aborted";
+          run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+          update();
+          return run;
+        }
+        if (step.type === "click" && err instanceof ElementNotFoundError) {
+          const coords = coordsStrategy(step.target);
+          if (coords) {
+            try {
+              await clickByCoords(page, coords.value);
+              logStep(run, step, i, "ok", stepStart, "per Koordinaten-Fallback");
+              update();
+              continue;
+            } catch {
+            }
+          }
+        }
+        let message = err instanceof Error ? err.message : String(err);
+        const pageMessage = formatPageMessages(await readPageMessages(page));
+        if (pageMessage) message = `${message} \xB7 ${pageMessage}`;
+        if (step.type === "upload" && step.slotName) {
+          message = `Upload-Slot \u201E${step.slotName}\u201C: ${message}`;
+        }
+        if (step.optional) {
+          logStep(run, step, i, "skipped", stepStart, `optional, Fehler: ${message}`);
+          update();
+          continue;
+        }
+        logStep(run, step, i, "error", stepStart, message);
+        run.status = "error";
+        run.errorStepIndex = i;
+        run.errorMessage = `Schritt ${i + 1} (${step.type}${step.note ? ": " + step.note : ""}): ${message}`;
+        run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+        update();
+        return run;
+      }
+    }
+    if (run.status !== "waiting_user") {
+      if (lastSubmitAt > 0) {
+        const remainingMs = 2500 - (Date.now() - lastSubmitAt);
+        if (remainingMs > 0) await page.waitForTimeout(remainingMs).catch(() => void 0);
+        const pageMessage = formatPageMessages(await readPageMessages(page));
+        if (pageMessage && lastSubmitLogEntry && !lastSubmitLogEntry.message?.includes(pageMessage)) {
+          lastSubmitLogEntry.message = lastSubmitLogEntry.message ? `${lastSubmitLogEntry.message} \xB7 ${pageMessage}` : pageMessage;
+        }
+      }
+      try {
+        run.resultUrl = page.url();
+      } catch {
+      }
+      run.status = "success";
+    }
+    run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+    update();
+    return run;
+  } catch (err) {
+    run.status = "error";
+    run.errorMessage = err instanceof Error ? err.message : String(err);
+    run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+    update();
+    return run;
+  } finally {
+    activeRuns.delete(run.id);
+    if (page && !opts.keepOpen && run.status === "success") {
+      await page.close().catch(() => void 0);
+    }
+  }
+}
+async function executeStep(page, step, dataset, run, ctx) {
+  switch (step.type) {
+    case "navigate": {
+      await page.goto(step.url, { waitUntil: "domcontentloaded", timeout: 3e4 });
+      await page.waitForTimeout(500);
+      return;
+    }
+    case "click": {
+      if (step.isSubmit && !ctx.autoSubmit) {
+        const mode = await ctx.waitForUserConfirm(
+          "Letzter Schritt: Pr\xFCfe im Browser, ob alles stimmt. Dann automatisch absenden lassen \u2013 oder selbst im Browser absenden."
+        );
+        if (mode === "skip") return;
+      }
+      if (ctx.isAborted()) throw new RunAbortedError();
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      await resolved.locator.scrollIntoViewIfNeeded().catch(() => void 0);
+      await page.waitForTimeout(150);
+      await resolved.locator.click({ timeout: ctx.stepTimeout });
+      await page.waitForTimeout(400);
+      return;
+    }
+    case "type": {
+      let promptValue;
+      if (step.source.kind === "prompt") {
+        promptValue = await ctx.requestInput(step.source.promptLabel);
+      }
+      if (step.source.kind === "datasetField" && step.source.field === "tags" && (step.source.transform?.tagMode === "enter" || step.source.transform?.tagMode === "space")) {
+        const prefix = step.source.transform?.hashtagPrefix;
+        const tags = dataset.tags.map((t) => prefix ? t.startsWith("#") ? t : "#" + t : t.replace(/^#/, ""));
+        await typeTags(page, step.target, tags, step.source.transform.tagMode, ctx.stepTimeout);
+        return;
+      }
+      const text = resolveValue(step.source, dataset, promptValue);
+      await typeIntoElement(page, step.target, text, step.clearFirst ?? true, ctx.stepTimeout);
+      return;
+    }
+    case "press": {
+      if (step.target) {
+        const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+        await resolved.locator.press(step.key, { timeout: ctx.stepTimeout });
+      } else {
+        await page.keyboard.press(step.key);
+      }
+      return;
+    }
+    case "upload": {
+      const files = resolveFiles(step.source, dataset);
+      if (files.length === 0) {
+        const kindText = step.source.kind === "datasetKind" ? ` der Art \u201E${step.source.fileKind}\u201C` : "";
+        throw new Error(`Keine Dateien${kindText} im Eintrag f\xFCr diesen Upload`);
+      }
+      const input = await resolveFileInput(page, step.target, ctx.stepTimeout);
+      await input.setInputFiles(files);
+      await page.waitForTimeout(800);
+      return { filesUploaded: files.length };
+    }
+    case "select": {
+      let promptValue;
+      if (step.source.kind === "prompt") {
+        promptValue = await ctx.requestInput(step.source.promptLabel);
+      }
+      const value = resolveValue(step.source, dataset, promptValue);
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      try {
+        await resolved.locator.selectOption({ label: value }, { timeout: 4e3 });
+      } catch {
+        await resolved.locator.selectOption({ value }, { timeout: 4e3 });
+      }
+      return;
+    }
+    case "check": {
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      await resolved.locator.setChecked(step.checked, { timeout: ctx.stepTimeout });
+      return;
+    }
+    case "waitFor": {
+      await resolveElement(page, step.target, step.timeoutMs ?? ctx.stepTimeout * 2);
+      return;
+    }
+    case "wait": {
+      await page.waitForTimeout(step.ms);
+      return;
+    }
+    case "expectNavigation": {
+      const before = page.url();
+      await page.waitForURL((url) => url.toString() !== before, {
+        timeout: step.timeoutMs ?? 15e3
+      });
+      return;
+    }
+    case "captureUrl": {
+      run.captured[step.resultKey] = page.url();
+      return;
+    }
+    case "extractText": {
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      const text = await resolved.locator.textContent();
+      run.captured[step.resultKey] = (text ?? "").trim();
+      return;
+    }
+    case "assertText": {
+      const expected = resolveValue(step.source, dataset);
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      const text = (await resolved.locator.textContent() ?? "").trim();
+      if (!text.includes(expected.slice(0, 40))) {
+        throw new Error(`Textpr\xFCfung fehlgeschlagen: erwartet "${expected.slice(0, 60)}", gefunden "${text.slice(0, 60)}"`);
+      }
+      return;
+    }
+  }
+}
+
+// src/main/api.ts
+var pendingInputs = /* @__PURE__ */ new Map();
+var pendingConfirms = /* @__PURE__ */ new Map();
+function broadcast(channel, ...args) {
+  for (const win of import_electron2.BrowserWindow.getAllWindows()) {
+    win.webContents.send(channel, ...args);
+  }
+}
+function requireSite(siteId) {
+  const site = storage.getSite(siteId);
+  if (!site) throw new Error(`Site nicht gefunden: ${siteId}`);
+  return site;
+}
+function requireDataset(datasetId) {
+  const ds = storage.getDataset(datasetId);
+  if (!ds) throw new Error(`Eintrag nicht gefunden: ${datasetId}`);
+  return ds;
+}
+var apiImpl = {
+  // ---- Sites ----
+  async listSites() {
+    return storage.listSites();
+  },
+  async createSite(input) {
+    const site = {
+      id: newId(),
+      name: input.name.trim(),
+      baseUrl: input.baseUrl.trim(),
+      loginUrl: input.loginUrl.trim(),
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      flows: []
+    };
+    return storage.saveSite(site);
+  },
+  async updateSite(site) {
+    return storage.saveSite(site);
+  },
+  async deleteSite(siteId) {
+    await sessionManager.close(siteId);
+    storage.deleteSite(siteId);
+  },
+  // ---- Flows ----
+  async saveFlow(siteId, flow) {
+    const site = requireSite(siteId);
+    flow.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    const i = site.flows.findIndex((f) => f.id === flow.id);
+    if (i >= 0) site.flows[i] = flow;
+    else {
+      flow.createdAt = flow.createdAt || (/* @__PURE__ */ new Date()).toISOString();
+      site.flows.push(flow);
+    }
+    return storage.saveSite(site);
+  },
+  async deleteFlow(siteId, flowId) {
+    const site = requireSite(siteId);
+    site.flows = site.flows.filter((f) => f.id !== flowId);
+    return storage.saveSite(site);
+  },
+  // ---- Datasets ----
+  // ---- Formulare ----
+  async listForms() {
+    return storage.listForms();
+  },
+  async createForm(input) {
+    if (!input.name?.trim()) throw new Error("Das Formular braucht einen Namen.");
+    if (!input.fields || input.fields.length === 0) throw new Error("Das Formular braucht mindestens ein Feld.");
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const form = {
+      id: newId(),
+      name: input.name.trim(),
+      description: input.description,
+      fields: input.fields,
+      createdAt: now,
+      updatedAt: now
+    };
+    return storage.saveForm(form);
+  },
+  async updateForm(form) {
+    if (!storage.getForm(form.id)) throw new Error(`Formular nicht gefunden: ${form.id}`);
+    return storage.saveForm(form);
+  },
+  async deleteForm(formId) {
+    const entries = storage.listDatasets().filter((d) => d.formId === formId);
+    if (entries.length > 0) {
+      throw new Error(
+        `Das Formular kann nicht gel\xF6scht werden: ${entries.length} gespeicherte ${entries.length === 1 ? "Eingabe ist" : "Eingaben sind"} damit verkn\xFCpft. L\xF6sche zuerst die Eintr\xE4ge.`
+      );
+    }
+    storage.deleteForm(formId);
+  },
+  async listDatasets() {
+    return storage.listDatasets();
+  },
+  async createDataset(input) {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const ds = {
+      id: newId(),
+      formId: input.formId,
+      title: input.title ?? "",
+      description: input.description ?? "",
+      shortDescription: input.shortDescription ?? "",
+      tags: input.tags ?? [],
+      files: input.files ?? [],
+      customFields: input.customFields ?? {},
+      createdAt: now,
+      updatedAt: now
+    };
+    storage.datasetDir(ds.id);
+    return storage.saveDataset(ds);
+  },
+  async updateDataset(dataset) {
+    return storage.saveDataset(dataset);
+  },
+  async deleteDataset(datasetId) {
+    storage.deleteDataset(datasetId);
+  },
+  async importFiles(datasetId, kind) {
+    const ds = requireDataset(datasetId);
+    const win = import_electron2.BrowserWindow.getAllWindows()[0];
+    const filters = kind === "image" ? [{ name: "Bilder", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }] : kind === "model" ? [{ name: "3D-Modelle", extensions: ["stl", "3mf", "obj", "step", "stp", "amf", "ply"] }] : kind === "gcode" ? [{ name: "Druckdateien", extensions: ["gcode", "gco", "bgcode"] }] : [{ name: "Alle Dateien", extensions: ["*"] }];
+    const result = await import_electron2.dialog.showOpenDialog(win, {
+      title: kind === "image" ? "Bilder ausw\xE4hlen" : "Dateien ausw\xE4hlen",
+      properties: ["openFile", "multiSelections"],
+      filters
+    });
+    if (!result.canceled) {
+      for (const filePath of result.filePaths) {
+        const storedName = storage.importFileIntoDataset(datasetId, filePath);
+        ds.files.push({
+          file: storedName,
+          originalName: filePath.split(/[\\/]/).pop() ?? storedName,
+          kind
+        });
+      }
+      storage.saveDataset(ds);
+    }
+    return ds;
+  },
+  async removeFile(datasetId, file) {
+    const ds = requireDataset(datasetId);
+    storage.removeFileFromDataset(datasetId, file);
+    ds.files = ds.files.filter((f) => f.file !== file);
+    return storage.saveDataset(ds);
+  },
+  async openDatasetFolder(datasetId) {
+    await import_electron2.shell.openPath(storage.datasetDir(datasetId));
+  },
+  // ---- Browser / Sessions ----
+  async openLogin(siteId) {
+    const site = requireSite(siteId);
+    const page = await sessionManager.getPage(siteId);
+    if (page.url() !== site.loginUrl) {
+      await page.goto(site.loginUrl, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch(() => void 0);
+    }
+    await page.bringToFront().catch(() => void 0);
+  },
+  async closeBrowser(siteId) {
+    await sessionManager.close(siteId);
+  },
+  async sessionStatus(siteId) {
+    const site = storage.getSite(siteId);
+    const open = sessionManager.isOpen(siteId);
+    let loggedIn = "unknown";
+    if (site) {
+      loggedIn = await sessionManager.hasSessionCookies(siteId, site.baseUrl) ? "yes" : "unknown";
+    }
+    return { siteId, browserOpen: open, loggedIn, checking: false };
+  },
+  // ---- Recorder ----
+  async startRecording(siteId, startUrl) {
+    await startRecording(siteId, startUrl, (ev) => {
+      broadcast("recorder:event", siteId, ev);
+    });
+  },
+  async stopRecording(siteId) {
+    return stopRecording(siteId);
+  },
+  // ---- Picker ----
+  async pickElement(siteId, url) {
+    return pickElement(siteId, url);
+  },
+  // ---- Ausführen ----
+  async runFlow(datasetId, siteId, flowId, opts) {
+    const dataset = requireDataset(datasetId);
+    const site = requireSite(siteId);
+    const flow = site.flows.find((f) => f.id === flowId);
+    if (!flow) throw new Error(`Flow nicht gefunden: ${flowId}`);
+    const run = await runFlow(dataset, siteId, flow, opts ?? {}, {
+      onUpdate: (r) => {
+        r.siteName = site.name;
+        broadcast("run:update", r);
+      },
+      requestInput: (runId, promptLabel) => {
+        broadcast("run:inputRequest", { runId, promptLabel });
+        return new Promise((resolve) => {
+          pendingInputs.set(runId, resolve);
+        });
+      },
+      waitForUserConfirm: (runId, message) => {
+        broadcast("run:confirmRequest", { runId, message });
+        return new Promise((resolve) => {
+          pendingConfirms.set(runId, resolve);
+        });
+      }
+    });
+    run.siteName = site.name;
+    storage.saveRun(run);
+    pendingInputs.delete(run.id);
+    pendingConfirms.delete(run.id);
+    broadcast("run:update", run);
+    return run;
+  },
+  async abortRun(runId) {
+    abortRun(runId);
+    pendingInputs.get(runId)?.("");
+    pendingConfirms.get(runId)?.("skip");
+    pendingInputs.delete(runId);
+    pendingConfirms.delete(runId);
+  },
+  // ---- Historie ----
+  async listRuns() {
+    return storage.listRuns();
+  },
+  async deleteRun(runId) {
+    storage.deleteRun(runId);
+  },
+  // ---- Einstellungen (lokale API / MCP / Headless) ----
+  // Server-Start/Stopp passiert live über den Settings-Listener im
+  // serverManager — diese Methoden müssen sich nicht selbst darum kümmern.
+  async getSettings() {
+    return loadSettings();
+  },
+  async updateSettings(patch) {
+    return updateSettings(patch);
+  },
+  async regenerateApiKey() {
+    return regenerateApiKey();
+  },
+  async getServerStatus() {
+    return getServerStatus();
+  },
+  // ---- Sonstiges ----
+  async openExternal(url) {
+    if (!/^https?:\/\//i.test(url)) throw new Error("Nur http(s)-URLs erlaubt");
+    await import_electron2.shell.openExternal(url);
+  }
+};
+setRunExecutor((datasetId, siteId, flowId, opts) => apiImpl.runFlow(datasetId, siteId, flowId, opts));
+
+// scripts/test-api.ts
+var API_PORT = 14173;
+var MCP_PORT = 14174;
+var API_KEY = "test-key-14173";
+var API = `http://127.0.0.1:${API_PORT}`;
+var MCP = `http://127.0.0.1:${MCP_PORT}/mcp`;
+var passed = 0;
+var failed = 0;
+function expect(cond, name) {
+  if (cond) {
+    passed++;
+    console.log(`  \u2713 ${name}`);
+  } else {
+    failed++;
+    console.log(`  \u2717 ${name}`);
+  }
+}
+async function apiFetch(path3, opts) {
+  const headers = {};
+  if (opts?.key !== null) headers["x-api-key"] = opts?.key ?? API_KEY;
+  if (opts?.body !== void 0) headers["Content-Type"] = "application/json";
+  const res = await fetch(`${API}${path3}`, {
+    method: opts?.method ?? "GET",
+    headers,
+    body: opts?.body !== void 0 ? JSON.stringify(opts.body) : void 0
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+  }
+  return { status: res.status, json };
+}
+async function mcpCall(message, key) {
+  const headers = { "Content-Type": "application/json" };
+  if (key !== null) headers["x-api-key"] = key ?? API_KEY;
+  const res = await fetch(MCP, { method: "POST", headers, body: JSON.stringify(message) });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+  }
+  return { status: res.status, json, rawLen: text.length };
+}
+var TEST_PAGE = `
+<!doctype html><html><head><meta charset="utf-8"><title>API-Test</title></head><body>
+  <h1>Testformular</h1>
+  <input id="title" placeholder="Titel eingeben" />
+  <button id="save">Speichern</button>
+  <div id="out"></div>
+  <script>
+    document.getElementById('save').onclick = () => {
+      document.getElementById('out').textContent = 'Gespeichert: ' + document.getElementById('title').value;
+    };
+  </script>
+</body></html>
+`;
+function seedData() {
+  const dataUrl = "data:text/html;charset=utf-8," + encodeURIComponent(TEST_PAGE);
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const flow = {
+    id: newId(),
+    name: "API-Testablauf",
+    startUrl: dataUrl,
+    autoSubmit: true,
+    steps: [
+      {
+        id: newId(),
+        type: "type",
+        clearFirst: true,
+        target: {
+          strategies: [
+            { kind: "id", value: "title", score: 90 },
+            { kind: "placeholder", value: "Titel eingeben", score: 80 },
+            { kind: "css", value: "#title", score: 40 }
+          ],
+          tagName: "INPUT"
+        },
+        source: { kind: "datasetField", field: "title" }
+      },
+      {
+        id: newId(),
+        type: "click",
+        target: {
+          strategies: [
+            { kind: "id", value: "save", score: 90 },
+            { kind: "text", value: "Speichern", score: 80 }
+          ],
+          tagName: "BUTTON"
+        }
+      }
+    ],
+    createdAt: now,
+    updatedAt: now
+  };
+  const site = {
+    id: newId(),
+    name: "API-Testseite",
+    baseUrl: "http://localhost/",
+    loginUrl: "http://localhost/",
+    createdAt: now,
+    flows: [flow]
+  };
+  storage.saveSite(site);
+  const dataset = {
+    id: newId(),
+    title: "API-Testmodell 42",
+    description: "",
+    tags: [],
+    files: [],
+    customFields: {},
+    createdAt: now,
+    updatedAt: now
+  };
+  storage.saveDataset(dataset);
+  return { site, flow, dataset };
+}
+async function main() {
+  console.log("=== MultiFile API/MCP End-to-End-Test ===\n");
+  saveSettings({
+    apiEnabled: true,
+    apiKey: API_KEY,
+    apiPort: API_PORT,
+    mcpEnabled: true,
+    mcpPort: MCP_PORT,
+    headless: true
+  });
+  await applyServerSettings({
+    apiEnabled: true,
+    apiKey: API_KEY,
+    apiPort: API_PORT,
+    mcpEnabled: true,
+    mcpPort: MCP_PORT,
+    headless: true
+  });
+  await new Promise((r) => setTimeout(r, 400));
+  const status = getServerStatus();
+  console.log("--- Server-Status ---");
+  expect(status.api.running, "API-Server l\xE4uft");
+  expect(status.mcp.running, "MCP-Server l\xE4uft");
+  const { site, flow, dataset } = seedData();
+  console.log("\n--- REST-API: Auth ---");
+  const noKey = await apiFetch("/api/status", { key: null });
+  expect(noKey.status === 401, "GET /api/status ohne Schl\xFCssel \u2192 401");
+  const wrongKey = await apiFetch("/api/status", { key: "falscher-schluessel" });
+  expect(wrongKey.status === 401, "GET /api/status mit falschem Schl\xFCssel \u2192 401");
+  console.log("\n--- REST-API: Endpunkte ---");
+  const st = await apiFetch("/api/status");
+  expect(st.status === 200, "GET /api/status \u2192 200");
+  const stJson = st.json;
+  expect(stJson.server === "multifile-api", "Status meldet multifile-api");
+  expect(Array.isArray(stJson.endpoints) && stJson.endpoints.length >= 6, "Status listet Endpunkte");
+  const sites = await apiFetch("/api/sites");
+  const sitesArr = sites.json;
+  expect(sites.status === 200 && Array.isArray(sitesArr), "GET /api/sites \u2192 200 Array");
+  expect(sitesArr.some((s) => s.id === site.id), "Testseite ist in /api/sites");
+  const datasets = await apiFetch("/api/datasets");
+  const dsArr = datasets.json;
+  expect(datasets.status === 200 && dsArr.some((d) => d.id === dataset.id), "Test-Eintrag ist in /api/datasets");
+  const forms = await apiFetch("/api/forms");
+  expect(forms.status === 200 && Array.isArray(forms.json), "GET /api/forms \u2192 200 Array");
+  const unknown = await apiFetch("/api/gibtsnicht");
+  expect(unknown.status === 404, "unbekannter Endpunkt \u2192 404");
+  const unknownJson = unknown.json;
+  expect(typeof unknownJson.error === "string", "Fehler kommt als { error }");
+  console.log("\n--- REST-API: Publish-Validierung ---");
+  const badDs = await apiFetch("/api/publish", { method: "POST", body: { datasetId: "gibts-nicht", siteIds: [site.id] } });
+  expect(badDs.status === 404, "publish mit unbekanntem datasetId \u2192 404");
+  const badSite = await apiFetch("/api/publish", { method: "POST", body: { datasetId: dataset.id, siteIds: ["gibts-nicht"] } });
+  expect(badSite.status === 404, "publish mit unbekannter siteId \u2192 404");
+  const noSites = await apiFetch("/api/publish", { method: "POST", body: { datasetId: dataset.id, siteIds: [] } });
+  expect(noSites.status === 400, "publish mit leeren siteIds \u2192 400");
+  const badBody = await apiFetch("/api/publish", { method: "POST", body: { siteIds: [site.id] } });
+  expect(badBody.status === 400, "publish ohne datasetId \u2192 400");
+  console.log("\n--- REST-API: echte Ver\xF6ffentlichung (headless) ---");
+  const pub = await apiFetch("/api/publish", { method: "POST", body: { datasetId: dataset.id, siteIds: [site.id] } });
+  expect(pub.status === 202, "POST /api/publish \u2192 202");
+  const pubJson = pub.json;
+  expect(pubJson.planned?.length === 1 && pubJson.planned[0].siteId === site.id, "Antwort enth\xE4lt geplanten Lauf");
+  expect(pubJson.planned?.[0]?.flowId === flow.id, "geplanter Lauf nutzt ersten Ablauf der Seite");
+  let run;
+  const deadline = Date.now() + 3e4;
+  while (Date.now() < deadline) {
+    const runs = await apiFetch("/api/runs");
+    const arr = runs.json;
+    run = arr.find((r) => r.datasetId === dataset.id && r.siteId === site.id);
+    if (run) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  expect(!!run, "Lauf erscheint in GET /api/runs");
+  if (run) {
+    const detail = await apiFetch(`/api/runs/${run.id}`);
+    expect(detail.status === 200, "GET /api/runs/<id> \u2192 200");
+    let finalRun;
+    const endDeadline = Date.now() + 6e4;
+    while (Date.now() < endDeadline) {
+      const r = await apiFetch(`/api/runs/${run.id}`);
+      finalRun = r.json;
+      if (finalRun && finalRun.status !== "running" && finalRun.status !== "pending" && finalRun.status !== "waiting_user") break;
+      await new Promise((res) => setTimeout(res, 800));
+    }
+    expect(finalRun?.status === "success", `Lauf endet mit success (war: ${finalRun?.status}${finalRun?.errorMessage ? ", " + finalRun.errorMessage : ""})`);
+    expect((finalRun?.log.length ?? 0) >= 2, "Lauf hat Log-Eintr\xE4ge");
+    const typeEntry = finalRun?.log.find((l) => l.stepType === "type");
+    expect(typeEntry?.status === "ok", "type-Schritt gelaufen (headless Tastatureingabe funktioniert)");
+  }
+  const missingRun = await apiFetch(`/api/runs/${newId()}`);
+  expect(missingRun.status === 404, "GET /api/runs/<unbekannt> \u2192 404");
+  console.log("\n--- MCP-Server ---");
+  const mcpNoKey = await mcpCall({ jsonrpc: "2.0", id: 1, method: "ping" }, null);
+  expect(mcpNoKey.status === 401, "MCP ohne Schl\xFCssel \u2192 401");
+  const init = await mcpCall({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0" } }
+  });
+  const initResult = init.json;
+  expect(init.status === 200 && initResult.result?.serverInfo?.name === "multifile", "initialize \u2192 serverInfo multifile");
+  expect(initResult.result?.protocolVersion === "2025-03-26", "initialize echo\u2019ed Client-Protokollversion");
+  expect(!!initResult.result?.capabilities?.tools, "initialize meldet tools-Capability");
+  const notif = await mcpCall({ jsonrpc: "2.0", method: "notifications/initialized" });
+  expect(notif.status === 202 && notif.rawLen === 0, "notification \u2192 202 ohne Body");
+  const toolsList = await mcpCall({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+  const tools = toolsList.json?.result?.tools;
+  expect(Array.isArray(tools) && tools.length === 4, "tools/list \u2192 4 Werkzeuge");
+  const toolNames = (tools ?? []).map((t) => t.name).sort().join(",");
+  expect(toolNames === "get_run_status,list_datasets,list_sites,publish_model", `Werkzeugnamen korrekt (${toolNames})`);
+  const callSites = await mcpCall({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_sites", arguments: {} } });
+  const callResult = callSites.json?.result;
+  const sitesText = callResult?.content?.[0]?.text ?? "";
+  expect(sitesText.includes(site.id), "tools/call list_sites enth\xE4lt Testseite");
+  const callDs = await mcpCall({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "list_datasets", arguments: {} } });
+  const dsText = callDs.json?.result?.content?.[0]?.text ?? "";
+  expect(dsText.includes("API-Testmodell 42"), "tools/call list_datasets enth\xE4lt Testmodell");
+  if (run) {
+    const callRun = await mcpCall({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "get_run_status", arguments: { runId: run.id } } });
+    const runText = callRun.json?.result?.content?.[0]?.text ?? "";
+    expect(runText.includes('"status"') && runText.includes("success"), "tools/call get_run_status zeigt success");
+  }
+  const badTool = await mcpCall({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "gibtsnicht" } });
+  const badErr = badTool.json?.error;
+  expect(badErr?.code === -32602, "unbekanntes Werkzeug \u2192 JSON-RPC invalid params (-32602)");
+  const badMethod = await mcpCall({ jsonrpc: "2.0", id: 7, method: "gibtsnicht" });
+  const badMethodErr = badMethod.json?.error;
+  expect(badMethodErr?.code === -32601, "unbekannte Methode \u2192 JSON-RPC method not found (-32601)");
+  const wrongPath = await fetch(`http://127.0.0.1:${MCP_PORT}/falsch`, {
+    method: "POST",
+    headers: { "x-api-key": API_KEY },
+    body: "{}"
+  });
+  expect(wrongPath.status === 404, "falscher Pfad \u2192 404");
+  const getMcp = await fetch(MCP, { headers: { "x-api-key": API_KEY } });
+  expect(getMcp.status === 405, "GET /mcp \u2192 405 (kein SSE in Minimalimplementierung)");
+  const bearer = await fetch(MCP, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${API_KEY}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 8, method: "ping" })
+  });
+  expect(bearer.status === 200, "Bearer-Auth alternativ akzeptiert");
+  const batch = await mcpCall([
+    { jsonrpc: "2.0", id: 10, method: "ping" },
+    { jsonrpc: "2.0", id: 11, method: "tools/list" }
+  ]);
+  expect(Array.isArray(batch.json) && batch.json.length === 2, "JSON-RPC Batch funktioniert");
+  console.log("\n--- Live-Neustart ---");
+  const NEW_PORT = 14175;
+  saveSettings({
+    apiEnabled: true,
+    apiKey: API_KEY,
+    apiPort: NEW_PORT,
+    mcpEnabled: true,
+    mcpPort: MCP_PORT,
+    headless: true
+  });
+  await applyServerSettings({
+    apiEnabled: true,
+    apiKey: API_KEY,
+    apiPort: NEW_PORT,
+    mcpEnabled: true,
+    mcpPort: MCP_PORT,
+    headless: true
+  });
+  await new Promise((r) => setTimeout(r, 500));
+  let moved = false;
+  try {
+    const res = await fetch(`http://127.0.0.1:${NEW_PORT}/api/status`, { headers: { "x-api-key": API_KEY } });
+    moved = res.status === 200;
+  } catch {
+  }
+  expect(moved, "API-Server l\xE4uft nach Portwechsel auf neuem Port");
+  let oldGone = false;
+  try {
+    await fetch(`http://127.0.0.1:${API_PORT}/api/status`, { headers: { "x-api-key": API_KEY }, signal: AbortSignal.timeout(1500) });
+  } catch {
+    oldGone = true;
+  }
+  expect(oldGone, "alter Port ist nach Wechsel geschlossen");
+  await applyServerSettings({
+    apiEnabled: false,
+    apiKey: API_KEY,
+    apiPort: NEW_PORT,
+    mcpEnabled: true,
+    mcpPort: MCP_PORT,
+    headless: true
+  });
+  await new Promise((r) => setTimeout(r, 500));
+  let stopped = false;
+  try {
+    await fetch(`http://127.0.0.1:${NEW_PORT}/api/status`, { headers: { "x-api-key": API_KEY }, signal: AbortSignal.timeout(1500) });
+  } catch {
+    stopped = true;
+  }
+  expect(stopped, "Deaktivieren stoppt den API-Server live");
+  await shutdownServers();
+  await sessionManager.closeAll().catch(() => void 0);
+  console.log(`
+=== Ergebnis: ${passed} bestanden, ${failed} fehlgeschlagen ===`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+main().catch((err) => {
+  console.error("Test abgest\xFCrzt:", err);
+  process.exit(1);
+});

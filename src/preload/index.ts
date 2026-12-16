@@ -51,6 +51,11 @@ const api: MultiFileApi = {
   listRuns: () => invoke('listRuns'),
   deleteRun: (runId) => invoke('deleteRun', runId),
 
+  getSettings: () => invoke('getSettings'),
+  updateSettings: (patch) => invoke('updateSettings', patch),
+  regenerateApiKey: () => invoke('regenerateApiKey'),
+  getServerStatus: () => invoke('getServerStatus'),
+
   openExternal: (url) => invoke('openExternal', url),
 
   onRunUpdate: (cb) => {

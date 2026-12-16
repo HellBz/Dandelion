@@ -56,6 +56,29 @@ export function saveSettings(settings: AppSettings): AppSettings {
   return settings;
 }
 
+// ---------------------------------------------------------------------------
+// Änderungs-Benachrichtigung: Der Server-Manager hängt sich hier ein, um
+// API-/MCP-Server bei Einstellungsänderungen live zu starten/stoppen —
+// ohne dass api.ts oder die Server zirkulär voneinander abhängen.
+// ---------------------------------------------------------------------------
+
+export type SettingsListener = (settings: AppSettings) => void;
+const listeners: SettingsListener[] = [];
+
+export function onSettingsChanged(listener: SettingsListener): void {
+  listeners.push(listener);
+}
+
+function notifySettingsChanged(settings: AppSettings): void {
+  for (const listener of listeners) {
+    try {
+      listener(settings);
+    } catch (err) {
+      console.error('Fehler in Einstellungs-Listener:', err);
+    }
+  }
+}
+
 /**
  * Wendet eine Teiländerung an und validiert das Ergebnis.
  * Erzeugt automatisch einen API-Schlüssel, sobald API oder MCP erstmals
@@ -77,11 +100,15 @@ export function updateSettings(patch: Partial<AppSettings>): AppSettings {
   if (next.apiEnabled && next.mcpEnabled && next.apiPort === next.mcpPort) {
     throw new Error('API- und MCP-Port dürfen nicht identisch sein.');
   }
-  return saveSettings(next);
+  const saved = saveSettings(next);
+  notifySettingsChanged(saved);
+  return saved;
 }
 
 /** Neuen Schlüssel erzeugen und speichern (bestehende Integrationen verlieren damit den Zugriff) */
 export function regenerateApiKey(): AppSettings {
   const current = loadSettings();
-  return saveSettings({ ...current, apiKey: randomUUID() });
+  const saved = saveSettings({ ...current, apiKey: randomUUID() });
+  notifySettingsChanged(saved);
+  return saved;
 }

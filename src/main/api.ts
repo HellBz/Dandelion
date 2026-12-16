@@ -1,5 +1,6 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type {
+  AppSettings,
   Dataset,
   DatasetFile,
   ElementRef,
@@ -9,6 +10,7 @@ import type {
   MultiFileApi,
   PublishRun,
   RecorderEvent,
+  ServerStatus,
   Site,
   SiteSessionStatus,
 } from '@shared/types';
@@ -16,6 +18,13 @@ import { storage, newId } from './storage';
 import { sessionManager, setContextInitHook } from './browser/sessionManager';
 import { registerBindings, startRecording, stopRecording, pickElement } from './browser/browserController';
 import { runFlow as executeFlow, abortRun } from './browser/flowRunner';
+import {
+  loadSettings,
+  regenerateApiKey as regenerateApiKeyInStore,
+  updateSettings as updateSettingsInStore,
+} from './server/settings';
+import { getServerStatus } from './server/serverManager';
+import { setRunExecutor } from './server/publishService';
 
 /**
  * Verdrahtet die komplette MultiFileApi über Electron-IPC.
@@ -300,12 +309,35 @@ export const apiImpl = {
     storage.deleteRun(runId);
   },
 
+  // ---- Einstellungen (lokale API / MCP / Headless) ----
+  // Server-Start/Stopp passiert live über den Settings-Listener im
+  // serverManager — diese Methoden müssen sich nicht selbst darum kümmern.
+  async getSettings(): Promise<AppSettings> {
+    return loadSettings();
+  },
+
+  async updateSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+    return updateSettingsInStore(patch);
+  },
+
+  async regenerateApiKey(): Promise<AppSettings> {
+    return regenerateApiKeyInStore();
+  },
+
+  async getServerStatus(): Promise<ServerStatus> {
+    return getServerStatus();
+  },
+
   // ---- Sonstiges ----
   async openExternal(url: string): Promise<void> {
     if (!/^https?:\/\//i.test(url)) throw new Error('Nur http(s)-URLs erlaubt');
     await shell.openExternal(url);
   },
 };
+
+// Veröffentlichungs-Ausführung für die Server-Schicht (lokale API + MCP)
+// registrieren — ohne Import-Zirkel, siehe server/publishService.ts.
+setRunExecutor((datasetId, siteId, flowId, opts) => apiImpl.runFlow(datasetId, siteId, flowId, opts));
 
 export type ApiImpl = typeof apiImpl;
 

@@ -1,17 +1,34 @@
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { storage } from '../storage';
+import { loadSettings } from '../server/settings';
 import { CAPTURE_SCRIPT_SOURCE } from './captureScript';
 
 /**
  * Verwaltet pro Site einen persistenten Chrome-Kontext.
  * Das Browser-Profil liegt in userData/profiles/<siteId> – Cookies und
  * Login-Sessions bleiben so über App-Neustarts hinweg erhalten.
+ *
+ * Headless-Modus (Einstellung „Browser im Hintergrund ausführen"):
+ *  - Läufe (newPage, nur vom flowRunner genutzt) starten den Browser
+ *    unsichtbar, wenn die Einstellung aktiv ist UND der Browser nicht
+ *    bereits läuft. Uploads und Login-Sessions funktionieren weiterhin,
+ *    weil derselbe persistente Profil-Kontext verwendet wird — nur ohne
+ *    sichtbares Fenster.
+ *  - Login-Aufzeichnung, Recorder und Element-Picker (getPage) brauchen
+ *    zwingend den sichtbaren Browser: Ist gerade ein unsichtbarer Kontext
+ *    offen, wird er sauber geschlossen und sichtbar neu gestartet.
+ *  - Umgekehrt gilt: Läuft der Browser bereits sichtbar, nutzt ein Lauf
+ *    dieses Fenster einfach mit (ein laufender Kontext kann seinen Modus
+ *    nicht wechseln — Chrome lässt kein zweites Profil auf demselben
+ *    Verzeichnis zu).
  */
 
 interface SiteSession {
   siteId: string;
   context: BrowserContext;
   pages: Set<Page>;
+  /** true = Kontext wurde unsichtbar (headless) gestartet */
+  headless: boolean;
 }
 
 const STEALTH_ARGS = [
@@ -64,17 +81,39 @@ class SessionManager {
   }
 
   /**
-   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext einer Site.
+   * Öffnet (oder gibt zurück) den persistenten Browser-Kontext einer Site —
+   * für sichtbare Interaktionen (Login, Recorder, Picker). Ein evtl. laufender
+   * unsichtbarer Kontext wird dafür sauber geschlossen und sichtbar neu gestartet.
    */
   async getContext(siteId: string): Promise<BrowserContext> {
+    return this.ensureContext(siteId, true);
+  }
+
+  /**
+   * Zentrale Kontext-Beschaffung.
+   * @param needVisible true = sichtbarer Browser zwingend (Login/Recorder/Picker);
+   *                    false = Lauf-Kontext, darf je nach Einstellung headless sein
+   */
+  private async ensureContext(siteId: string, needVisible: boolean): Promise<BrowserContext> {
     const existing = this.sessions.get(siteId);
-    if (existing) return existing.context;
+    if (existing) {
+      if (needVisible && existing.headless) {
+        // Sichtbarer Zugriff gewinnt: unsichtbaren Kontext sauber schließen.
+        // (Ein evtl. gerade laufender unsichtbarer Run bricht dabei ab —
+        //  bewusste Nutzer-Entscheidung, den Browser jetzt zu sehen.)
+        await this.close(siteId);
+      } else {
+        return existing.context;
+      }
+    }
 
     // Gleichzeitige Starts verhindern
     const pending = this.launching.get(siteId);
     if (pending) return (await pending).context;
 
-    const launchPromise = this.launch(siteId);
+    // Headless nur für Läufe und nur wenn in den Einstellungen aktiviert
+    const headless = needVisible ? false : loadSettings().headless;
+    const launchPromise = this.launch(siteId, headless);
     this.launching.set(siteId, launchPromise);
     try {
       const session = await launchPromise;
@@ -84,14 +123,17 @@ class SessionManager {
     }
   }
 
-  private async launch(siteId: string): Promise<SiteSession> {
+  private async launch(siteId: string, headless: boolean): Promise<SiteSession> {
     const profileDir = storage.profileDir(siteId);
 
     const doLaunch = () =>
       chromium.launchPersistentContext(profileDir, {
         channel: 'chrome', // echtes installiertes Chrome verwenden
-        headless: false,
-        viewport: null, // Fenstergröße statt festem Viewport
+        headless,
+        // Sichtbar: Fenstergröße statt festem Viewport (viewport: null).
+        // Headless: kein Fenster vorhanden — deterministischer Viewport nötig,
+        // damit Layout und Koordinaten-Fallbacks reproduzierbar bleiben.
+        viewport: headless ? { width: 1600, height: 1000 } : null,
         ignoreDefaultArgs: ['--enable-automation'],
         args: STEALTH_ARGS,
         acceptDownloads: true,
@@ -123,7 +165,7 @@ class SessionManager {
       );
     }
 
-    const session: SiteSession = { siteId, context, pages: new Set() };
+    const session: SiteSession = { siteId, context, pages: new Set(), headless };
     this.sessions.set(siteId, session);
 
     const trackPage = (page: Page) => {
@@ -159,9 +201,13 @@ class SessionManager {
     return context.newPage();
   }
 
-  /** Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht */
+  /**
+   * Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht.
+   * Einzigartig am Run-Pfad: Hier greift der Headless-Modus, sofern in den
+   * Einstellungen aktiviert und der Browser nicht bereits läuft.
+   */
   async newPage(siteId: string): Promise<Page> {
-    const context = await this.getContext(siteId);
+    const context = await this.ensureContext(siteId, false);
     const session = this.sessions.get(siteId);
     // Sonderfall frisch gestarteter Browser: Der einzige offene Tab ist der
     // leere Start-Tab — den wiederverwenden, statt ihn verwaist neben dem

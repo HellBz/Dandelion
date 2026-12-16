@@ -156,6 +156,7 @@ function ImageThumb(props: { datasetId: string; file: DatasetFile }) {
     <div className="image-thumb-placeholder" aria-hidden="true">
       <span className="icon">🖼</span>
       {extension && <span className="ext">{extension}</span>}
+      <span className="name">{file.originalName}</span>
     </div>
   );
 }
@@ -564,6 +565,35 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
     }
   };
 
+  /**
+   * Ordnet ein Bild einer Kategorie zu. Wie alle Datei-Operationen wird die
+   * Zuordnung sofort gespeichert. Basis ist bewusst der zuletzt gespeicherte
+   * Stand (nicht der Draft), damit ungespeicherte Texteingaben nicht
+   * versehentlich mit persistiert werden — sie werden danach wieder draufgelegt.
+   */
+  const handleSetImageRole = async (file: DatasetFile, role: ImageRole) => {
+    if (fileAction || saving) return;
+    if (imageRoleOf(file) === role) return;
+
+    const actionKey = `role:${file.file}`;
+    setFileAction(actionKey);
+    setError(null);
+    try {
+      const base = savedDatasetRef.current;
+      const nextFiles = base.files.map((candidate) => {
+        if (candidate.file !== file.file) return candidate;
+        const parsed = parseImageCaption(candidate.caption);
+        return { ...candidate, caption: encodeImageCaption(role, parsed.text) };
+      });
+      const updated = await window.multifile.updateDataset({ ...base, files: nextFiles });
+      adoptFileOperationResult(updated);
+    } catch (err) {
+      setError(`Die Kategorie des Bildes konnte nicht gespeichert werden: ${errorMessage(err)}`);
+    } finally {
+      setFileAction(null);
+    }
+  };
+
   const handleSave = () => {
     if (!saving) void persistDraft(true);
   };
@@ -653,10 +683,125 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
     );
   };
 
+  const renderImageCard = (file: DatasetFile) => {
+    const role = imageRoleOf(file);
+    return (
+      <div className="image-card" key={file.file}>
+        <div className="image-thumb">
+          <ImageThumb datasetId={draft.id} file={file} />
+          <button
+            type="button"
+            className="image-card-remove"
+            aria-label={`${file.originalName} entfernen`}
+            title="Bild entfernen"
+            disabled={fileAction !== null || saving}
+            onClick={() => void handleRemoveFile(file)}
+          >
+            ×
+          </button>
+        </div>
+        <div className="image-card-body">
+          <div className="image-card-name" title={`${file.originalName} (gespeichert als ${file.file})`}>
+            {file.originalName}
+          </div>
+          <select
+            className="select image-card-select"
+            value={role}
+            aria-label={`Kategorie für ${file.originalName}`}
+            disabled={fileAction !== null || saving}
+            onChange={(event) => void handleSetImageRole(file, event.target.value as ImageRole)}
+          >
+            {IMAGE_ROLE_ORDER.map((option) => (
+              <option key={option} value={option}>
+                {IMAGE_ROLE_LABELS[option]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+    );
+  };
+
+  /**
+   * Bilder werden als Kachelraster mit Vorschau gezeigt und nach ihrer
+   * Kategorie gruppiert (Cover quer/hochkant, Galerie, Druckfoto). Alle vier
+   * Gruppen sind immer sichtbar, sobald es Bilder gibt — so fehlt auf einen
+   * Blick nichts, wenn eine Plattform bestimmte Bildarten verlangt.
+   */
+  const renderImagesField = (field: FormFieldDef, index: number) => {
+    const files = filesForField(draft, field);
+    const imageImportKey = 'import:image';
+
+    const byRole = new Map<ImageRole, DatasetFile[]>();
+    for (const role of IMAGE_ROLE_ORDER) byRole.set(role, []);
+    for (const file of files) {
+      byRole.get(imageRoleOf(file))?.push(file);
+    }
+
+    return (
+      <Field
+        key={`${field.key}-${index}`}
+        label={labelFor(field)}
+        hint={
+          field.hint ??
+          'Bilder werden sofort im Eintrag gespeichert. Ordne jedes Bild einer Kategorie zu — viele Plattformen brauchen ein Cover im Querformat (Web) und im Hochformat (App), dazu Galeriebilder und Druckfotos.'
+        }
+      >
+        <div className="flex wrap gap-8 mb-8">
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => void handleImportFiles('image')}
+            disabled={fileAction !== null || saving}
+          >
+            {fileAction === imageImportKey && <Spinner />}
+            Bilder hinzufügen
+          </button>
+        </div>
+
+        {files.length === 0 ? (
+          <div className="faint">Noch keine Bilder ausgewählt.</div>
+        ) : (
+          <>
+            {!imagePreviewAvailable() && (
+              <div className="faint mb-8">
+                Echte Vorschaubilder folgen mit einem Programmupdate — bis dahin siehst du Platzhalter mit Dateinamen.
+              </div>
+            )}
+            <div className="image-role-groups">
+              {IMAGE_ROLE_ORDER.map((role) => {
+                const roleFiles = byRole.get(role) ?? [];
+                return (
+                  <div className="image-role-group" key={role}>
+                    <div className="image-role-group-header" title={IMAGE_ROLE_HINTS[role]}>
+                      <span className="image-role-group-title">{IMAGE_ROLE_LABELS[role]}</span>
+                      <span className="image-role-group-count">
+                        {roleFiles.length === 0
+                          ? 'keine Bilder'
+                          : roleFiles.length === 1
+                            ? '1 Bild'
+                            : `${roleFiles.length} Bilder`}
+                      </span>
+                    </div>
+                    {roleFiles.length === 0 ? (
+                      <div className="image-role-group-empty">
+                        {IMAGE_ROLE_HINTS[role]} — weise einem Bild diese Kategorie über die Auswahl am Bild zu.
+                      </div>
+                    ) : (
+                      <div className="image-grid">{roleFiles.map((file) => renderImageCard(file))}</div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </Field>
+    );
+  };
+
   const renderFileField = (field: FormFieldDef, index: number) => {
     const files = filesForField(draft, field);
-    const isImages = field.kind === 'images';
-    const imageImportKey = 'import:image';
     const modelImportKey = 'import:model';
     const gcodeImportKey = 'import:gcode';
 
@@ -665,49 +810,32 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
         key={`${field.key}-${index}`}
         label={labelFor(field)}
         hint={
-          field.hint ??
-          (isImages
-            ? 'Bilder werden sofort im Eintrag gespeichert.'
-            : '3D-Modelle, Druckdateien und sonstige Dateien werden sofort im Eintrag gespeichert.')
+          field.hint ?? '3D-Modelle, Druckdateien und sonstige Dateien werden sofort im Eintrag gespeichert.'
         }
       >
         <div className="flex wrap gap-8 mb-8">
-          {isImages ? (
-            <button
-              type="button"
-              className="btn small"
-              onClick={() => void handleImportFiles('image')}
-              disabled={fileAction !== null || saving}
-            >
-              {fileAction === imageImportKey && <Spinner />}
-              Bilder hinzufügen
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="btn small"
-                onClick={() => void handleImportFiles('model')}
-                disabled={fileAction !== null || saving}
-              >
-                {fileAction === modelImportKey && <Spinner />}
-                3D-Modelle hinzufügen
-              </button>
-              <button
-                type="button"
-                className="btn small"
-                onClick={() => void handleImportFiles('gcode')}
-                disabled={fileAction !== null || saving}
-              >
-                {fileAction === gcodeImportKey && <Spinner />}
-                Druckdateien hinzufügen
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => void handleImportFiles('model')}
+            disabled={fileAction !== null || saving}
+          >
+            {fileAction === modelImportKey && <Spinner />}
+            3D-Modelle hinzufügen
+          </button>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => void handleImportFiles('gcode')}
+            disabled={fileAction !== null || saving}
+          >
+            {fileAction === gcodeImportKey && <Spinner />}
+            Druckdateien hinzufügen
+          </button>
         </div>
 
         {files.length === 0 ? (
-          <div className="faint">{isImages ? 'Noch keine Bilder ausgewählt.' : 'Noch keine Dateien ausgewählt.'}</div>
+          <div className="faint">Noch keine Dateien ausgewählt.</div>
         ) : (
           renderFileList(files)
         )}
@@ -725,6 +853,7 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
       {form.fields.map((field, index) => {
         if (field.kind === 'text' || field.kind === 'longtext') return renderTextField(field, index);
         if (field.kind === 'tags') return renderTagsField(field, index);
+        if (field.kind === 'images') return renderImagesField(field, index);
         return renderFileField(field, index);
       })}
 

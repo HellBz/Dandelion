@@ -67,7 +67,10 @@ export function recorderEventsToSteps(events: RecorderEvent[]): Step[] {
           id: crypto.randomUUID(),
           type: 'upload',
           target: ev.target,
-          source: { kind: 'datasetFiles' },
+          // Aufnahmen bekommen die gezielte Modell-Quelle als Startwert statt der
+          // veralteten Sammel-Quelle. Der „prüfen“-Marker im Editor weist ohnehin
+          // darauf hin, die passende Dateiart und den Slot-Namen zu kontrollieren.
+          source: { kind: 'datasetKind', fileKind: 'model' },
         });
         break;
 

@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Dataset, FormFieldDef, FormTemplate } from '@shared/types';
+import type { Dataset, DatasetFile, FormFieldDef, FormTemplate } from '@shared/types';
 import { STANDARD_FORM_FIELDS } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Spinner } from '../components';
 import { clearDirtyGuard, setDirtyGuard } from '../dirtyGuard';
+import { IMAGE_ROLE_ORDER, IMAGE_ROLE_SHORT_LABELS, imageRoleOf } from './EntryForm';
+import type { ImageRole } from './EntryForm';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -27,6 +29,31 @@ function fileCountLabel(count: number): string {
 
 function tagCountLabel(count: number): string {
   return count === 1 ? '1 Tag' : `${count} Tags`;
+}
+
+/**
+ * Kompakte Übersicht der Bild-Kategorien eines Eintrags als Badges,
+ * z. B. „Cover quer ×1 · Galerie ×3“. Nichts wird gezeigt, wenn der
+ * Eintrag keine Bilder hat.
+ */
+function ImageRoleBadges({ files }: { files: DatasetFile[] }) {
+  const counts = new Map<ImageRole, number>();
+  for (const file of files) {
+    if (file.kind !== 'image') continue;
+    const role = imageRoleOf(file);
+    counts.set(role, (counts.get(role) ?? 0) + 1);
+  }
+  if (counts.size === 0) return null;
+
+  return (
+    <div className="flex wrap gap-4 mt-8">
+      {IMAGE_ROLE_ORDER.filter((role) => counts.has(role)).map((role) => (
+        <Badge key={role} color="blue">
+          {IMAGE_ROLE_SHORT_LABELS[role]} ×{counts.get(role)}
+        </Badge>
+      ))}
+    </div>
+  );
 }
 
 function formSnapshot(form: FormTemplate): string {
@@ -641,6 +668,7 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
                   Zuletzt geändert: {formatDate(entry.updatedAt)} · {fileCountLabel(entry.files.length)} ·{' '}
                   {tagCountLabel(entry.tags.length)}
                 </div>
+                <ImageRoleBadges files={entry.files} />
               </div>
               <div className="card-actions">
                 <button

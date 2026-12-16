@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   Dataset,
   DatasetFieldKey,
+  DatasetFileKind,
   ElementRef,
   FileSource,
   Flow,
@@ -205,6 +206,14 @@ const FLOW_EDITOR_CSS = `
   padding: 4px 10px;
   background: var(--bg);
 }
+.fe-radio-caption {
+  padding: 8px 0 2px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
 .fe-test-header { cursor: pointer; user-select: none; }
 .fe-captured-value { overflow-wrap: anywhere; }
 .step-item { flex-wrap: wrap; }
@@ -384,7 +393,7 @@ function createDefaultStep(type: StepType, startUrl: string): Step {
     case 'press':
       return { id, type, key: 'Enter' };
     case 'upload':
-      return { id, type, target: emptyElementRef(), source: { kind: 'datasetFiles' } };
+      return { id, type, target: emptyElementRef(), source: { kind: 'datasetKind', fileKind: 'model' } };
     case 'select':
       return { id, type, target: emptyElementRef(), source: { kind: 'fixed', value: '' } };
     case 'check':
@@ -763,29 +772,68 @@ function ValueSourceEditor(props: {
   );
 }
 
+/** Gezielte Dateiquellen nach Dateiart des Eintrags */
+const DATASET_KIND_OPTIONS: { fileKind: DatasetFileKind; label: string; hint: string }[] = [
+  {
+    fileKind: 'model',
+    label: 'Modelle des Eintrags',
+    hint: 'Reine 3D-Modelle wie STL, OBJ oder STEP — ohne Slicer-Einstellungen.',
+  },
+  {
+    fileKind: 'gcode',
+    label: 'Druckkonfigurationen des Eintrags',
+    hint: 'Slicer-Projektdateien wie 3MF mit Druckeinstellungen.',
+  },
+  {
+    fileKind: 'image',
+    label: 'Bilder des Eintrags',
+    hint: 'Alle Bilddateien des Eintrags, z. B. Fotos, Renderings oder Titelbilder.',
+  },
+  {
+    fileKind: 'other',
+    label: 'Sonstige Dateien',
+    hint: 'Alle Dateien, die weder Bild, Modell noch Druckkonfiguration sind.',
+  },
+];
+
 function FileSourceEditor(props: {
   source: FileSource;
   onChange: (source: FileSource) => void;
 }) {
+  const { source } = props;
   return (
     <div className="fe-radio-group">
+      <div className="fe-radio-caption">Nach Dateiart des Eintrags</div>
+      {DATASET_KIND_OPTIONS.map((option) => (
+        <RadioRow
+          key={option.fileKind}
+          name="file-source"
+          checked={source.kind === 'datasetKind' && source.fileKind === option.fileKind}
+          onChange={() => props.onChange({ kind: 'datasetKind', fileKind: option.fileKind })}
+          label={option.label}
+          hint={option.hint}
+        />
+      ))}
+
+      <div className="fe-radio-caption">Ältere Quellen (Kompatibilität)</div>
       <RadioRow
         name="file-source"
-        checked={props.source.kind === 'datasetImages'}
+        checked={source.kind === 'datasetImages'}
         onChange={() => props.onChange({ kind: 'datasetImages' })}
-        label="Bilder des Eintrags"
-        hint="Alle Dateien mit der Art „Bild“ werden hochgeladen."
+        label="Alle Bilder"
+        hint="Ältere Quelle — lädt alle Bilddateien hoch, genau wie „Bilder des Eintrags“. Bestehende Abläufe funktionieren unverändert weiter."
       />
       <RadioRow
         name="file-source"
-        checked={props.source.kind === 'datasetFiles'}
+        checked={source.kind === 'datasetFiles'}
         onChange={() => props.onChange({ kind: 'datasetFiles' })}
-        label="Dateien des Eintrags"
-        hint="Alle Nicht-Bild-Dateien wie Modelle, G-Code oder sonstige Dateien werden hochgeladen."
+        label="Alle Nicht-Bilder (veraltet)"
+        hint="Modelle, Druckkonfigurationen und Sonstiges gemischt in einem Upload. Für neue Schritte bitte eine gezielte Quelle oben wählen."
       />
-      {props.source.kind === 'fixedFiles' && (
+
+      {source.kind === 'fixedFiles' && (
         <div className="fe-inline-note" style={{ color: 'var(--amber)', padding: '0 0 6px' }}>
-          Aktuell sind {props.source.paths.length} feste Datei{props.source.paths.length === 1 ? '' : 'en'} hinterlegt.
+          Aktuell sind {source.paths.length} feste Datei{source.paths.length === 1 ? '' : 'en'} hinterlegt.
           Die Auswahl oben ersetzt diese Quelle.
         </div>
       )}
@@ -1011,9 +1059,25 @@ function StepEditModal(props: {
       )}
 
       {draft.type === 'upload' && (
-        <Field label="Dateiquelle">
-          <FileSourceEditor source={draft.source} onChange={(source) => patchDraft({ source })} />
-        </Field>
+        <>
+          <Field label="Dateiquelle">
+            <FileSourceEditor source={draft.source} onChange={(source) => patchDraft({ source })} />
+          </Field>
+          <Field
+            label="Slot-Name (optional)"
+            hint="Damit weißt du später, welcher Upload wohin gehört — und er erscheint so im Verlauf."
+          >
+            <input
+              className="input"
+              value={draft.slotName ?? ''}
+              onChange={(e) => {
+                const value = e.target.value;
+                patchDraft({ slotName: value.trim() ? value : undefined });
+              }}
+              placeholder="z. B. STL-Upload, 3MF-Upload, Coverbild"
+            />
+          </Field>
+        </>
       )}
 
       {draft.type === 'check' && (
@@ -1102,13 +1166,13 @@ function StepEditModal(props: {
 // ---------------------------------------------------------------------------
 
 function describeStepForDisplay(step: Step): string {
-  // Upload-Schritte in dieser Ansicht mit Eintrags-Begriffen anzeigen. Die
-  // zugrunde liegenden FileSource-Werte bleiben unverändert.
-  if (step.type === 'upload') {
-    if (step.source.kind === 'datasetImages') return '[Bilder des Eintrags] hochladen';
-    if (step.source.kind === 'datasetFiles') return '[Dateien des Eintrags] hochladen';
+  const base = describeStep(step);
+  // Bei Upload-Schritten den Slot-Namen anhängen, damit man in der Liste sofort
+  // sieht, welcher Upload wohin gehört (z. B. STL- vs. 3MF-Box).
+  if (step.type === 'upload' && step.slotName?.trim()) {
+    return `${base} — Slot „${step.slotName.trim()}“`;
   }
-  return describeStep(step);
+  return base;
 }
 
 function SelectAllCheckbox(props: {

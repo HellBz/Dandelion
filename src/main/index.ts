@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu, shell } from 'electron';
 import * as path from 'path';
 import { registerIpc } from './api';
 import { sessionManager } from './browser/sessionManager';
+import { initServerManager, shutdownServers } from './server/serverManager';
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL;
 
@@ -43,6 +44,8 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   registerIpc();
+  // Lokale API + MCP-Server gemäß den Einstellungen starten (falls aktiviert)
+  initServerManager();
   createWindow();
 
   app.on('activate', () => {
@@ -59,4 +62,6 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   // Browser-Kontexte sauber schließen, damit Profile konsistent bleiben
   void sessionManager.closeAll();
+  // Lokale Server sauber stoppen (Ports freigeben)
+  void shutdownServers();
 });
