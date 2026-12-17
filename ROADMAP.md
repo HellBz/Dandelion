@@ -111,3 +111,22 @@ Priorität: funktionale, einfach bedienbare App. Nicht übers Ziel hinausschieß
 4. **Headless kombinierbar**: laeuft Headless aktiv, ist der ganze Vorgang unsichtbar.
 5. i18n alle neuen Texte in 20 Sprachen, check-i18n gruen.
 6. Tests: LoginItemSettings mockbar/testbar, Startup-Run-Queue gegen Replik.
+
+
+## FEATURE-SPEZIFIKATION: ZEITPLAN-UHRZEITEN (Stefans Auftrag, Prio 3 — nach leere Formulare/eintragslose Laeufe)
+
+### Vision
+Das Programm laeuft fast autonom: Es ueberwacht selbst die Uhrzeit und startet Ablaeufe zu festgelegten Zeiten — z. B. taeglich 09:00 Check-in auf allen Accounts. Kombiniert mit Windows-Autostart + Headless laeuft alles ohne ein einziges sichtbares Fenster.
+
+### Ausgangslage (bereits gebaut)
+- Windows-Autostart-Toggle in Einstellungen (app.setLoginItemSettings)
+- Startup-Jobs in data/scheduler.json: laufen ~10s nach App-Start, seriell, mit Login-Expansion, autoSubmit immer false
+- Persistenz in src/main/schedulerStore.ts, Ausfuehrung src/main/startupScheduler.ts, UI SchedulerSettings.tsx
+
+### Erweiterung
+1. **Job-Modell erweitern** um Zeitplan-Felder: `schedule: { type: 'startup' | 'daily' | 'weekly' | 'interval', time?: 'HH:MM', weekdays?: number[], intervalMinutes?: number }`. Bestehende Jobs = type startup (Migration trivial).
+2. **Timer-Engine im Main-Prozess**: ein zentraler Tick (z. B. alle 30-60s oder exakter setTimeout auf naechsten Job) prueft faellige Jobs und reiht sie in die bestehende serielle Publish-Queue ein. `lastRunAt` pro Job speichern gegen Doppel-Trigger. Verpasste Runs waehrend die App aus war: NICHT nachholen (oder optional konfigurierbar — Default nein, sonst Ueberraschungspublikationen).
+3. **UI SchedulerSettings**: Pro Job Zeitanlage — Typ-Auswahl (Beim Programmstart / Taeglich um / Woechentlich / Alle X Minuten), Uhrzeit-Feld, Wochentage-Auswahl. Uebersichtsliste zeigt „naechster Lauf: …" wenn moeglich.
+4. **Sicherheit unveraendert**: Zeitgesteuerte Runs niemals final absenden (autoSubmit false), Verlauf dokumentiert alles.
+5. **Voraussetzung klar kommunizieren**: Die App muss laufen, damit Zeiten greifen — deshalb die Kombination mit Autostart. Hinweistext in der UI.
+6. i18n alle neuen Texte in 20 Sprachen, check-i18n gruen. Tests: Timer-Engine mit verkuerzten Intervallen/Mock-Zeit gegen Replik, Verhalten bei App-Neustart, kein Doppel-Trigger.
