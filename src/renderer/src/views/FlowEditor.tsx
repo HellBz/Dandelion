@@ -17,7 +17,7 @@ import type {
 } from '@shared/types';
 import { staticT as t, staticTp, useI18n, currentLocale } from '../i18n';
 import type { ViewProps } from '../nav';
-import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
+import { Badge, BrowserVisibilitySelect, browserVisibilityToOverride, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner, type BrowserVisibility } from '../components';
 import { describeStep, stepTypeHint, stepTypeLabel } from '../stepUtils';
 import { stepUsesDataset } from '@shared/flowUtils';
 import { recorderEventsToSteps } from './recorderConvert';
@@ -43,6 +43,7 @@ const STEP_TYPES: StepType[] = [
   'extractText',
   'assertText',
   'expectNavigation',
+  'apiRequest',
 ];
 
 function stepTypeHintText(type: StepType): string {
@@ -415,6 +416,16 @@ function createDefaultStep(type: StepType, startUrl: string): Step {
       };
     case 'expectNavigation':
       return { id, type, timeoutMs: 15_000 };
+    case 'apiRequest':
+      return {
+        id,
+        type,
+        method: 'POST',
+        url: 'https://',
+        headers: {},
+        bodyTemplate: '',
+        extract: [],
+      };
   }
 }
 
@@ -423,6 +434,14 @@ function validateStep(step: Step): string | null {
     return t('validation.targetRequired');
   }
   if (step.type === 'navigate' && !step.url.trim()) return t('validation.navigationUrlRequired');
+  if (step.type === 'apiRequest') {
+    if (!step.url.trim() || step.url.trim() === 'https://') return t('validation.apiUrlRequired');
+    if (!/^https?:\/\//i.test(step.url.trim()) && !step.url.includes('{{')) return t('validation.apiUrlInvalid');
+    for (const rule of step.extract ?? []) {
+      if (!rule.key.trim() || !rule.jsonPath.trim()) return t('validation.apiExtractIncomplete');
+    }
+    if (step.expect && !step.expect.jsonPath.trim()) return t('validation.apiExpectIncomplete');
+  }
   if (step.type === 'wait' && (!Number.isFinite(step.ms) || step.ms < 0)) {
     return t('validation.waitPositive');
   }
@@ -862,6 +881,172 @@ function FileSourceEditor(props: {
 }
 
 // ---------------------------------------------------------------------------
+// apiRequest-Schritt-Editor
+// ---------------------------------------------------------------------------
+
+type ApiRequestStepType = Extract<Step, { type: 'apiRequest' }>;
+
+function headersToLines(headers: Record<string, string> | undefined): string {
+  return Object.entries(headers ?? {})
+    .map(([key, value]) => `${key}=${value}`)
+    .join('\n');
+}
+
+/** key=value-Zeilen in ein Header-Objekt überführen; Zeilen ohne = werden ignoriert */
+function linesToHeaders(text: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    const value = trimmed.slice(eq + 1).trim();
+    if (key) headers[key] = value;
+  }
+  return headers;
+}
+
+function ApiRequestStepEditor(props: {
+  step: ApiRequestStepType;
+  onChange: (step: ApiRequestStepType) => void;
+}) {
+  const { t, tp, locale } = useI18n();
+  const { step } = props;
+  // Die Header werden als Rohtext geführt, damit halb fertige Zeilen beim
+  // Tippen nicht verloren gehen; ins Schritt-Objekt wandern nur gültige Zeilen.
+  const [headersText, setHeadersText] = useState(() => headersToLines(step.headers));
+
+  const patch = (partial: Partial<ApiRequestStepType>) => {
+    props.onChange({ ...step, ...partial });
+  };
+
+  const patchExtract = (index: number, partial: Partial<{ key: string; jsonPath: string }>) => {
+    const next = (step.extract ?? []).map((rule, i) => (i === index ? { ...rule, ...partial } : rule));
+    patch({ extract: next });
+  };
+
+  const removeExtract = (index: number) => {
+    patch({ extract: (step.extract ?? []).filter((_, i) => i !== index) });
+  };
+
+  const addExtract = () => {
+    patch({ extract: [...(step.extract ?? []), { key: '', jsonPath: '' }] });
+  };
+
+  return (
+    <>
+      <div className="notice-box info mb-8" role="note">
+        <div>{t('flowEditor.api.placeholderHint')}</div>
+        <div className="mono mt-8" style={{ fontSize: 12 }}>
+          {'{{cookie.NAME}} · {{localStorage.KEY}} · {{field.title}} · {{var.key}} · {{uuid}} · {{unixtime}}'}
+        </div>
+      </div>
+
+      <div className="form-row">
+        <Field label={t('flowEditor.api.method')}>
+          <select
+            className="select"
+            value={step.method}
+            onChange={(e) => patch({ method: e.target.value as 'GET' | 'POST' })}
+          >
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+          </select>
+        </Field>
+        <Field label={t('flowEditor.api.url')}>
+          <input
+            className="input mono"
+            value={step.url}
+            onChange={(e) => patch({ url: e.target.value })}
+            placeholder="https://example.com/api/endpoint"
+          />
+        </Field>
+      </div>
+
+      <Field label={t('flowEditor.api.headers')} hint={t('flowEditor.api.headersHint')}>
+        <textarea
+          className="textarea mono"
+          style={{ minHeight: 72, fontSize: 12 }}
+          value={headersText}
+          onChange={(e) => {
+            setHeadersText(e.target.value);
+            patch({ headers: linesToHeaders(e.target.value) });
+          }}
+          placeholder={'__cxy_token_={{cookie.model_token}}\ncontent-type=application/json'}
+        />
+      </Field>
+
+      {step.method === 'POST' && (
+        <Field label={t('flowEditor.api.body')} hint={t('flowEditor.api.bodyHint')}>
+          <textarea
+            className="textarea mono"
+            style={{ minHeight: 72, fontSize: 12 }}
+            value={step.bodyTemplate ?? ''}
+            onChange={(e) => patch({ bodyTemplate: e.target.value })}
+            placeholder={'{"begin": {{unixtimeMinus90d}}, "end": {{unixtime}}}'}
+          />
+        </Field>
+      )}
+
+      <Field label={t('flowEditor.api.expect')} hint={t('flowEditor.api.expectHint')}>
+        <div className="form-row">
+          <input
+            className="input mono"
+            value={step.expect?.jsonPath ?? ''}
+            onChange={(e) => {
+              const jsonPath = e.target.value;
+              if (!jsonPath.trim() && !step.expect?.equals) {
+                patch({ expect: undefined });
+              } else {
+                patch({ expect: { jsonPath, equals: step.expect?.equals } });
+              }
+            }}
+            placeholder="msg"
+          />
+          <input
+            className="input mono"
+            value={step.expect?.equals ?? ''}
+            onChange={(e) => {
+              const equals = e.target.value;
+              const jsonPath = step.expect?.jsonPath ?? '';
+              patch({ expect: { jsonPath, equals: equals || undefined } });
+            }}
+            placeholder={t('flowEditor.api.expectEqualsPlaceholder')}
+          />
+        </div>
+      </Field>
+
+      <Field label={t('flowEditor.api.extract')} hint={t('flowEditor.api.extractHint')}>
+        {(step.extract ?? []).map((rule, index) => (
+          <div className="flex gap-8 mb-8" key={index}>
+            <input
+              className="input mono"
+              style={{ flex: 1 }}
+              value={rule.key}
+              onChange={(e) => patchExtract(index, { key: e.target.value })}
+              placeholder={t('flowEditor.api.extractKeyPlaceholder')}
+            />
+            <input
+              className="input mono"
+              style={{ flex: 2 }}
+              value={rule.jsonPath}
+              onChange={(e) => patchExtract(index, { jsonPath: e.target.value })}
+              placeholder="result.continueDays"
+            />
+            <button type="button" className="btn ghost small" onClick={() => removeExtract(index)}>
+              ×
+            </button>
+          </div>
+        ))}
+        <button type="button" className="btn small" onClick={addExtract}>
+          {t('flowEditor.api.addExtract')}</button>
+      </Field>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Schritt bearbeiten
 // ---------------------------------------------------------------------------
 
@@ -1133,6 +1318,10 @@ function StepEditModal(props: {
             placeholder="15"
           />
         </Field>
+      )}
+
+      {draft.type === 'apiRequest' && (
+        <ApiRequestStepEditor step={draft} onChange={(next) => setDraft(next as Step)} />
       )}
 
       {(draft.type === 'captureUrl' || draft.type === 'extractText') && (
@@ -1534,6 +1723,7 @@ function TestRunSection(props: {
   // bewusste Nutzerwahl und darf durch späteres Nachladen nicht überschrieben werden.
   const [selectedDatasetId, setSelectedDatasetId] = useState<string | null>(null);
   const [autoSubmit, setAutoSubmit] = useState(props.flowAutoSubmit);
+  const [browserVisibility, setBrowserVisibility] = useState<BrowserVisibility>('default');
   const [run, setRun] = useState<PublishRun | null>(null);
   const [starting, setStarting] = useState(false);
   const [aborting, setAborting] = useState(false);
@@ -1652,6 +1842,7 @@ function TestRunSection(props: {
         autoSubmit,
         keepOpen: true,
         loginId: props.loginId,
+        headlessOverride: browserVisibilityToOverride(browserVisibility),
       });
       if (runFilter.current) runFilter.current.id = result.id;
       if (mounted.current) setRun(result);
@@ -1738,6 +1929,13 @@ function TestRunSection(props: {
                 onChange={setAutoSubmit}
                 label={t('flowEditor.test.autoSubmit.click')}
                 hint={t('flowEditor.test.autoSubmit.hint')}
+                disabled={starting || active}
+              />
+            </Field>
+            <Field label={t('flowEditor.test.browserVisibility')} hint={t('flowEditor.test.browserVisibilityHint')}>
+              <BrowserVisibilitySelect
+                value={browserVisibility}
+                onChange={setBrowserVisibility}
                 disabled={starting || active}
               />
             </Field>

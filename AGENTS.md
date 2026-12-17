@@ -171,3 +171,24 @@ Gewinner-Selektoren Schritt 2 (verifiziert live):
 - Engine: optionale Schritte bekommen automatisch max. 4s Timeout (statt voller Schritt-Timeout), damit taegliche Serienlaeufe nicht an Skips haengen.
 - Stefans Accounts (alle eingeloggt, Stand 2026-12-17): HellBz3D (Serie 1084! — Hauptaccount, NICHT fuer Tests), BellaPrints (180), user3250256259/user5860597643/user5319665868 (je 175), user7860946679 (46, DOPPELT als zwei Logins angelegt — beide Profile existieren), user3806575372 (1). Test-Accounts sind die userXXXX-Logins.
 - Probes: scripts/probe-checkin.ts, probe-all-logins.ts (Bestandsaufnahme aller Logins), test-checkin-flow.ts (Engine-End-to-End), test-upload-live.ts (23-Schritte-Upload gegen echte Seite).
+
+## Creality Check-in per API (2026-12-17, live verifiziert) — apiRequest-Schritte
+
+**Token-Fundstelle:** Das Session-Token liegt NICHT im localStorage, sondern als **Cookie** `model_token` (JWT-artig), die User-ID als Cookie `model_user_id` (numerisch). Beide lassen sich ueber `sessionManager.readSessionData` bzw. in Flows per `{{cookie.model_token}}` / `{{cookie.model_user_id}}` lesen.
+
+**Neuer Schritt-Typ `apiRequest`:** HTTP-Aufrufe direkt aus dem Main-Prozess, ohne Browser. Besteht ein Ablauf nur aus apiRequest-Schritten, wird gar kein Chrome gestartet. Platzhalter in URL/Headers/Body: `{{cookie.NAME}}`, `{{localStorage.KEY}}`, `{{field.title}}`, `{{var.key}}` (per extract zuvor gelegte Werte), `{{uuid}}`, `{{unixtime}}`, `{{unixtimeMinus90d}}`, `{{unixtimeTodayUtc}}`. Bei Cloudflare-Blockade (403/HTML) automatischer Fallback auf `page.evaluate(fetch)` im Profil-Kontext.
+
+**Live-Erkenntnisse (5 Accounts getestet, alle gruen):**
+- **Direkter node-fetch reicht gegen Cloudflare!** Kein Browser-Fallback noetig — die Header-Auth (`__cxy_token_`/`__cxy_uid_`) wird akzeptiert, Cookies sind nicht mal noetig.
+- Von den `__cxy_*`-Headern sind NUR `__cxy_token_` und `__cxy_uid_` Pflicht — selbst "nur token+uid" liefert HTTP 200 code=0. Negativtest ohne token: code=4 "Invalid Token" — Auth wird also wirklich serverseitig geprueft.
+- `__cxy_duid_` (Cookie `model_device_id`) ist in manchen Profilen NICHT vorhanden (z. B. user7860946679) und wird von der API nicht gebraucht — im Flow weglassen, sonst harter Fehler bei fehlendem Cookie.
+- Bereits eingecheckt: checkinV2 gibt `msg: "Invalid Parameter"` (code 1) statt Fehler-HTTP — die Zielzustand-Pruefung gehoert daher in die History, nicht in den Check-in-Schritt.
+
+**Produktiv-Flow „Taeglicher Check-in (API)"** (2 Schritte, idempotent):
+1. POST checkinV2, body `{}` — loest den Check-in aus, extract msg (kein hartes expect: erneuter Lauf am selben Tag ist kein Fehler)
+2. POST checkinV2History, body `{"begin":{{unixtimeMinus90d}},"end":{{unixtime}}}` — expect `result.checkinDays[0].checkinDay == {{unixtimeTodayUtc}}` (Zielzustand!), extract `serie` aus `result.continueDays`
+Der Server speichert checkinDay exakt als UTC-Mitternachts-Timestamp (mod 86400 == 0). Scheduler-Job (taeglich 09:00, allLogins) haengt seit 2026-12-17 an diesem Flow; der Browser-Flow „Taeglicher Check-in" bleibt unveraendert als Fallback erhalten. Laufzeit ca. 1-4s statt ~1min im Browser.
+
+**Session-Daten:** pro Login in der Seiten-Detailansicht aufklappbar (maskiert, Klick kopiert vollen Wert) und per REST `GET /api/sites/<id>/sessions` (nur Schluessel; `?includeValues=1` mit Werten — vollwertige Zugangsdaten!).
+
+**Test-Skripte:** `scripts/test-checkin-api.ts` (Engine-End-to-End mit Vorher/Nachher-Serienmessung, PROBE_LOGIN waehlbar), `probe-header-variants.ts` (Header-Notwendigkeit), `create-api-checkin-flow.cjs` (Flow-Anlage/Update in sites.json). Bauen: `npx esbuild scripts/<x>.ts --bundle --platform=node --outfile=scripts/<x>.js --alias:electron=./scripts/electron-stub-real.js --external:playwright-core`.

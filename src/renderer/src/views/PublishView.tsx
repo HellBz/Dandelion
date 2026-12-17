@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { Dataset, Flow, FormFieldDef, FormTemplate, PublishRun, RunStatus, Site, SiteLogin } from '@shared/types';
 import type { ViewProps } from '../nav';
-import { Badge, EmptyState, ErrorBox, Spinner } from '../components';
+import { Badge, BrowserVisibilitySelect, browserVisibilityToOverride, EmptyState, ErrorBox, Field, Modal, Spinner, type BrowserVisibility } from '../components';
+import { ScheduleFieldsEditor, buildScheduleFromDraft, defaultScheduleDraft, type ScheduleDraft } from './ScheduleFields';
+import { MIN_SCHEDULER_INTERVAL_MINUTES, validateSchedulerSchedule } from '@shared/scheduleUtils';
 import { clearDirtyGuard, setDirtyGuard } from '../dirtyGuard';
 import { EntryForm, isEntryFormDirty } from './EntryForm';
 import { staticT as t, staticTp, useI18n, currentLocale, type TranslationKey } from '../i18n';
@@ -355,6 +357,12 @@ export function PublishView({ nav }: ViewProps) {
 
   const [wizardStep, setWizardStep] = useState<WizardStep>(1);
   const [stepHint, setStepHint] = useState<string | null>(null);
+  const [browserVisibility, setBrowserVisibility] = useState<BrowserVisibility>('default');
+  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
+  const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft>(defaultScheduleDraft());
+  const [scheduleSaving, setScheduleSaving] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduleSavedInfo, setScheduleSavedInfo] = useState<string | null>(null);
   const [selectedFormId, setSelectedFormId] = useState<string | null>(null);
   const [dataMode, setDataMode] = useState<DataMode>('new');
   const [dataset, setDataset] = useState<Dataset | null>(null);
@@ -954,6 +962,7 @@ export function PublishView({ nav }: ViewProps) {
             autoSubmit: false,
             keepOpen: true,
             loginId: target.login.id,
+            headlessOverride: browserVisibilityToOverride(browserVisibility),
           });
           updateTargetRun(key, (entry) => ({
             ...entry,
@@ -996,6 +1005,56 @@ export function PublishView({ nav }: ViewProps) {
     !!activeDataset &&
     executionTargets.length > 0 &&
     !missingField;
+
+  const saveAsSchedule = async () => {
+    const publishDataset = activeDataset;
+    if (!publishDataset || scheduleSaving) return;
+    const schedule = buildScheduleFromDraft(scheduleDraft);
+    const validationError = validateSchedulerSchedule(schedule);
+    if (validationError) {
+      setScheduleError(
+        validationError === 'timeInvalid'
+          ? t('settings.scheduler.validation.timeInvalid')
+          : validationError === 'weekdaysRequired'
+            ? t('settings.scheduler.validation.weekdaysRequired')
+            : validationError === 'intervalInvalid'
+              ? t('settings.scheduler.validation.intervalInvalid')
+              : t('settings.scheduler.validation.intervalTooSmall', { min: MIN_SCHEDULER_INTERVAL_MINUTES }),
+      );
+      return;
+    }
+
+    setScheduleSaving(true);
+    setScheduleError(null);
+    try {
+      // Pro Ziel-Seite ein Job — allLogins wird aus der Assistenten-Wahl übernommen.
+      for (const target of selectedTargets) {
+        const useAllLogins = !!allLogins[target.site.id];
+        const siteLogins = logins.filter((login) => login.siteId === target.site.id);
+        const chosenLogin =
+          siteLogins.find((login) => login.id === loginChoices[target.site.id]) ??
+          siteLogins.find((login) => login.isDefault) ??
+          siteLogins[0];
+        await window.multifile.createSchedulerJob({
+          siteId: target.site.id,
+          flowId: target.flow.id,
+          loginId: useAllLogins ? undefined : chosenLogin?.id,
+          allLogins: useAllLogins,
+          datasetId: publishDataset.id,
+          schedule,
+          enabled: true,
+        });
+      }
+      setScheduleDialogOpen(false);
+      setScheduleSavedInfo(
+        t('publish.scheduleDialog.saved', { name: publishDataset.title.trim() || t('common.noTitle') }),
+      );
+    } catch (err) {
+      setScheduleError(t('publish.scheduleDialog.error', { error: errorText(err) }));
+    } finally {
+      setScheduleSaving(false);
+    }
+  };
 
   const goToForms = () => {
     nav.go({ view: 'forms' });
@@ -1408,17 +1467,43 @@ export function PublishView({ nav }: ViewProps) {
                   </div>
                 </div>
 
+                <div className="flex-center gap-8 mt-16 wrap">
+                  <span className="faint">{t('publish.browserVisibility')}:</span>
+                  <BrowserVisibilitySelect
+                    value={browserVisibility}
+                    onChange={setBrowserVisibility}
+                    disabled={inputsLocked}
+                  />
+                </div>
+
+                {scheduleSavedInfo && (
+                  <div className="hint mt-8" style={{ color: 'var(--green)' }}>{scheduleSavedInfo}</div>
+                )}
+
                 <div className="flex-between wrap gap-12 mt-16">
                   <div className="faint">
                     {t('publish.ready.sequence')}</div>
-                  <button
-                    type="button"
-                    className="btn primary large"
-                    disabled={!canPublish}
-                    onClick={() => void startPublishing()}
-                  >
-                    {inputsLocked ? t('publish.publishing') : t('dashboard.quickstart.action')}
-                  </button>
+                  <div className="flex-center gap-8 wrap">
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={!canPublish}
+                      onClick={() => {
+                        setScheduleError(null);
+                        setScheduleDraft(defaultScheduleDraft());
+                        setScheduleDialogOpen(true);
+                      }}
+                    >
+                      {t('publish.saveSchedule')}</button>
+                    <button
+                      type="button"
+                      className="btn primary large"
+                      disabled={!canPublish}
+                      onClick={() => void startPublishing()}
+                    >
+                      {inputsLocked ? t('publish.publishing') : t('dashboard.quickstart.action')}
+                    </button>
+                  </div>
                 </div>
               </div>
             </>
@@ -1571,6 +1656,38 @@ export function PublishView({ nav }: ViewProps) {
             </>
           )}
         </>
+      )}
+
+      {scheduleDialogOpen && (
+        <Modal
+          title={t('publish.scheduleDialog.title')}
+          onClose={() => !scheduleSaving && setScheduleDialogOpen(false)}
+        >
+          <div className="hint mb-8">{t('publish.scheduleDialog.hint')}</div>
+          {scheduleError && <ErrorBox message={scheduleError} onClose={() => setScheduleError(null)} />}
+          <ScheduleFieldsEditor
+            draft={scheduleDraft}
+            onChange={setScheduleDraft}
+            disabled={scheduleSaving}
+          />
+          <div className="flex-center gap-8 mt-16">
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={scheduleSaving}
+              onClick={() => setScheduleDialogOpen(false)}
+            >
+              {t('common.cancel')}</button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={scheduleSaving}
+              onClick={() => void saveAsSchedule()}
+            >
+              {scheduleSaving && <Spinner />}
+              {scheduleSaving ? t('common.saving') : t('common.save')}</button>
+          </div>
+        </Modal>
       )}
     </div>
   );

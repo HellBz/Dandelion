@@ -277,6 +277,7 @@ async function cleanupCreated(win, created) {
       executablePath: electronPath,
       cwd: ROOT,
       timeout: 30000,
+      env: { ...process.env, MF_DISABLE_TRAY: '1' },
     });
     win = await app.firstWindow();
 
@@ -428,7 +429,10 @@ async function cleanupCreated(win, created) {
     // enthalten ebenfalls das Wort „Login“. Ablaufkarten stehen im unteren
     // Abläufe-Abschnitt; bei mehreren Treffern ist daher die letzte passende
     // Karte der Ablauf, nicht die Login-Verwaltung.
-    const flowTitle = win.locator('.card-title').filter({ hasText: flow.name }).first();
+    // Exakter Text-Match: Seit es den Ablauf „Täglicher Check-in (API)" gibt,
+    // würde ein Teilstring-Match auf „Täglicher Check-in" beide Karten treffen
+    // und .last() den falschen (API-)Ablauf öffnen.
+    const flowTitle = win.getByText(flow.name, { exact: true }).first();
     const flowCard = win.locator('.card').filter({ has: flowTitle }).last();
     await flowCard.locator('button').filter({ hasText: 'Bearbeiten' }).first().click();
     await win.locator('.page-title').filter({ hasText: flow.name }).waitFor({ timeout: 8000 });

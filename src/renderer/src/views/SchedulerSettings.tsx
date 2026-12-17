@@ -7,14 +7,12 @@ import {
   type SchedulerScheduleValidationError,
 } from '@shared/scheduleUtils';
 import { Badge, ConfirmDialog, ErrorBox, Field, Modal, Spinner, Toggle } from '../components';
+import { ScheduleFieldsEditor, buildScheduleFromDraft as buildSchedule, defaultScheduleDraft as defaultSchedule, safeIntlLocale, useWeekdayLabels } from './ScheduleFields';
 import { useI18n } from '../i18n';
 
 const ALL_LOGINS_VALUE = '__all_logins__';
-/** JS-Wochentage in europäischer Anzeigereihenfolge (0 bleibt Sonntag). */
-const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 const DEFAULT_SCHEDULE_TIME = '09:00';
 const DEFAULT_INTERVAL_MINUTES = '60';
-
 interface SchedulerJobDraft {
   id?: string;
   siteId: string;
@@ -44,15 +42,6 @@ function defaultsForSite(site: Site | undefined, logins: SiteLogin[]): Pick<Sche
   return { flowId, loginSelection: fallbackLogin?.id ?? '' };
 }
 
-function defaultScheduleDraft(): Pick<SchedulerJobDraft, 'scheduleType' | 'time' | 'weekdays' | 'intervalMinutes'> {
-  return {
-    scheduleType: 'startup',
-    time: DEFAULT_SCHEDULE_TIME,
-    weekdays: [new Date().getDay()],
-    intervalMinutes: DEFAULT_INTERVAL_MINUTES,
-  };
-}
-
 function draftForJob(job: SchedulerJob): SchedulerJobDraft {
   return {
     id: job.id,
@@ -68,36 +57,6 @@ function draftForJob(job: SchedulerJob): SchedulerJobDraft {
       : [new Date().getDay()],
     intervalMinutes: String(job.schedule.intervalMinutes ?? Number(DEFAULT_INTERVAL_MINUTES)),
   };
-}
-
-function buildScheduleFromDraft(draft: SchedulerJobDraft): SchedulerSchedule {
-  if (draft.scheduleType === 'daily') {
-    return { type: 'daily', time: draft.time.trim() };
-  }
-  if (draft.scheduleType === 'weekly') {
-    return {
-      type: 'weekly',
-      time: draft.time.trim(),
-      weekdays: [...new Set(draft.weekdays)].sort((a, b) => a - b),
-    };
-  }
-  if (draft.scheduleType === 'interval') {
-    const trimmed = draft.intervalMinutes.trim();
-    return {
-      type: 'interval',
-      intervalMinutes: trimmed ? Number(trimmed) : Number.NaN,
-    };
-  }
-  return { type: 'startup' };
-}
-
-function safeIntlLocale(locale: string): string {
-  try {
-    new Intl.DateTimeFormat(locale);
-    return locale;
-  } catch {
-    return 'de-DE';
-  }
 }
 
 function formatDateTime(date: Date, locale: string): string {
@@ -158,15 +117,7 @@ export function SchedulerSettings() {
     [datasets, locale, t],
   );
 
-  const weekdayLabels = useMemo(() => {
-    const intlLocale = safeIntlLocale(locale);
-    const formatter = new Intl.DateTimeFormat(intlLocale, { weekday: 'short' });
-    // 2024-01-07 war ein Sonntag; +day bildet dadurch exakt die JS-Wochentage ab.
-    return WEEKDAY_ORDER.map((day) => ({
-      day,
-      label: formatter.format(new Date(2024, 0, 7 + day)),
-    }));
-  }, [locale]);
+  const weekdayLabels = useWeekdayLabels();
 
   const scheduleValidationMessage = (validationError: SchedulerScheduleValidationError): string => {
     switch (validationError) {
@@ -190,7 +141,7 @@ export function SchedulerSettings() {
       ...defaultsForSite(site, logins),
       datasetId: '',
       enabled: true,
-      ...defaultScheduleDraft(),
+      ...defaultSchedule(),
     });
   };
 
@@ -210,7 +161,7 @@ export function SchedulerSettings() {
       return;
     }
 
-    const schedule = buildScheduleFromDraft(draft);
+    const schedule = buildSchedule(draft);
     const scheduleError = validateSchedulerSchedule(schedule);
     if (scheduleError) {
       setEditorError(scheduleValidationMessage(scheduleError));
@@ -468,74 +419,11 @@ export function SchedulerSettings() {
             </select>
           </Field>
 
-          <Field label={t('settings.scheduler.scheduleType')}>
-            <select
-              className="select"
-              value={draft.scheduleType}
-              onChange={(event) => setDraft({ ...draft, scheduleType: event.target.value as SchedulerScheduleType })}
-            >
-              <option value="startup">{t('settings.scheduler.scheduleType.startup')}</option>
-              <option value="daily">{t('settings.scheduler.scheduleType.daily')}</option>
-              <option value="weekly">{t('settings.scheduler.scheduleType.weekly')}</option>
-              <option value="interval">{t('settings.scheduler.scheduleType.interval')}</option>
-            </select>
-          </Field>
-
-          {(draft.scheduleType === 'daily' || draft.scheduleType === 'weekly') && (
-            <Field label={t('settings.scheduler.time')}>
-              <input
-                className="input"
-                type="time"
-                value={draft.time}
-                disabled={editorBusy}
-                onChange={(event) => setDraft({ ...draft, time: event.target.value })}
-              />
-            </Field>
-          )}
-
-          {draft.scheduleType === 'weekly' && (
-            <Field label={t('settings.scheduler.weekdays')}>
-              <div className="weekday-picker">
-                {weekdayLabels.map(({ day, label }) => (
-                  <label className="weekday-option" key={day}>
-                    <input
-                      type="checkbox"
-                      checked={draft.weekdays.includes(day)}
-                      disabled={editorBusy}
-                      onChange={(event) => {
-                        const checked = event.target.checked;
-                        setDraft({
-                          ...draft,
-                          weekdays: checked
-                            ? [...draft.weekdays, day]
-                            : draft.weekdays.filter((entry) => entry !== day),
-                        });
-                      }}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-            </Field>
-          )}
-
-          {draft.scheduleType === 'interval' && (
-            <Field
-              label={t('settings.scheduler.intervalMinutes')}
-              hint={t('settings.scheduler.intervalHint', { min: MIN_SCHEDULER_INTERVAL_MINUTES })}
-            >
-              <input
-                className="input"
-                type="number"
-                min={MIN_SCHEDULER_INTERVAL_MINUTES}
-                step={1}
-                inputMode="decimal"
-                value={draft.intervalMinutes}
-                disabled={editorBusy}
-                onChange={(event) => setDraft({ ...draft, intervalMinutes: event.target.value })}
-              />
-            </Field>
-          )}
+          <ScheduleFieldsEditor
+            draft={draft}
+            onChange={(next) => setDraft({ ...draft, ...next })}
+            disabled={editorBusy}
+          />
 
           {draft.scheduleType === 'startup' && (
             <div className="hint mt-8">{t('settings.scheduler.startupHint')}</div>

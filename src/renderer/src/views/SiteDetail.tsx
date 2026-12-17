@@ -1,9 +1,134 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Flow, Site, SiteLogin, SiteSessionStatus } from '@shared/types';
+import type { Flow, LoginSessionData, Site, SiteLogin, SiteSessionStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { setDirtyGuard, clearDirtyGuard } from '../dirtyGuard';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
 import { staticT as t, staticTp, useI18n, currentLocale } from '../i18n';
+
+/** Maskierung sensibler Werte: erste 4 + … + letzte 2 Zeichen */
+function maskValue(value: string): string {
+  if (!value) return '(leer)';
+  if (value.length <= 8) return '••••••';
+  return `${value.slice(0, 4)}…${value.slice(-2)}`;
+}
+
+/**
+ * Aufklappbare Session-Daten-Anzeige eines Logins: Cookies und localStorage
+ * des Browser-Profils, Werte maskiert, Klick kopiert den vollständigen Wert.
+ */
+function SessionDataPanel(props: { siteId: string; login: SiteLogin }) {
+  const [data, setData] = useState<LoginSessionData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await window.multifile.readSessionData(props.siteId, props.login.id));
+    } catch (err) {
+      setError(t('siteDetail.sessionData.error', { error: errorMessage(err) }));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.login.id]);
+
+  async function copyValue(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((current) => (current === key ? null : current)), 1500);
+    } catch { /* Zwischenablage nicht verfügbar — ignorieren */ }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex-center gap-8 mt-8">
+        <Spinner />
+        <span className="muted">{t('siteDetail.sessionData.loading')}</span>
+      </div>
+    );
+  }
+  if (error) {
+    return <div className="hint mt-8" style={{ color: 'var(--red)' }}>{error}</div>;
+  }
+  if (!data) return null;
+
+  const isEmpty = data.cookies.length === 0 && data.localStorage.length === 0;
+
+  return (
+    <div className="mt-8" style={{ fontSize: 13 }}>
+      <div className="notice-box warning mb-8" role="note">
+        {t('siteDetail.sessionData.warning')}
+      </div>
+      <div className="faint mb-8">{t('siteDetail.sessionData.maskedHint')}</div>
+      {isEmpty ? (
+        <div className="faint">{t('siteDetail.sessionData.empty')}</div>
+      ) : (
+        <>
+          {data.cookies.length > 0 && (
+            <>
+              <div className="faint mt-8 mb-8"><strong>{t('siteDetail.sessionData.cookies')}</strong> ({data.cookies.length})</div>
+              <div className="mono" style={{ fontSize: 12, maxHeight: 180, overflowY: 'auto' }}>
+                {data.cookies.map((cookie) => {
+                  const key = `c:${cookie.name}`;
+                  return (
+                    <div key={key} className="flex gap-8" style={{ padding: '2px 0' }}>
+                      <span style={{ minWidth: 180, overflowWrap: 'anywhere' }}>{cookie.name}</span>
+                      <button
+                        type="button"
+                        className="btn ghost small mono"
+                        style={{ padding: '0 6px', fontSize: 12 }}
+                        title={copiedKey === key ? t('siteDetail.sessionData.copied') : undefined}
+                        onClick={() => void copyValue(key, cookie.value)}
+                      >
+                        {copiedKey === key ? t('siteDetail.sessionData.copied') : maskValue(cookie.value)}
+                      </button>
+                      <span className="faint">
+                        {cookie.expires > 0
+                          ? formatDate(new Date(cookie.expires * 1000).toISOString())
+                          : t('siteDetail.sessionData.sessionCookie')}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {data.localStorage.length > 0 && (
+            <>
+              <div className="faint mt-8 mb-8"><strong>{t('siteDetail.sessionData.localStorage')}</strong> ({data.localStorage.length})</div>
+              <div className="mono" style={{ fontSize: 12, maxHeight: 180, overflowY: 'auto' }}>
+                {data.localStorage.map((entry) => {
+                  const key = `l:${entry.key}`;
+                  return (
+                    <div key={key} className="flex gap-8" style={{ padding: '2px 0' }}>
+                      <span style={{ minWidth: 180, overflowWrap: 'anywhere' }}>{entry.key}</span>
+                      <button
+                        type="button"
+                        className="btn ghost small mono"
+                        style={{ padding: '0 6px', fontSize: 12 }}
+                        onClick={() => void copyValue(key, entry.value)}
+                      >
+                        {copiedKey === key ? t('siteDetail.sessionData.copied') : maskValue(entry.value)}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -79,6 +204,7 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
   const [savingLogin, setSavingLogin] = useState(false);
   const [loginToDelete, setLoginToDelete] = useState<SiteLogin | null>(null);
   const [deletingLogin, setDeletingLogin] = useState(false);
+  const [sessionDataOpenFor, setSessionDataOpenFor] = useState<string | null>(null);
 
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
@@ -611,39 +737,48 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
             {logins.map((login, index) => (
               <div
                 key={login.id}
-                className="flex-between gap-16 wrap"
                 style={{ padding: '12px 0', borderTop: index === 0 ? 'none' : '1px solid var(--line)' }}
               >
-                <div className="grow">
-                  <div className="flex-center gap-8 wrap">
-                    <strong>{login.name}</strong>
-                    {login.isDefault && <Badge color="blue">{t('logins.defaultBadge')}</Badge>}
+                <div className="flex-between gap-16 wrap">
+                  <div className="grow">
+                    <div className="flex-center gap-8 wrap">
+                      <strong>{login.name}</strong>
+                      {login.isDefault && <Badge color="blue">{t('logins.defaultBadge')}</Badge>}
+                    </div>
+                    <div className="faint mt-8">
+                      {login.lastUsedAt
+                        ? t('logins.lastUsed', { date: formatDate(login.lastUsedAt) })
+                        : t('logins.lastUsedNever')}
+                    </div>
                   </div>
-                  <div className="faint mt-8">
-                    {login.lastUsedAt
-                      ? t('logins.lastUsed', { date: formatDate(login.lastUsedAt) })
-                      : t('logins.lastUsedNever')}
+                  <div className="card-actions">
+                    <button
+                      className="btn small primary"
+                      onClick={() => void handleOpenLogin(login.id)}
+                      disabled={openingLoginId !== null}
+                    >
+                      {openingLoginId === login.id && <Spinner />}
+                      {openingLoginId === login.id ? t('siteDetail.openingLogin') : t('siteDetail.loginNow')}
+                    </button>
+                    <button
+                      className="btn small"
+                      onClick={() => setSessionDataOpenFor(sessionDataOpenFor === login.id ? null : login.id)}
+                    >
+                      {t('siteDetail.sessionData.title')}</button>
+                    <button className="btn small" onClick={() => openRenameLoginModal(login)}>
+                      {t('common.edit')}</button>
+                    <button
+                      className="btn small danger"
+                      onClick={() => setLoginToDelete(login)}
+                      disabled={logins.length <= 1}
+                      title={logins.length <= 1 ? t('logins.lastDeleteHint') : undefined}
+                    >
+                      {t('common.delete')}</button>
                   </div>
                 </div>
-                <div className="card-actions">
-                  <button
-                    className="btn small primary"
-                    onClick={() => void handleOpenLogin(login.id)}
-                    disabled={openingLoginId !== null}
-                  >
-                    {openingLoginId === login.id && <Spinner />}
-                    {openingLoginId === login.id ? t('siteDetail.openingLogin') : t('siteDetail.loginNow')}
-                  </button>
-                  <button className="btn small" onClick={() => openRenameLoginModal(login)}>
-                    {t('common.edit')}</button>
-                  <button
-                    className="btn small danger"
-                    onClick={() => setLoginToDelete(login)}
-                    disabled={logins.length <= 1}
-                    title={logins.length <= 1 ? t('logins.lastDeleteHint') : undefined}
-                  >
-                    {t('common.delete')}</button>
-                </div>
+                {sessionDataOpenFor === login.id && (
+                  <SessionDataPanel siteId={siteId} login={login} />
+                )}
               </div>
             ))}
           </div>

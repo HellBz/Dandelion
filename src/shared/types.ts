@@ -125,6 +125,36 @@ interface StepBase {
   optional?: boolean;
 }
 
+// ---------------------------------------------------------------------------
+// apiRequest-Schritte: HTTP-Aufrufe direkt aus dem Ablauf — ohne Browser,
+// mit Platzhaltern für Profil-Daten (Cookies/localStorage), Eintragsfelder,
+// früher extrahierte Werte und generierte Zeit-/Zufallswerte.
+//
+// Platzhalter-Syntax {{...}} in url/headers/bodyTemplate/expect.equals:
+//   {{cookie.NAME}}       Cookie-Wert aus dem Browser-Profil des Logins
+//   {{localStorage.KEY}}  LocalStorage-Wert aus dem Browser-Profil
+//   {{field.titel}}       Eintragsfeld wie bei type-Schritten
+//   {{var.key}}           zuvor per extract gelegter Wert
+//   {{uuid}}              zufällige UUID pro Vorkommen
+//   {{unixtime}}          aktuelle Unix-Zeit in Sekunden
+//   {{unixtimeMinus90d}}  unixtime minus 90 Tage
+//   {{unixtimeTodayUtc}}  unixtime der heutigen UTC-Mitternacht
+// ---------------------------------------------------------------------------
+
+export interface ApiRequestExtract {
+  /** Name, unter dem der Wert im Lauf-Kontext abgelegt wird ({{var.key}}) */
+  key: string;
+  /** Einfache Dot-Notation in der JSON-Antwort, z. B. result.continueDays */
+  jsonPath: string;
+}
+
+export interface ApiRequestExpect {
+  /** Einfache Dot-Notation in der JSON-Antwort */
+  jsonPath: string;
+  /** Erwarteter Wert als Text; Platzhalter werden interpoliert. Fehlt equals, genügt ein truthy Wert. */
+  equals?: string;
+}
+
 export type Step =
   | (StepBase & { type: 'navigate'; url: string })
   | (StepBase & { type: 'click'; target: ElementRef; isSubmit?: boolean })
@@ -138,7 +168,17 @@ export type Step =
   | (StepBase & { type: 'captureUrl'; resultKey: string })
   | (StepBase & { type: 'extractText'; target: ElementRef; resultKey: string })
   | (StepBase & { type: 'assertText'; target: ElementRef; source: ValueSource })
-  | (StepBase & { type: 'expectNavigation'; timeoutMs?: number });
+  | (StepBase & { type: 'expectNavigation'; timeoutMs?: number })
+  | (StepBase & {
+      type: 'apiRequest';
+      method: 'GET' | 'POST';
+      url: string;
+      headers?: Record<string, string>;
+      /** JSON-/Text-Vorlage mit {{…}}-Platzhaltern (nur für POST) */
+      bodyTemplate?: string;
+      extract?: ApiRequestExtract[];
+      expect?: ApiRequestExpect;
+    });
 
 export type StepType = Step['type'];
 
@@ -313,6 +353,12 @@ export interface RunFlowOptions {
   loginId?: string;
   /** Maximale Wartezeit auf Input-/Confirm-Interaktionen (Standard im Main-Prozess) */
   interactionTimeoutMs?: number;
+  /**
+   * Pro-Lauf-Überschreibung der globalen Headless-Einstellung:
+   * true = Browser unsichtbar, false = sichtbar, undefined = globale Einstellung.
+   * Scheduler-Läufe setzen das Feld bewusst nicht — sie folgen der Einstellung.
+   */
+  headlessOverride?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -468,6 +514,34 @@ export interface SiteSessionStatus {
   checking: boolean;
 }
 
+// ---------------------------------------------------------------------------
+// Session-Daten eines Logins: Cookies + localStorage aus dem Browser-Profil.
+// Sensibel — das sind die Schlüssel zum Account. Die Oberfläche zeigt Werte
+// maskiert; die lokale REST-API gibt sie nur mit ?includeValues=1 preis.
+// ---------------------------------------------------------------------------
+
+export interface SessionCookieInfo {
+  name: string;
+  value: string;
+  domain: string;
+  /** Unix-Sekunden; -1 = Session-Cookie */
+  expires: number;
+}
+
+export interface SessionStorageEntry {
+  key: string;
+  value: string;
+}
+
+export interface LoginSessionData {
+  loginId: string;
+  loginName: string;
+  cookies: SessionCookieInfo[];
+  localStorage: SessionStorageEntry[];
+  /** ISO-Zeitpunkt des Auslesens */
+  readAt: string;
+}
+
 export interface RecorderEvent {
   kind: 'click' | 'type' | 'press' | 'upload' | 'navigate' | 'select' | 'check';
   target?: ElementRef;
@@ -515,6 +589,12 @@ export interface MultiFileApi {
   openLogin(siteId: string, loginId?: string): Promise<void>;
   closeBrowser(siteId: string, loginId?: string): Promise<void>;
   sessionStatus(siteId: string, loginId?: string): Promise<SiteSessionStatus>;
+  /**
+   * Liest Cookies + localStorage aus dem Browser-Profil eines Logins.
+   * Startet dafür bei Bedarf einen unsichtbaren Browser auf dem Profil.
+   * Sensible Account-Schlüssel — die Oberfläche zeigt Werte maskiert an.
+   */
+  readSessionData(siteId: string, loginId?: string): Promise<LoginSessionData>;
 
   // Recorder
   startRecording(siteId: string, startUrl: string, loginId?: string): Promise<void>;

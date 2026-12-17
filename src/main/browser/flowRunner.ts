@@ -13,6 +13,7 @@ import type {
 import { stepUsesDataset } from '@shared/flowUtils';
 import { clickByCoords, coordsStrategy, ElementNotFoundError, resolveElement } from './elementResolver';
 import { sessionManager } from './sessionManager';
+import { executeApiRequestStep, type SessionDataAccessor } from './apiRequestStep';
 import { storage, newId } from '../storage';
 
 export class RunAbortedError extends Error {
@@ -363,6 +364,44 @@ export async function runFlow(
 
   let page: Page | null = null;
 
+  // Browser-Lazy-Logik: Besteht der Ablauf nur aus apiRequest-Schritten,
+  // wird gar kein Chrome gestartet. Erst wenn ein API-Schritt auf eine
+  // Cloudflare-artige Blockade stößt, holt sich der Fallback eine Seite.
+  const needsBrowser = flow.steps.some((step) => !step.disabled && step.type !== 'apiRequest');
+
+  // ---- apiRequest-Lauf-Kontext ---------------------------------------------
+  const runVars: Record<string, string> = {};
+  let sessionDataPromise: Promise<{ cookies: Record<string, string>; localStorage: Record<string, string> }> | null = null;
+  const apiAccessor: SessionDataAccessor = {
+    vars: runVars,
+    dataset,
+    getSessionData: () => {
+      if (!sessionDataPromise) {
+        sessionDataPromise = (async () => {
+          const site = storage.getSite(siteId);
+          const baseUrl = site?.baseUrl || flow.startUrl || 'https://';
+          const snapshot = await sessionManager.readSessionData(siteId, opts.loginId, baseUrl);
+          const cookies: Record<string, string> = {};
+          for (const cookie of snapshot.cookies) cookies[cookie.name] = cookie.value;
+          const localStorageData: Record<string, string> = {};
+          for (const entry of snapshot.localStorage) localStorageData[entry.key] = entry.value;
+          return { cookies, localStorage: localStorageData };
+        })();
+        // Ein fehlgeschlagener Lesevorgang darf nicht für den ganzen Lauf kleben bleiben.
+        sessionDataPromise.catch(() => {
+          sessionDataPromise = null;
+        });
+      }
+      return sessionDataPromise;
+    },
+    getFallbackPage: async () => {
+      if (page && !page.isClosed()) return page;
+      page = await sessionManager.newPage(siteId, opts.loginId, { headlessOverride: opts.headlessOverride });
+      page.setDefaultTimeout(stepTimeout);
+      return page;
+    },
+  };
+
   const update = () => {
     storage.saveRun(run);
     cb.onUpdate({ ...run, log: [...run.log] });
@@ -373,12 +412,14 @@ export async function runFlow(
     // Dadurch zeigt die Oberfläche unmittelbar einen aktiven Lauf statt nur
     // einem lokalen „starte…“-Zustand ohne Log-Ausgabe.
     update();
-    page = await sessionManager.newPage(siteId, opts.loginId);
-    page.setDefaultTimeout(stepTimeout);
+    if (needsBrowser) {
+      page = await sessionManager.newPage(siteId, opts.loginId, { headlessOverride: opts.headlessOverride });
+      page.setDefaultTimeout(stepTimeout);
+    }
     if (login) storage.touchLogin(login.id);
 
     // zur Start-URL navigieren
-    if (flow.startUrl) {
+    if (flow.startUrl && page) {
       await page.goto(flow.startUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch((err) => {
         run.log.push({
           stepId: 'nav',
@@ -432,9 +473,12 @@ export async function runFlow(
             });
           },
           isAborted: () => state.aborted,
+          api: apiAccessor,
+          siteId,
+          loginId: opts.loginId,
         });
 
-        if (step.type === 'click' && step.isSubmit) {
+        if (step.type === 'click' && step.isSubmit && page) {
           lastSubmitAt = Date.now();
           lastSubmitUrl = page.url();
         }
@@ -449,7 +493,15 @@ export async function runFlow(
             messageParts.push(`${fileCount} hochgeladen`);
           }
         }
-        if (shouldReadPageMessages(step)) {
+        if (step.type === 'apiRequest' && stepResult?.apiRequest) {
+          const outcome = stepResult.apiRequest;
+          messageParts.push(
+            `HTTP ${outcome.status} (${outcome.mode === 'direct' ? 'direkt' : 'Browser-Kontext'})` +
+              (outcome.expectSummary ? ` · ${outcome.expectSummary}` : '') +
+              (outcome.extractedSummary ? ` · ${outcome.extractedSummary}` : ''),
+          );
+        }
+        if (page && shouldReadPageMessages(step)) {
           const pageMessage = formatPageMessages(await readPageMessages(page));
           if (pageMessage) messageParts.push(pageMessage);
         }
@@ -467,7 +519,7 @@ export async function runFlow(
           return run;
         }
         // Koordinaten-Fallback bei Klicks
-        if (step.type === 'click' && err instanceof ElementNotFoundError) {
+        if (step.type === 'click' && err instanceof ElementNotFoundError && page) {
           const coords = coordsStrategy(step.target);
           if (coords) {
             try {
@@ -480,8 +532,10 @@ export async function runFlow(
         }
 
         let message = err instanceof Error ? err.message : String(err);
-        const pageMessage = formatPageMessages(await readPageMessages(page));
-        if (pageMessage) message = `${message} · ${pageMessage}`;
+        if (page) {
+          const pageMessage = formatPageMessages(await readPageMessages(page));
+          if (pageMessage) message = `${message} · ${pageMessage}`;
+        }
         if (step.type === 'upload' && step.slotName) {
           message = `Upload-Slot „${step.slotName}“: ${message}`;
         }
@@ -504,7 +558,7 @@ export async function runFlow(
       // Nach dem finalen Absenden kurz warten: Viele Seiten leiten erst mit
       // etwas Verzögerung auf die Detailseite weiter. Wenn zwischen Klick und
       // Flow-Ende schon Zeit vergangen ist, wird nur die Restzeit ergänzt.
-      if (lastSubmitAt > 0) {
+      if (lastSubmitAt > 0 && page) {
         // Auf die Weiterleitung pollen statt blind zu warten: Sobald sich die
         // URL aendert, ist das Ziel erreicht und es geht sofort weiter. So
         // bleibt der Lauf schnell, aber auch langsame Weiterleitungen (bis
@@ -533,10 +587,13 @@ export async function runFlow(
       }
       // Die Zielseite steht nach erfolgreichem Absenden oft bereits auf der
       // Detailseite. Diese URL ist das wertvollste Ergebnis des Laufs.
-      try {
-        run.resultUrl = page.url();
-      } catch {
-        // Seite bereits geschlossen — dann gibt es keine Ergebnis-URL.
+      // Bei Browser-losen apiRequest-Läufen gibt es sie naturgemäß nicht.
+      if (page) {
+        try {
+          run.resultUrl = page.url();
+        } catch {
+          // Seite bereits geschlossen — dann gibt es keine Ergebnis-URL.
+        }
       }
       run.status = 'success';
     }
@@ -564,14 +621,19 @@ interface StepContext {
   requestInput(promptLabel: string): Promise<string>;
   waitForUserConfirm(message: string): Promise<'click' | 'skip'>;
   isAborted(): boolean;
+  /** Zugang für apiRequest-Schritte: Session-Daten, Lauf-Variablen, Fallback-Page */
+  api: SessionDataAccessor;
+  siteId: string;
+  loginId?: string;
 }
 
 interface StepExecutionResult {
   filesUploaded?: number;
+  apiRequest?: import('./apiRequestStep').ApiRequestOutcome;
 }
 
 async function executeStep(
-  page: Page,
+  pageOrNull: Page | null,
   step: Step,
   dataset: Dataset | null,
   run: PublishRun,
@@ -581,6 +643,21 @@ async function executeStep(
   // Bei einem eintragslosen Lauf ist immer der fehlende Eintrag die Ursache,
   // nicht zufällig ein (eventuell zusätzlich) fehlendes Zielelement.
   if (!dataset && stepUsesDataset(step)) throw new Error(DATASET_REQUIRED_STEP_ERROR);
+
+  // apiRequest braucht keinen Browser — der einzige Schritttyp, der auch
+  // ohne Page auskommt. Alle anderen holen sich hier ihre garantierte Page.
+  if (step.type === 'apiRequest') {
+    const outcome = await executeApiRequestStep(step, ctx.api, ctx.siteId, ctx.loginId);
+    // extract-Werte zusätzlich in die Ergebnisliste des Laufs spiegeln,
+    // damit sie im Verlauf und in der Testlauf-Ansicht sichtbar werden.
+    for (const rule of step.extract ?? []) {
+      if (ctx.api.vars[rule.key] !== undefined) run.captured[rule.key] = ctx.api.vars[rule.key];
+    }
+    return { apiRequest: outcome };
+  }
+
+  if (!pageOrNull) throw new Error('Interner Fehler: Browser-Schritt ohne Browser-Seite');
+  const page = pageOrNull;
 
   switch (step.type) {
     case 'navigate': {

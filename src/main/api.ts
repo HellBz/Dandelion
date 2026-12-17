@@ -14,6 +14,7 @@ import type {
   LanguageExportRequest,
   LanguageExportResult,
   LanguagePackageFileResult,
+  LoginSessionData,
   MultiFileApi,
   PublishRun,
   RecorderEvent,
@@ -430,6 +431,8 @@ export const apiImpl = {
     }
     await page.bringToFront().catch(() => undefined);
     storage.touchLogin(login.id);
+    // Nach einer manuellen Anmeldung sind gecachte Session-Daten veraltet.
+    sessionManager.invalidateSessionData(siteId, login.id);
   },
 
   async closeBrowser(siteId: string, loginId?: string): Promise<void> {
@@ -456,6 +459,19 @@ export const apiImpl = {
       openLoginIds: sessionManager.openLoginIds(siteId),
       loggedIn,
       checking: false,
+    };
+  },
+
+  async readSessionData(siteId: string, loginId?: string): Promise<LoginSessionData> {
+    const site = requireSite(siteId);
+    const login = requireLogin(siteId, loginId);
+    const snapshot = await sessionManager.readSessionData(siteId, login.id, site.baseUrl);
+    return {
+      loginId: login.id,
+      loginName: login.name,
+      cookies: snapshot.cookies,
+      localStorage: snapshot.localStorage,
+      readAt: new Date().toISOString(),
     };
   },
 

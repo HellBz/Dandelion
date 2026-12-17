@@ -70,6 +70,10 @@ async function startApp(): Promise<void> {
   ]);
 
   closeToTrayCheck = () => {
+    // Testbetrieb: UI-Tests müssen die App vollständig beenden können —
+    // der Tray-Hintergrundbetrieb würde Fenster-Schließen sonst nur verstecken
+    // und den Einzelinstanz-Schutz für Folgestarts blockieren.
+    if (process.env.MF_DISABLE_TRAY === '1') return false;
     try {
       return loadSettings().closeToTray;
     } catch {
@@ -90,7 +94,7 @@ async function startApp(): Promise<void> {
   registerIpc();
   // Lokale API + MCP-Server gemäß den Einstellungen starten (falls aktiviert)
   initServerManager();
-  void initTray();
+  if (process.env.MF_DISABLE_TRAY !== '1') void initTray();
   createWindow();
   // Startup-Jobs erst nach Fenster/Server-Initialisierung verzögert einreihen;
   // die Timer-Engine plant daily/weekly/interval unabhängig davon exakt neu.

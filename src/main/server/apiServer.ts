@@ -1,6 +1,7 @@
 import * as http from 'http';
 import type { AddressInfo } from 'net';
 import { storage } from '../storage';
+import { sessionManager } from '../browser/sessionManager';
 import { loadSettings } from './settings';
 import {
   PublishValidationError,
@@ -30,6 +31,8 @@ import {
  *                           startet Veröffentlichungs-Läufe (asynchron, seriell)
  *  - GET  /api/runs         Lauf-Historie (neueste zuerst), optional ?limit=N
  *  - GET  /api/runs/<id>    einzelner Lauf inkl. Status, Log und resultUrl
+ *  - GET  /api/sites/<id>/sessions   Cookies/localStorage der Logins einer Seite;
+ *                           ohne Werte, mit ?includeValues=1 vollständig (Zugangsdaten!)
  *
  * Fehler kommen als { "error": "…" } mit passendem HTTP-Statuscode zurück.
  */
@@ -135,6 +138,7 @@ export class ApiServer {
             'POST /api/publish',
             'GET /api/runs',
             'GET /api/runs/<id>',
+            'GET /api/sites/<id>/sessions',
           ],
         });
         return;
@@ -224,6 +228,62 @@ export class ApiServer {
           return;
         }
         sendJson(res, 200, run);
+        return;
+      }
+
+      // Session-Daten einer Seite: standardmäßig nur Schlüsselnamen und
+      // Ablauf-Auswertung, mit ?includeValues=1 auch die vollständigen Werte
+      // (Achtung: das sind vollwertige Zugangsdaten!). Ohne loginId werden
+      // alle Logins der Seite ausgelesen.
+      const sessionsMatch = /^\/api\/sites\/([a-zA-Z0-9_-]+)\/sessions$/.exec(path);
+      if (method === 'GET' && sessionsMatch) {
+        const siteId = sessionsMatch[1];
+        const site = storage.getSite(siteId);
+        if (!site) {
+          sendJson(res, 404, { error: `Seite nicht gefunden: ${siteId}` });
+          return;
+        }
+        const loginId = url.searchParams.get('loginId') ?? undefined;
+        const includeValues = url.searchParams.get('includeValues') === '1';
+        const logins = loginId
+          ? storage.listLoginsForSite(siteId).filter((login) => login.id === loginId)
+          : storage.listLoginsForSite(siteId);
+        if (logins.length === 0) {
+          sendJson(res, 404, { error: loginId ? `Login nicht gefunden: ${loginId}` : 'Keine Logins für diese Seite' });
+          return;
+        }
+        const nowSec = Math.floor(Date.now() / 1000);
+        const sessions = [];
+        for (const login of logins) {
+          try {
+            const snapshot = await sessionManager.readSessionData(siteId, login.id, site.baseUrl);
+            sessions.push({
+              loginId: login.id,
+              loginName: login.name,
+              readAt: new Date().toISOString(),
+              cookies: snapshot.cookies.map((cookie) => ({
+                name: cookie.name,
+                domain: cookie.domain,
+                expires: cookie.expires,
+                expiresAt: cookie.expires > 0 ? new Date(cookie.expires * 1000).toISOString() : null,
+                sessionCookie: cookie.expires <= 0,
+                expired: cookie.expires > 0 && cookie.expires < nowSec,
+                ...(includeValues ? { value: cookie.value } : {}),
+              })),
+              localStorage: snapshot.localStorage.map((entry) => ({
+                key: entry.key,
+                ...(includeValues ? { value: entry.value } : {}),
+              })),
+            });
+          } catch (err) {
+            sessions.push({
+              loginId: login.id,
+              loginName: login.name,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+        sendJson(res, 200, loginId ? sessions[0] : sessions);
         return;
       }
 

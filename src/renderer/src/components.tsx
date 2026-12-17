@@ -150,3 +150,35 @@ export function ErrorBox(props: { message: string; onClose?: () => void }) {
     </div>
   );
 }
+
+/**
+ * Auswahl der Browser-Sichtbarkeit für einen einzelnen Lauf.
+ * 'default' folgt der globalen Einstellung, sonst explizit sichtbar/unsichtbar.
+ */
+export type BrowserVisibility = 'default' | 'visible' | 'hidden';
+
+export function browserVisibilityToOverride(value: BrowserVisibility): boolean | undefined {
+  if (value === 'visible') return false;
+  if (value === 'hidden') return true;
+  return undefined;
+}
+
+export function BrowserVisibilitySelect(props: {
+  value: BrowserVisibility;
+  onChange: (value: BrowserVisibility) => void;
+  disabled?: boolean;
+}) {
+  const t = useT();
+  return (
+    <select
+      className="select"
+      value={props.value}
+      disabled={props.disabled}
+      onChange={(e) => props.onChange(e.target.value as BrowserVisibility)}
+    >
+      <option value="default">{t('browserVisibility.default')}</option>
+      <option value="visible">{t('browserVisibility.visible')}</option>
+      <option value="hidden">{t('browserVisibility.hidden')}</option>
+    </select>
+  );
+}

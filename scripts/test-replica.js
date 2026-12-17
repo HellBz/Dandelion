@@ -29,13 +29,19 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var require_electron_stub = __commonJS({
   "scripts/electron-stub.js"(exports2, module2) {
     "use strict";
+    var loginItemState = { openAtLogin: false };
     module2.exports = {
       app: {
         getPath: (name) => {
           const path4 = require("path");
           const os = require("os");
           if (name === "userData") return process.env.MF_TEST_USERDATA || path4.join(os.tmpdir(), "mf-test-userdata");
+          if (name === "appData") return process.env.MF_TEST_APPDATA || path4.join(os.tmpdir(), "mf-test-appdata");
           return os.tmpdir();
+        },
+        getLoginItemSettings: () => ({ ...loginItemState }),
+        setLoginItemSettings: (settings) => {
+          loginItemState.openAtLogin = settings.openAtLogin === true;
         }
       },
       BrowserWindow: { getAllWindows: () => [] },
@@ -781,6 +787,28 @@ if (require.main === module) {
   });
 }
 
+// src/shared/flowUtils.ts
+function apiRequestUsesDataset(step) {
+  const texts = [step.url];
+  if (step.bodyTemplate) texts.push(step.bodyTemplate);
+  if (step.headers) texts.push(...Object.values(step.headers));
+  return texts.some((text) => /\{\{\s*field\./.test(text));
+}
+function stepUsesDataset(step) {
+  switch (step.type) {
+    case "type":
+    case "select":
+    case "assertText":
+      return step.source.kind === "datasetField";
+    case "upload":
+      return step.source.kind !== "fixedFiles";
+    case "apiRequest":
+      return apiRequestUsesDataset(step);
+    default:
+      return false;
+  }
+}
+
 // src/main/browser/elementResolver.ts
 var ElementNotFoundError = class extends Error {
   constructor(ref, tried) {
@@ -973,7 +1001,8 @@ var DEFAULT_SETTINGS = {
   apiPort: 4173,
   mcpEnabled: false,
   mcpPort: 4174,
-  headless: false
+  headless: false,
+  closeToTray: true
 };
 
 // src/main/storage.ts
@@ -1410,7 +1439,8 @@ function normalize2(raw) {
     apiPort: sanitizePort(r.apiPort, DEFAULT_SETTINGS.apiPort),
     mcpEnabled: r.mcpEnabled === true,
     mcpPort: sanitizePort(r.mcpPort, DEFAULT_SETTINGS.mcpPort),
-    headless: r.headless === true
+    headless: r.headless === true,
+    closeToTray: r.closeToTray !== false
   };
 }
 function loadSettings() {
@@ -1732,6 +1762,7 @@ function isBlankPage(page) {
     return false;
   }
 }
+var SESSION_DATA_CACHE_MS = 5 * 6e4;
 var contextInitHook = null;
 var SessionManager = class {
   sessions = /* @__PURE__ */ new Map();
@@ -1770,19 +1801,26 @@ var SessionManager = class {
    * unsichtbarer Kontext wird dafür sauber geschlossen und sichtbar neu gestartet.
    */
   async getContext(siteId, loginId) {
-    return this.ensureContext(siteId, true, loginId);
+    return this.ensureContext(siteId, { forceVisible: true }, loginId);
   }
   /**
    * Zentrale Kontext-Beschaffung.
-   * @param needVisible true = sichtbarer Browser zwingend (Login/Recorder/Picker);
-   *                    false = Lauf-Kontext, darf je nach Einstellung headless sein
+   * forceVisible   = sichtbarer Browser zwingend (Login/Recorder/Picker)
+   * headlessOverride = pro-Lauf-Überschreibung der globalen Headless-Einstellung
+   * forceHeadless  = unsichtbar erzwingen, egal was die Einstellung sagt
+   *                  (reine Datenlese-Zugriffe, die kein Fenster aufpoppen dürfen)
+   *
+   * Sichtbarkeit gewinnt immer: Ein sichtbarer Kontext wird für alle Zwecke
+   * wiederverwendet; ein unsichtbarer wird geschlossen und sichtbar neu
+   * gestartet, sobald Sichtbarkeit gewünscht ist.
    */
-  async ensureContext(siteId, needVisible, loginId) {
+  async ensureContext(siteId, mode, loginId) {
     const profile = this.resolveProfile(siteId, loginId);
     const key = sessionKey(siteId, profile.loginId);
+    const wantVisible = mode.forceVisible === true ? true : mode.forceHeadless === true ? false : (mode.headlessOverride ?? loadSettings().headless) === false;
     const existing = this.sessions.get(key);
     if (existing) {
-      if (needVisible && existing.headless) {
+      if (wantVisible && existing.headless) {
         await this.close(siteId, profile.loginId);
       } else {
         return existing.context;
@@ -1790,7 +1828,7 @@ var SessionManager = class {
     }
     const pending = this.launching.get(key);
     if (pending) return (await pending).context;
-    const headless = needVisible ? false : loadSettings().headless;
+    const headless = !wantVisible;
     const launchPromise = this.launch(siteId, profile, headless);
     this.launching.set(key, launchPromise);
     try {
@@ -1864,9 +1902,10 @@ var SessionManager = class {
    * Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht.
    * Einzigartig am Run-Pfad: Hier greift der Headless-Modus, sofern in den
    * Einstellungen aktiviert und der Browser nicht bereits läuft.
+   * headlessOverride überschreibt die globale Einstellung pro Lauf.
    */
-  async newPage(siteId, loginId) {
-    const context = await this.ensureContext(siteId, false, loginId);
+  async newPage(siteId, loginId, opts) {
+    const context = await this.ensureContext(siteId, { headlessOverride: opts?.headlessOverride }, loginId);
     const key = this.keyFor(siteId, loginId);
     const session = this.sessions.get(key);
     if (session) {
@@ -1882,7 +1921,7 @@ var SessionManager = class {
       const message = err instanceof Error ? err.message : String(err);
       if (/new tab|closed|crash|target/i.test(message)) {
         this.sessions.delete(key);
-        const fresh = await this.ensureContext(siteId, false, loginId);
+        const fresh = await this.ensureContext(siteId, { headlessOverride: opts?.headlessOverride }, loginId);
         return fresh.newPage();
       }
       throw err;
@@ -1909,6 +1948,81 @@ var SessionManager = class {
     for (const session of sessions) {
       await this.close(session.siteId, session.loginId);
     }
+  }
+  // -------------------------------------------------------------------------
+  // Session-Daten lesen (Cookies + localStorage) — Grundlage der apiRequest-
+  // Schritte und der Session-Daten-Anzeige. Läuft ohne sichtbares Fenster:
+  // Ist kein Kontext offen, wird ein unsichtbarer nur für die Lesezeit
+  // gestartet und danach wieder geschlossen. Ergebnisse werden 5 Minuten
+  // gecacht, damit Serienläufe das Profil nicht pro Request neu booten.
+  // -------------------------------------------------------------------------
+  sessionDataCache = /* @__PURE__ */ new Map();
+  sessionDataPending = /* @__PURE__ */ new Map();
+  /**
+   * Liest Cookies und localStorage des Profils eines Logins.
+   * Nutzt einen bereits offenen Kontext (jeden Modus) oder startet kurzzeitig
+   * einen unsichtbaren. Wirft bei harten Fehlern (Profil startet nicht,
+   * Seite nicht erreichbar) — Aufrufer entscheiden über die Darstellung.
+   */
+  async readSessionData(siteId, loginId, baseUrl) {
+    const profile = this.resolveProfile(siteId, loginId);
+    const key = sessionKey(siteId, profile.loginId);
+    const cached = this.sessionDataCache.get(key);
+    if (cached && Date.now() - cached.at < SESSION_DATA_CACHE_MS) return cached.data;
+    const pending = this.sessionDataPending.get(key);
+    if (pending) return pending;
+    const readPromise = this.readSessionDataUncached(siteId, profile, baseUrl);
+    this.sessionDataPending.set(key, readPromise);
+    try {
+      const data = await readPromise;
+      this.sessionDataCache.set(key, { at: Date.now(), data });
+      return data;
+    } finally {
+      this.sessionDataPending.delete(key);
+    }
+  }
+  /** Cache-Eintrag verwerfen (z. B. nach einem frischen Login). */
+  invalidateSessionData(siteId, loginId) {
+    try {
+      this.sessionDataCache.delete(this.keyFor(siteId, loginId));
+    } catch {
+    }
+  }
+  async readSessionDataUncached(siteId, profile, baseUrl) {
+    const key = sessionKey(siteId, profile.loginId);
+    const alreadyOpen = this.sessions.has(key) || this.launching.has(key);
+    const context = await this.ensureContext(siteId, { forceHeadless: true }, profile.loginId);
+    const snapshot = { cookies: [], localStorage: [] };
+    const cookies = await context.cookies(baseUrl);
+    snapshot.cookies = cookies.map((cookie) => ({
+      name: cookie.name,
+      value: cookie.value,
+      domain: cookie.domain,
+      expires: cookie.expires
+    }));
+    let page = null;
+    try {
+      page = await context.newPage();
+      await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 2e4 });
+      snapshot.localStorage = await page.evaluate(() => {
+        const entries = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key2 = localStorage.key(i);
+          if (key2 !== null) entries.push({ key: key2, value: localStorage.getItem(key2) ?? "" });
+        }
+        return entries;
+      });
+    } finally {
+      if (page) await page.close().catch(() => void 0);
+      if (!alreadyOpen) {
+        const session = this.sessions.get(key);
+        const busyPages = session ? [...session.pages].filter((p) => !p.isClosed() && !isBlankPage(p)).length : 0;
+        if (busyPages === 0) {
+          await this.close(siteId, profile.loginId).catch(() => void 0);
+        }
+      }
+    }
+    return snapshot;
   }
   /**
    * Heuristik: gilt die Session als eingeloggt?
@@ -1944,6 +2058,211 @@ var SessionManager = class {
 };
 var sessionManager = new SessionManager();
 
+// src/main/browser/apiRequestStep.ts
+var import_crypto2 = require("crypto");
+var DATASET_REQUIRED = "Dieser Schritt braucht einen Eintrag \u2014 die Vorlage verwendet {{field.\u2026}}, der Lauf hat aber keinen Eintrag.";
+function getByJsonPath(data, path4) {
+  let current = data;
+  const segments = path4.split(".").filter((segment) => segment.length > 0);
+  for (const segment of segments) {
+    if (current === null || current === void 0) return void 0;
+    const match = /^([^[\]]+)((?:\[\d+\])*)$/.exec(segment);
+    if (!match) return void 0;
+    const [, key, indexPart] = match;
+    if (typeof current !== "object") return void 0;
+    current = current[key];
+    if (indexPart) {
+      for (const indexMatch of indexPart.matchAll(/\[(\d+)\]/g)) {
+        if (!Array.isArray(current)) return void 0;
+        current = current[Number(indexMatch[1])];
+      }
+    }
+  }
+  return current;
+}
+function datasetFieldValue(dataset, field) {
+  if (!dataset) throw new Error(DATASET_REQUIRED);
+  if (field === "tags") return dataset.tags.join(", ");
+  if (field.startsWith("custom:")) return dataset.customFields[field.slice(7)] ?? "";
+  return dataset[field] ?? "";
+}
+async function interpolateTemplate(template, accessor) {
+  const needsSession = /\{\{\s*(cookie|localStorage)\./.test(template);
+  const session = needsSession ? await accessor.getSessionData() : null;
+  return template.replace(/\{\{\s*([^{}\s]+)\s*\}\}/g, (_match, expr) => {
+    if (expr === "uuid") return (0, import_crypto2.randomUUID)();
+    if (expr === "unixtime") return String(Math.floor(Date.now() / 1e3));
+    if (expr === "unixtimeMinus90d") return String(Math.floor(Date.now() / 1e3) - 90 * 86400);
+    if (expr === "unixtimeTodayUtc") return String(Math.floor(Date.now() / 864e5) * 86400);
+    const dot = expr.indexOf(".");
+    const prefix = dot > 0 ? expr.slice(0, dot) : "";
+    const name = dot > 0 ? expr.slice(dot + 1) : "";
+    if (prefix === "cookie") {
+      const value = session?.cookies[name];
+      if (value === void 0) throw new Error(`Cookie \u201E${name}\u201C nicht im Browser-Profil gefunden`);
+      return value;
+    }
+    if (prefix === "localStorage") {
+      const value = session?.localStorage[name];
+      if (value === void 0) throw new Error(`localStorage-Schl\xFCssel \u201E${name}\u201C nicht im Browser-Profil gefunden`);
+      return value;
+    }
+    if (prefix === "field") {
+      return datasetFieldValue(accessor.dataset, name);
+    }
+    if (prefix === "var") {
+      const value = accessor.vars[name];
+      if (value === void 0) throw new Error(`Lauf-Variable \u201E${name}\u201C nicht gefunden \u2014 wird sie vorher per extract gelegt?`);
+      return value;
+    }
+    throw new Error(`Unbekannter Platzhalter \u201E{{${expr}}}\u201C`);
+  });
+}
+function apiRequestNeedsSession(step) {
+  const texts = [step.url, step.bodyTemplate ?? "", ...Object.values(step.headers ?? {})];
+  return texts.some((text) => /\{\{\s*(cookie|localStorage)\./.test(text));
+}
+function looksBlocked(raw) {
+  if (raw.status === 403 || raw.status === 503) return true;
+  return /text\/html/i.test(raw.contentType) && raw.bodyText.trimStart().startsWith("<");
+}
+async function directFetch(url, method, headers, body, cookieHeader, userAgent) {
+  const finalHeaders = {
+    "user-agent": userAgent,
+    ...headers
+  };
+  if (cookieHeader && !Object.keys(finalHeaders).some((key) => key.toLowerCase() === "cookie")) {
+    finalHeaders["cookie"] = cookieHeader;
+  }
+  const response = await fetch(url, {
+    method,
+    headers: finalHeaders,
+    body: method === "POST" ? body ?? "" : void 0,
+    redirect: "follow"
+  });
+  return {
+    status: response.status,
+    contentType: response.headers.get("content-type") ?? "",
+    bodyText: await response.text()
+  };
+}
+async function browserFetch(page, url, method, headers, body) {
+  const targetOrigin = new URL(url).origin;
+  if (!page.url().startsWith(targetOrigin)) {
+    await page.goto(targetOrigin, { waitUntil: "domcontentloaded", timeout: 2e4 });
+    await page.waitForTimeout(1500);
+  }
+  return page.evaluate(
+    async (args) => {
+      const response = await fetch(args.url, {
+        method: args.method,
+        headers: args.headers,
+        body: args.method === "POST" ? args.body ?? "" : void 0,
+        credentials: "include"
+      });
+      return {
+        status: response.status,
+        contentType: response.headers.get("content-type") ?? "",
+        bodyText: await response.text()
+      };
+    },
+    { url, method, headers, body: body ?? "" }
+  );
+}
+var BROWSER_LIKE_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+async function executeApiRequestStep(step, accessor, siteId, loginId) {
+  const url = await interpolateTemplate(step.url, accessor);
+  const headers = {};
+  for (const [key, value] of Object.entries(step.headers ?? {})) {
+    headers[key] = await interpolateTemplate(value, accessor);
+  }
+  const body = step.bodyTemplate !== void 0 && step.bodyTemplate !== "" ? await interpolateTemplate(step.bodyTemplate, accessor) : step.method === "POST" ? "{}" : void 0;
+  let cookieHeader;
+  if (apiRequestNeedsSession(step)) {
+    const session = await accessor.getSessionData();
+    cookieHeader = Object.entries(session.cookies).map(([name, value]) => `${name}=${value}`).join("; ");
+  }
+  let raw;
+  let mode = "direct";
+  let directError = null;
+  try {
+    raw = await directFetch(url, step.method, headers, body, cookieHeader, BROWSER_LIKE_UA);
+  } catch (err) {
+    directError = err instanceof Error ? err.message : String(err);
+    raw = { status: 0, contentType: "", bodyText: "" };
+  }
+  if (directError || looksBlocked(raw)) {
+    try {
+      const page = await accessor.getFallbackPage();
+      const browserRaw = await browserFetch(page, url, step.method, headers, body);
+      if (!looksBlocked(browserRaw) || directError) {
+        raw = browserRaw;
+        mode = "browser";
+      }
+    } catch (fallbackErr) {
+      if (directError) {
+        throw new Error(
+          `Netzwerkfehler: ${directError} \u2014 Browser-Fallback ebenfalls fehlgeschlagen: ${fallbackErr instanceof Error ? fallbackErr.message : fallbackErr}`
+        );
+      }
+    }
+  }
+  if (raw.status === 0) {
+    throw new Error(directError ?? "Keine Antwort erhalten");
+  }
+  let json = null;
+  let parseError = false;
+  try {
+    json = JSON.parse(raw.bodyText);
+  } catch {
+    parseError = true;
+  }
+  const expectsJson = step.expect !== void 0 || (step.extract ?? []).length > 0;
+  if (parseError && expectsJson) {
+    const excerpt = raw.bodyText.replace(/\s+/g, " ").slice(0, 160);
+    throw new Error(
+      `HTTP ${raw.status}: Antwort ist kein JSON${looksBlocked(raw) ? " (vermutlich Cloudflare-/Schutzseite)" : ""}: \u201E${excerpt}\u201C`
+    );
+  }
+  let expectSummary;
+  if (step.expect) {
+    const actual = getByJsonPath(json, step.expect.jsonPath);
+    if (step.expect.equals !== void 0) {
+      const wanted = await interpolateTemplate(step.expect.equals, accessor);
+      if (String(actual) !== wanted) {
+        throw new Error(
+          `Erwartungspr\xFCfung fehlgeschlagen (HTTP ${raw.status}): ${step.expect.jsonPath} ist \u201E${String(actual)}\u201C, erwartet \u201E${wanted}\u201C`
+        );
+      }
+      expectSummary = `${step.expect.jsonPath}=${String(actual)} \u2713`;
+    } else {
+      if (!actual) {
+        throw new Error(`Erwartungspr\xFCfung fehlgeschlagen (HTTP ${raw.status}): ${step.expect.jsonPath} fehlt oder ist leer`);
+      }
+      expectSummary = `${step.expect.jsonPath} vorhanden \u2713`;
+    }
+  }
+  const extracted = [];
+  for (const rule of step.extract ?? []) {
+    const value = getByJsonPath(json, rule.jsonPath);
+    if (value === void 0 || value === null) {
+      throw new Error(`extract \u201E${rule.key}\u201C: Pfad \u201E${rule.jsonPath}\u201C nicht in der Antwort gefunden (HTTP ${raw.status})`);
+    }
+    accessor.vars[rule.key] = typeof value === "object" ? JSON.stringify(value) : String(value);
+    extracted.push(`${rule.key}=${maskForLog(accessor.vars[rule.key])}`);
+  }
+  return {
+    status: raw.status,
+    mode,
+    expectSummary,
+    extractedSummary: extracted.length > 0 ? extracted.join(" \xB7 ") : void 0
+  };
+}
+function maskForLog(value) {
+  if (value.length <= 24) return value;
+  return `${value.slice(0, 4)}\u2026${value.slice(-2)}`;
+}
+
 // src/main/browser/flowRunner.ts
 var RunAbortedError = class extends Error {
   constructor() {
@@ -1952,6 +2271,11 @@ var RunAbortedError = class extends Error {
   }
 };
 var activeRuns = /* @__PURE__ */ new Map();
+var DATASET_REQUIRED_STEP_ERROR = "Dieser Schritt braucht einen Eintrag \u2014 dieser Ablauf verwendet Eintragsdaten, wurde aber ohne Eintrag gestartet.";
+function requireDatasetForStep(dataset) {
+  if (!dataset) throw new Error(DATASET_REQUIRED_STEP_ERROR);
+  return dataset;
+}
 function resolveValue(source, dataset, promptValue) {
   switch (source.kind) {
     case "fixed":
@@ -1959,10 +2283,11 @@ function resolveValue(source, dataset, promptValue) {
     case "prompt":
       return promptValue ?? "";
     case "datasetField": {
+      const entry = requireDatasetForStep(dataset);
       const t = source.transform ?? {};
       let raw;
       if (source.field === "tags") {
-        let tags = dataset.tags.map(
+        let tags = entry.tags.map(
           (tag) => t.hashtagPrefix ? tag.startsWith("#") ? tag : "#" + tag : tag.replace(/^#/, "")
         );
         if (t.tagMode === "enter" || t.tagMode === "space") {
@@ -1971,9 +2296,9 @@ function resolveValue(source, dataset, promptValue) {
           raw = tags.join(", ");
         }
       } else if (source.field.startsWith("custom:")) {
-        raw = dataset.customFields[source.field.slice(7)] ?? "";
+        raw = entry.customFields[source.field.slice(7)] ?? "";
       } else {
-        raw = dataset[source.field] ?? "";
+        raw = entry[source.field] ?? "";
       }
       if (t.singleLine) raw = raw.replace(/\s*\n\s*/g, " ");
       if (t.maxLength && raw.length > t.maxLength) raw = raw.slice(0, t.maxLength);
@@ -1989,18 +2314,18 @@ function imageRoleOfCaption(caption) {
   return "gallery";
 }
 function resolveFiles(source, dataset) {
-  const base = (f) => storage.datasetFilePath(dataset.id, f);
+  if (source.kind === "fixedFiles") return source.paths;
+  const entry = requireDatasetForStep(dataset);
+  const base = (f) => storage.datasetFilePath(entry.id, f);
   switch (source.kind) {
     case "datasetImages":
-      return dataset.files.filter((f) => f.kind === "image").map((f) => base(f.file));
+      return entry.files.filter((f) => f.kind === "image").map((f) => base(f.file));
     case "datasetFiles":
-      return dataset.files.filter((f) => f.kind !== "image").map((f) => base(f.file));
+      return entry.files.filter((f) => f.kind !== "image").map((f) => base(f.file));
     case "datasetKind":
-      return dataset.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
+      return entry.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
     case "datasetImageRole":
-      return dataset.files.filter((f) => f.kind === "image" && imageRoleOfCaption(f.caption) === source.role).map((f) => base(f.file));
-    case "fixedFiles":
-      return source.paths;
+      return entry.files.filter((f) => f.kind === "image" && imageRoleOfCaption(f.caption) === source.role).map((f) => base(f.file));
   }
 }
 function logStep(run, step, index, status, startedAt, message) {
@@ -2116,12 +2441,31 @@ async function resolveFileInput(page, ref, timeout) {
   }
   throw new Error("Kein Datei-Upload-Feld (input[type=file]) gefunden");
 }
+var DEFAULT_INTERACTION_TIMEOUT_MS = 5 * 6e4;
+function withInteractionTimeout(promise, timeoutMs, description) {
+  const timeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_INTERACTION_TIMEOUT_MS;
+  return new Promise((resolve2, reject) => {
+    const timer = setTimeout(() => {
+      const seconds = Math.max(1, Math.round(timeout / 1e3));
+      reject(new Error(`Keine Antwort auf ${description} innerhalb von ${seconds} Sekunden`));
+    }, timeout);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve2(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 async function runFlow(dataset, siteId, flow, opts, cb) {
   const login = storage.resolveLogin(siteId, opts.loginId);
   const run = {
     id: newId(),
-    datasetId: dataset.id,
-    datasetTitle: dataset.title,
+    ...dataset ? { datasetId: dataset.id, datasetTitle: dataset.title } : {},
     siteId,
     siteName: "",
     flowId: flow.id,
@@ -2136,20 +2480,55 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
   const state = { run, aborted: false };
   activeRuns.set(run.id, state);
   const stepTimeout = opts.stepTimeoutMs ?? 1e4;
+  const interactionTimeout = opts.interactionTimeoutMs ?? DEFAULT_INTERACTION_TIMEOUT_MS;
   const autoSubmit = opts.autoSubmit ?? flow.autoSubmit;
   let lastSubmitAt = 0;
   let lastSubmitUrl = "";
   let lastSubmitLogEntry = null;
   let page = null;
+  const needsBrowser = flow.steps.some((step) => !step.disabled && step.type !== "apiRequest");
+  const runVars = {};
+  let sessionDataPromise = null;
+  const apiAccessor = {
+    vars: runVars,
+    dataset,
+    getSessionData: () => {
+      if (!sessionDataPromise) {
+        sessionDataPromise = (async () => {
+          const site = storage.getSite(siteId);
+          const baseUrl = site?.baseUrl || flow.startUrl || "https://";
+          const snapshot = await sessionManager.readSessionData(siteId, opts.loginId, baseUrl);
+          const cookies = {};
+          for (const cookie of snapshot.cookies) cookies[cookie.name] = cookie.value;
+          const localStorageData = {};
+          for (const entry of snapshot.localStorage) localStorageData[entry.key] = entry.value;
+          return { cookies, localStorage: localStorageData };
+        })();
+        sessionDataPromise.catch(() => {
+          sessionDataPromise = null;
+        });
+      }
+      return sessionDataPromise;
+    },
+    getFallbackPage: async () => {
+      if (page && !page.isClosed()) return page;
+      page = await sessionManager.newPage(siteId, opts.loginId, { headlessOverride: opts.headlessOverride });
+      page.setDefaultTimeout(stepTimeout);
+      return page;
+    }
+  };
   const update = () => {
     storage.saveRun(run);
     cb.onUpdate({ ...run, log: [...run.log] });
   };
   try {
-    page = await sessionManager.newPage(siteId, opts.loginId);
-    page.setDefaultTimeout(stepTimeout);
+    update();
+    if (needsBrowser) {
+      page = await sessionManager.newPage(siteId, opts.loginId, { headlessOverride: opts.headlessOverride });
+      page.setDefaultTimeout(stepTimeout);
+    }
     if (login) storage.touchLogin(login.id);
-    if (flow.startUrl) {
+    if (flow.startUrl && page) {
       await page.goto(flow.startUrl, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch((err) => {
         run.log.push({
           stepId: "nav",
@@ -2179,21 +2558,32 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
       try {
         const stepResult = await executeStep(page, step, dataset, run, {
           autoSubmit,
-          stepTimeout,
-          requestInput: (label) => cb.requestInput(run.id, label),
+          stepTimeout: step.optional ? Math.min(stepTimeout, 4e3) : stepTimeout,
+          requestInput: (label) => withInteractionTimeout(
+            cb.requestInput(run.id, label),
+            interactionTimeout,
+            `die Eingabeaufforderung \u201E${label}\u201C`
+          ),
           waitForUserConfirm: (msg) => {
             run.status = "waiting_user";
             update();
-            return cb.waitForUserConfirm(run.id, msg).then((mode) => {
+            return withInteractionTimeout(
+              cb.waitForUserConfirm(run.id, msg),
+              interactionTimeout,
+              "die Best\xE4tigungspause"
+            ).then((mode) => {
               if (state.aborted) throw new RunAbortedError();
               if (run.status === "waiting_user") run.status = "running";
               update();
               return mode;
             });
           },
-          isAborted: () => state.aborted
+          isAborted: () => state.aborted,
+          api: apiAccessor,
+          siteId,
+          loginId: opts.loginId
         });
-        if (step.type === "click" && step.isSubmit) {
+        if (step.type === "click" && step.isSubmit && page) {
           lastSubmitAt = Date.now();
           lastSubmitUrl = page.url();
         }
@@ -2207,7 +2597,13 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
             messageParts.push(`${fileCount} hochgeladen`);
           }
         }
-        if (shouldReadPageMessages(step)) {
+        if (step.type === "apiRequest" && stepResult?.apiRequest) {
+          const outcome = stepResult.apiRequest;
+          messageParts.push(
+            `HTTP ${outcome.status} (${outcome.mode === "direct" ? "direkt" : "Browser-Kontext"})` + (outcome.expectSummary ? ` \xB7 ${outcome.expectSummary}` : "") + (outcome.extractedSummary ? ` \xB7 ${outcome.extractedSummary}` : "")
+          );
+        }
+        if (page && shouldReadPageMessages(step)) {
           const pageMessage = formatPageMessages(await readPageMessages(page));
           if (pageMessage) messageParts.push(pageMessage);
         }
@@ -2223,7 +2619,7 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
           update();
           return run;
         }
-        if (step.type === "click" && err instanceof ElementNotFoundError) {
+        if (step.type === "click" && err instanceof ElementNotFoundError && page) {
           const coords = coordsStrategy(step.target);
           if (coords) {
             try {
@@ -2236,8 +2632,10 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
           }
         }
         let message = err instanceof Error ? err.message : String(err);
-        const pageMessage = formatPageMessages(await readPageMessages(page));
-        if (pageMessage) message = `${message} \xB7 ${pageMessage}`;
+        if (page) {
+          const pageMessage = formatPageMessages(await readPageMessages(page));
+          if (pageMessage) message = `${message} \xB7 ${pageMessage}`;
+        }
         if (step.type === "upload" && step.slotName) {
           message = `Upload-Slot \u201E${step.slotName}\u201C: ${message}`;
         }
@@ -2256,7 +2654,7 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
       }
     }
     if (run.status !== "waiting_user") {
-      if (lastSubmitAt > 0) {
+      if (lastSubmitAt > 0 && page) {
         const deadline = lastSubmitAt + 6e3;
         while (Date.now() < deadline) {
           let current = "";
@@ -2273,9 +2671,11 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
           lastSubmitLogEntry.message = lastSubmitLogEntry.message ? `${lastSubmitLogEntry.message} \xB7 ${pageMessage}` : pageMessage;
         }
       }
-      try {
-        run.resultUrl = page.url();
-      } catch {
+      if (page) {
+        try {
+          run.resultUrl = page.url();
+        } catch {
+        }
       }
       run.status = "success";
     }
@@ -2295,7 +2695,17 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
     }
   }
 }
-async function executeStep(page, step, dataset, run, ctx) {
+async function executeStep(pageOrNull, step, dataset, run, ctx) {
+  if (!dataset && stepUsesDataset(step)) throw new Error(DATASET_REQUIRED_STEP_ERROR);
+  if (step.type === "apiRequest") {
+    const outcome = await executeApiRequestStep(step, ctx.api, ctx.siteId, ctx.loginId);
+    for (const rule of step.extract ?? []) {
+      if (ctx.api.vars[rule.key] !== void 0) run.captured[rule.key] = ctx.api.vars[rule.key];
+    }
+    return { apiRequest: outcome };
+  }
+  if (!pageOrNull) throw new Error("Interner Fehler: Browser-Schritt ohne Browser-Seite");
+  const page = pageOrNull;
   switch (step.type) {
     case "navigate": {
       await page.goto(step.url, { waitUntil: "domcontentloaded", timeout: 3e4 });
@@ -2323,8 +2733,9 @@ async function executeStep(page, step, dataset, run, ctx) {
         promptValue = await ctx.requestInput(step.source.promptLabel);
       }
       if (step.source.kind === "datasetField" && step.source.field === "tags" && (step.source.transform?.tagMode === "enter" || step.source.transform?.tagMode === "space")) {
+        const entry = requireDatasetForStep(dataset);
         const prefix = step.source.transform?.hashtagPrefix;
-        const tags = dataset.tags.map((t) => prefix ? t.startsWith("#") ? t : "#" + t : t.replace(/^#/, ""));
+        const tags = entry.tags.map((t) => prefix ? t.startsWith("#") ? t : "#" + t : t.replace(/^#/, ""));
         await typeTags(page, step.target, tags, step.source.transform.tagMode, ctx.stepTimeout);
         return;
       }

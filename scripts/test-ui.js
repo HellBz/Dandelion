@@ -433,6 +433,7 @@ async function cleanupCreated(win, created) {
       executablePath: electronPath,
       cwd: ROOT,
       timeout: 30000,
+      env: { ...process.env, MF_DISABLE_TRAY: '1' },
     });
 
     win = await app.firstWindow();

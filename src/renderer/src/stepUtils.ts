@@ -36,6 +36,11 @@ export function describeStep(step: Step, t: TranslateFn, tp: PluralTranslateFn, 
       return t('stepDesc.assertText', { target: targetText });
     case 'expectNavigation':
       return t('stepDesc.expectNavigation');
+    case 'apiRequest':
+      return t('stepDesc.apiRequest', {
+        method: step.method,
+        url: step.url.length > 60 ? step.url.slice(0, 60) + '…' : step.url,
+      });
   }
 }
 

@@ -161,6 +161,46 @@ export function DocsView({ nav }: ViewProps) {
         </div>
       </section>
 
+      <section aria-labelledby="docs-advanced">
+        <h3 className="section-title" id="docs-advanced">
+          {t('docs.advanced.title')}</h3>
+        <div className="card">
+          <div className="docs-note-list">
+            <NoteItem title={t('docs.fieldMapping.title')}>
+              {t('docs.fieldMapping.text')}</NoteItem>
+            <NoteItem title={t('docs.apiSteps.title')}>
+              {t('docs.apiSteps.text')}
+              <pre className="settings-code mt-8">{`POST https://www.crealitycloud.com/api/cxy/v2/task/checkinV2
+__cxy_token_={{cookie.model_token}}
+__cxy_uid_={{cookie.model_user_id}}
+__cxy_platform_=2
+__cxy_app_id_=cxy-gen2
+__cxy_requestid_={{uuid}}
+
+Body: {}
+Erwartung: msg = ok`}</pre>
+            </NoteItem>
+            <NoteItem title={t('docs.sessionData.title')}>
+              {t('docs.sessionData.text')}</NoteItem>
+            <NoteItem title={t('docs.apiUsage.title')}>
+              {t('docs.apiUsage.text')}
+              <pre className="settings-code mt-8">{`# Alle Seiten auflisten
+curl -H "x-api-key: DEIN-SCHLUESSEL" http://localhost:PORT/api/sites
+
+# Veroeffentlichung starten
+curl -X POST -H "x-api-key: DEIN-SCHLUESSEL" \\
+  -H "content-type: application/json" \\
+  -d "{\\"datasetId\\":\\"…\\",\\"siteIds\\":[\\"…\\"]}" \\
+  http://localhost:PORT/api/publish
+
+# Session-Schluessel eines Logins lesen (ohne Werte)
+curl -H "x-api-key: DEIN-SCHLUESSEL" \\
+  "http://localhost:PORT/api/sites/<seiten-id>/sessions"`}</pre>
+            </NoteItem>
+          </div>
+        </div>
+      </section>
+
       <section aria-labelledby="docs-integrations">
         <h3 className="section-title" id="docs-integrations">
           {t('docs.integrations.title')}</h3>

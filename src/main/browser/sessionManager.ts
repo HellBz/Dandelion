@@ -86,6 +86,15 @@ function isBlankPage(page: Page): boolean {
   }
 }
 
+/** Rohdaten eines Profil-Auslesens — wird im API-Layer zu LoginSessionData geformt */
+export interface SessionDataSnapshot {
+  cookies: { name: string; value: string; domain: string; expires: number }[];
+  localStorage: { key: string; value: string }[];
+}
+
+/** Wie lange ausgelesene Session-Daten als frisch gelten (Serienläufe!) */
+const SESSION_DATA_CACHE_MS = 5 * 60_000;
+
 /** Hook: wird für jeden neuen Browser-Kontext aufgerufen (für exposeBindings etc.) */
 let contextInitHook: ((context: BrowserContext, siteId: string, loginId?: string) => Promise<void>) | null = null;
 
@@ -137,20 +146,37 @@ class SessionManager {
    * unsichtbarer Kontext wird dafür sauber geschlossen und sichtbar neu gestartet.
    */
   async getContext(siteId: string, loginId?: string): Promise<BrowserContext> {
-    return this.ensureContext(siteId, true, loginId);
+    return this.ensureContext(siteId, { forceVisible: true }, loginId);
   }
 
   /**
    * Zentrale Kontext-Beschaffung.
-   * @param needVisible true = sichtbarer Browser zwingend (Login/Recorder/Picker);
-   *                    false = Lauf-Kontext, darf je nach Einstellung headless sein
+   * forceVisible   = sichtbarer Browser zwingend (Login/Recorder/Picker)
+   * headlessOverride = pro-Lauf-Überschreibung der globalen Headless-Einstellung
+   * forceHeadless  = unsichtbar erzwingen, egal was die Einstellung sagt
+   *                  (reine Datenlese-Zugriffe, die kein Fenster aufpoppen dürfen)
+   *
+   * Sichtbarkeit gewinnt immer: Ein sichtbarer Kontext wird für alle Zwecke
+   * wiederverwendet; ein unsichtbarer wird geschlossen und sichtbar neu
+   * gestartet, sobald Sichtbarkeit gewünscht ist.
    */
-  private async ensureContext(siteId: string, needVisible: boolean, loginId?: string): Promise<BrowserContext> {
+  private async ensureContext(
+    siteId: string,
+    mode: { forceVisible?: boolean; headlessOverride?: boolean; forceHeadless?: boolean },
+    loginId?: string,
+  ): Promise<BrowserContext> {
     const profile = this.resolveProfile(siteId, loginId);
     const key = sessionKey(siteId, profile.loginId);
+
+    const wantVisible = mode.forceVisible === true
+      ? true
+      : mode.forceHeadless === true
+        ? false
+        : (mode.headlessOverride ?? loadSettings().headless) === false;
+
     const existing = this.sessions.get(key);
     if (existing) {
-      if (needVisible && existing.headless) {
+      if (wantVisible && existing.headless) {
         // Sichtbarer Zugriff gewinnt: unsichtbaren Kontext sauber schließen.
         // (Ein evtl. gerade laufender unsichtbarer Run bricht dabei ab —
         //  bewusste Nutzer-Entscheidung, den Browser jetzt zu sehen.)
@@ -164,8 +190,7 @@ class SessionManager {
     const pending = this.launching.get(key);
     if (pending) return (await pending).context;
 
-    // Headless nur für Läufe und nur wenn in den Einstellungen aktiviert
-    const headless = needVisible ? false : loadSettings().headless;
+    const headless = !wantVisible;
     const launchPromise = this.launch(siteId, profile, headless);
     this.launching.set(key, launchPromise);
     try {
@@ -259,9 +284,10 @@ class SessionManager {
    * Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht.
    * Einzigartig am Run-Pfad: Hier greift der Headless-Modus, sofern in den
    * Einstellungen aktiviert und der Browser nicht bereits läuft.
+   * headlessOverride überschreibt die globale Einstellung pro Lauf.
    */
-  async newPage(siteId: string, loginId?: string): Promise<Page> {
-    const context = await this.ensureContext(siteId, false, loginId);
+  async newPage(siteId: string, loginId?: string, opts?: { headlessOverride?: boolean }): Promise<Page> {
+    const context = await this.ensureContext(siteId, { headlessOverride: opts?.headlessOverride }, loginId);
     const key = this.keyFor(siteId, loginId);
     const session = this.sessions.get(key);
     // Sonderfall frisch gestarteter Browser: Der einzige offene Tab ist der
@@ -286,7 +312,7 @@ class SessionManager {
       const message = err instanceof Error ? err.message : String(err);
       if (/new tab|closed|crash|target/i.test(message)) {
         this.sessions.delete(key);
-        const fresh = await this.ensureContext(siteId, false, loginId);
+        const fresh = await this.ensureContext(siteId, { headlessOverride: opts?.headlessOverride }, loginId);
         return fresh.newPage();
       }
       throw err;
@@ -316,6 +342,106 @@ class SessionManager {
     for (const session of sessions) {
       await this.close(session.siteId, session.loginId);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Session-Daten lesen (Cookies + localStorage) — Grundlage der apiRequest-
+  // Schritte und der Session-Daten-Anzeige. Läuft ohne sichtbares Fenster:
+   // Ist kein Kontext offen, wird ein unsichtbarer nur für die Lesezeit
+  // gestartet und danach wieder geschlossen. Ergebnisse werden 5 Minuten
+  // gecacht, damit Serienläufe das Profil nicht pro Request neu booten.
+  // -------------------------------------------------------------------------
+
+  private sessionDataCache = new Map<string, { at: number; data: SessionDataSnapshot }>();
+  private sessionDataPending = new Map<string, Promise<SessionDataSnapshot>>();
+
+  /**
+   * Liest Cookies und localStorage des Profils eines Logins.
+   * Nutzt einen bereits offenen Kontext (jeden Modus) oder startet kurzzeitig
+   * einen unsichtbaren. Wirft bei harten Fehlern (Profil startet nicht,
+   * Seite nicht erreichbar) — Aufrufer entscheiden über die Darstellung.
+   */
+  async readSessionData(siteId: string, loginId: string | undefined, baseUrl: string): Promise<SessionDataSnapshot> {
+    const profile = this.resolveProfile(siteId, loginId);
+    const key = sessionKey(siteId, profile.loginId);
+
+    const cached = this.sessionDataCache.get(key);
+    if (cached && Date.now() - cached.at < SESSION_DATA_CACHE_MS) return cached.data;
+
+    const pending = this.sessionDataPending.get(key);
+    if (pending) return pending;
+
+    const readPromise = this.readSessionDataUncached(siteId, profile, baseUrl);
+    this.sessionDataPending.set(key, readPromise);
+    try {
+      const data = await readPromise;
+      this.sessionDataCache.set(key, { at: Date.now(), data });
+      return data;
+    } finally {
+      this.sessionDataPending.delete(key);
+    }
+  }
+
+  /** Cache-Eintrag verwerfen (z. B. nach einem frischen Login). */
+  invalidateSessionData(siteId: string, loginId?: string): void {
+    try {
+      this.sessionDataCache.delete(this.keyFor(siteId, loginId));
+    } catch { /* unbekannte Logins dürfen hier nichts kaputtmachen */ }
+  }
+
+  private async readSessionDataUncached(
+    siteId: string,
+    profile: ResolvedLoginProfile,
+    baseUrl: string,
+  ): Promise<SessionDataSnapshot> {
+    const key = sessionKey(siteId, profile.loginId);
+    const alreadyOpen = this.sessions.has(key) || this.launching.has(key);
+
+    const context = await this.ensureContext(siteId, { forceHeadless: true }, profile.loginId);
+    const snapshot: SessionDataSnapshot = { cookies: [], localStorage: [] };
+
+    const cookies = await context.cookies(baseUrl);
+    snapshot.cookies = cookies.map((cookie) => ({
+      name: cookie.name,
+      value: cookie.value,
+      domain: cookie.domain,
+      expires: cookie.expires,
+    }));
+
+    // localStorage existiert nur im Origin-Kontext einer echten Seite.
+    // Dafür wird ein eigener kleiner Tab geöffnet und danach wieder
+    // geschlossen — Nutzer-Tabs werden nicht umnavigiert.
+    let page: Page | null = null;
+    try {
+      page = await context.newPage();
+      await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+      snapshot.localStorage = await page.evaluate(() => {
+        const entries: { key: string; value: string }[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key !== null) entries.push({ key, value: localStorage.getItem(key) ?? '' });
+        }
+        return entries;
+      });
+    } finally {
+      if (page) await page.close().catch(() => undefined);
+      // Nur schließen, wenn der Kontext eigens für diesen Lesevorgang
+      // gestartet wurde — fremde (Nutzer-/Lauf-)Kontexte bleiben offen.
+      // Zusätzlicher Schutz vor der seltenen Überlappung mit einem gerade
+      // startenden Lauf: Hat der Kontext inzwischen nicht-leere Tabs
+      // (ein Lauf navigiert seine Seite sofort), bleibt er ebenfalls offen.
+      if (!alreadyOpen) {
+        const session = this.sessions.get(key);
+        const busyPages = session
+          ? [...session.pages].filter((p) => !p.isClosed() && !isBlankPage(p)).length
+          : 0;
+        if (busyPages === 0) {
+          await this.close(siteId, profile.loginId).catch(() => undefined);
+        }
+      }
+    }
+
+    return snapshot;
   }
 
   /**
