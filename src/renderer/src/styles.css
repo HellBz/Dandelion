@@ -80,6 +80,8 @@ body {
   gap: 2px;
 }
 
+.nav-spacer { flex: 1; }
+
 .app-nav .brand {
   font-size: 18px;
   font-weight: 700;

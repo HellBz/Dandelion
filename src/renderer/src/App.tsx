@@ -21,6 +21,9 @@ const NAV_ITEMS: { view: Route['view']; labelKey: TranslationKey; icon: string }
   { view: 'forms', labelKey: 'nav.forms', icon: '📋' },
   { view: 'publish', labelKey: 'nav.publish', icon: '🚀' },
   { view: 'history', labelKey: 'nav.history', icon: '📋' },
+];
+
+const NAV_BOTTOM: { view: Route['view']; labelKey: TranslationKey; icon: string }[] = [
   { view: 'settings', labelKey: 'nav.settings', icon: '⚙' },
   { view: 'docs', labelKey: 'nav.docs', icon: '❓' },
 ];
@@ -81,6 +84,17 @@ export function App() {
           Multi<span>File</span>
         </div>
         {NAV_ITEMS.map((item) => (
+          <button
+            key={item.view}
+            className={`nav-item${activeTop === item.view ? ' active' : ''}`}
+            onClick={() => go({ view: item.view as Route['view'] } as Route)}
+          >
+            <span className="icon">{item.icon}</span>
+            {t(item.labelKey)}
+          </button>
+        ))}
+        <div className="nav-spacer" />
+        {NAV_BOTTOM.map((item) => (
           <button
             key={item.view}
             className={`nav-item${activeTop === item.view ? ' active' : ''}`}
