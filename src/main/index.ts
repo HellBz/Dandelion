@@ -48,15 +48,21 @@ async function startApp(): Promise<void> {
   // geladen statt oben statisch zu importieren.
   migrateLegacyUserData();
 
-  const [{ registerIpc }, { initServerManager, shutdownServers }, { sessionManager }, { scheduleStartupJobs }] =
-    await Promise.all([
-      import('./api'),
-      import('./server/serverManager'),
-      import('./browser/sessionManager'),
-      import('./startupScheduler'),
-    ]);
+  const [
+    { registerIpc },
+    { initServerManager, shutdownServers },
+    { sessionManager },
+    { scheduleStartupJobs, startTimedScheduler, stopTimedScheduler },
+  ] = await Promise.all([
+    import('./api'),
+    import('./server/serverManager'),
+    import('./browser/sessionManager'),
+    import('./startupScheduler'),
+  ]);
 
   shutdownRuntime = () => {
+    // Keine neuen zeitgesteuerten Läufe mehr während des Shutdowns auslösen
+    stopTimedScheduler();
     // Browser-Kontexte sauber schließen, damit Profile konsistent bleiben
     void sessionManager.closeAll();
     // Lokale Server sauber stoppen (Ports freigeben)
@@ -67,8 +73,10 @@ async function startApp(): Promise<void> {
   // Lokale API + MCP-Server gemäß den Einstellungen starten (falls aktiviert)
   initServerManager();
   createWindow();
-  // Zeitplan-Jobs erst nach Fenster/Server-Initialisierung verzögert einreihen
+  // Startup-Jobs erst nach Fenster/Server-Initialisierung verzögert einreihen;
+  // die Timer-Engine plant daily/weekly/interval unabhängig davon exakt neu.
   scheduleStartupJobs();
+  startTimedScheduler();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

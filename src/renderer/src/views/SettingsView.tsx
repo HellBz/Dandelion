@@ -537,6 +537,10 @@ export function SettingsView({ nav: _nav }: ViewProps) {
         )}
       </div>
 
+      {/* -------------------------------------------------- Zeitplan für App-Start und Uhrzeiten */}
+      {/* Der Autostart-Hinweis im Zeitplan verweist auf den direkt darunter liegenden Schalter. */}
+      <SchedulerSettings />
+
       {/* -------------------------------------------------- Windows-Autostart */}
       <div className="card">
         <div className="card-header">
@@ -561,9 +565,6 @@ export function SettingsView({ nav: _nav }: ViewProps) {
           )}
         </div>
       </div>
-
-      {/* -------------------------------------------------- Zeitplan für den App-Start */}
-      <SchedulerSettings />
 
       {confirmRegenerate && (
         <ConfirmDialog

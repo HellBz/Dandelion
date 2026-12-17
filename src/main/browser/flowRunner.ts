@@ -411,7 +411,7 @@ export async function runFlow(
       try {
         const stepResult = await executeStep(page, step, dataset, run, {
           autoSubmit,
-          stepTimeout,
+          stepTimeout: step.optional ? Math.min(stepTimeout, 4000) : stepTimeout,
           requestInput: (label) => withInteractionTimeout(
             cb.requestInput(run.id, label),
             interactionTimeout,

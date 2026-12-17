@@ -159,3 +159,15 @@ Gewinner-Selektoren Schritt 2 (verifiziert live):
 - Windows beendet den persistenten Chrome-Prozess komplett, wenn der LETZTE Tab geschlossen wird — runFlow schliesst seinen Tab nach Erfolg, der naechste Run erwischte einen halbtoten Kontext ("Failed to open a new tab"). Fix in sessionManager.newPage: bei tab/closed/crash-Fehler Session verwerfen + einmalig frisch retry.
 - Replik-Massentest: REPLICA_LOOPS=100 node scripts/test-replica.js (ca. 13,5s/Lauf). Negativpfade getestet: Toast ohne Upload, NO-SLICER-Ablehnung, disabled Submit.
 - Replik baut alles exakt nach: versteckte Checkbox-Inputs, cascader-Kategorie, Cropper, beide Cover-Formate, is-done Verarbeitungsmarker.
+
+## Creality Check-in (2026-12-17, live verifiziert)
+
+- URL: https://www.crealitycloud.com/de/check-in — Check-in-Button: `button.sign-in-btn` (NICHT `.to-checkin-btn` — der existiert auf der Seite nicht bzw. war ein Aufzeichnungs-Artefakt).
+- Bereits eingecheckt: Button hat Klasse `is-signed` und ist disabled — der Resolver findet ihn fuer Klicks korrekterweise nicht. Der Flow behandelt das ueber `optional: true` als Skip.
+- Cookie-Banner: `button.cm__btn` (erster = Accept all) — nach einmaliger Annahme dauerhaft weg (Consent im Profil), daher ebenfalls optional.
+- Nach erfolgreichem Check-in erscheint Glueckwunsch-Dialog mit „Fertig"-Button — optional wegklicken.
+- KEIN Captcha beim Check-in. Verifiziert live: Serie 174→175 mit user3250256259.
+- Check-in-Widget laedt verzoegert nach — nach Navigation mindestens 4-5s warten, sonst ist der Button noch nicht im DOM.
+- Engine: optionale Schritte bekommen automatisch max. 4s Timeout (statt voller Schritt-Timeout), damit taegliche Serienlaeufe nicht an Skips haengen.
+- Stefans Accounts (alle eingeloggt, Stand 2026-12-17): HellBz3D (Serie 1084! — Hauptaccount, NICHT fuer Tests), BellaPrints (180), user3250256259/user5860597643/user5319665868 (je 175), user7860946679 (46, DOPPELT als zwei Logins angelegt — beide Profile existieren), user3806575372 (1). Test-Accounts sind die userXXXX-Logins.
+- Probes: scripts/probe-checkin.ts, probe-all-logins.ts (Bestandsaufnahme aller Logins), test-checkin-flow.ts (Engine-End-to-End), test-upload-live.ts (23-Schritte-Upload gegen echte Seite).

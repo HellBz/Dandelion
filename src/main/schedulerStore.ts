@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import type { SchedulerJob, SchedulerJobInput } from '@shared/types';
+import type { SchedulerJob, SchedulerJobInput, SchedulerSchedule } from '@shared/types';
+import { normalizeSchedulerSchedule } from '@shared/scheduleUtils';
 import { storage } from './storage';
 
 /**
@@ -18,7 +19,7 @@ function cleanString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
-function normalizeInput(raw: unknown): SchedulerJobInput | null {
+function normalizeInput(raw: unknown): (SchedulerJobInput & { schedule: SchedulerSchedule }) | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Partial<SchedulerJobInput>;
   const siteId = cleanString(r.siteId);
@@ -28,12 +29,18 @@ function normalizeInput(raw: unknown): SchedulerJobInput | null {
   const allLogins = r.allLogins === true;
   const loginId = allLogins ? undefined : cleanString(r.loginId);
   const datasetId = cleanString(r.datasetId);
+  // Altbestand ohne schedule-Feld: exakt das bisherige Verhalten beibehalten.
+  // normalizeSchedulerSchedule liefert dafür implizit type 'startup'; beim
+  // nächsten Schreiben wird diese Migration persistent, bereits beim Lesen
+  // ist sie für Engine/UI sichtbar.
+  const schedule = normalizeSchedulerSchedule((r as { schedule?: unknown }).schedule);
   return {
     siteId,
     flowId,
     loginId,
     allLogins,
     datasetId,
+    schedule,
     enabled: r.enabled !== false,
   };
 }
@@ -47,6 +54,7 @@ function normalizeJob(raw: unknown): SchedulerJob | null {
   return {
     ...input,
     id,
+    lastRunAt: cleanString(r.lastRunAt),
     createdAt: cleanString(r.createdAt) ?? new Date().toISOString(),
     updatedAt: cleanString(r.updatedAt) ?? new Date().toISOString(),
   };
@@ -108,11 +116,33 @@ export function updateSchedulerJobRecord(job: SchedulerJob): SchedulerJob {
     ...jobs[index],
     ...normalized,
     id: job.id,
+    // lastRunAt ist Laufzeitstatus und darf durch ein fachliches Bearbeiten des
+    // Jobs nicht verloren gehen. Ein explizit mitgegebener Wert wird dennoch
+    // übernommen (Tests/Migrationen); ansonsten gewinnt der persistierte Stand.
+    lastRunAt: cleanString(job.lastRunAt) ?? jobs[index].lastRunAt,
     updatedAt: new Date().toISOString(),
   };
   jobs[index] = next;
   writeJobs(jobs);
   return next;
+}
+
+/**
+ * Markiert eine Timer-Auslösung. updatedAt wird hier bewusst nicht verändert:
+ * Es beschreibt die letzte Konfigurationsänderung, während lastRunAt den
+ * Laufzeitstatus dokumentiert. Das erleichtert außerdem das Nachvollziehen von
+ * „wurde der Job seit seinem letzten Lauf editiert?“.
+ */
+export function markSchedulerJobTriggered(jobId: string, triggeredAt: string = new Date().toISOString()): SchedulerJob | undefined {
+  const jobs = listSchedulerJobs();
+  const index = jobs.findIndex((entry) => entry.id === jobId);
+  if (index < 0) return undefined;
+  jobs[index] = {
+    ...jobs[index],
+    lastRunAt: triggeredAt,
+  };
+  writeJobs(jobs);
+  return jobs[index];
 }
 
 export function deleteSchedulerJobRecord(jobId: string): void {

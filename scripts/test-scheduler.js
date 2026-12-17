@@ -1612,7 +1612,7 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
       try {
         const stepResult = await executeStep(page, step, dataset, run, {
           autoSubmit,
-          stepTimeout,
+          stepTimeout: step.optional ? Math.min(stepTimeout, 4e3) : stepTimeout,
           requestInput: (label) => withInteractionTimeout(
             cb.requestInput(run.id, label),
             interactionTimeout,
@@ -1867,6 +1867,119 @@ var init_flowRunner = __esm({
     activeRuns = /* @__PURE__ */ new Map();
     DATASET_REQUIRED_STEP_ERROR = "Dieser Schritt braucht einen Eintrag \u2014 dieser Ablauf verwendet Eintragsdaten, wurde aber ohne Eintrag gestartet.";
     DEFAULT_INTERACTION_TIMEOUT_MS = 5 * 6e4;
+  }
+});
+
+// src/shared/scheduleUtils.ts
+function cleanTime(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+function cleanWeekdays(value) {
+  if (!Array.isArray(value)) return void 0;
+  const result = [...new Set(value.filter(
+    (entry) => typeof entry === "number" && Number.isInteger(entry) && entry >= 0 && entry <= 6
+  ))].sort((a, b) => a - b);
+  return result;
+}
+function normalizeSchedulerSchedule(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { type: "startup" };
+  const source = raw;
+  const type = source.type === "daily" || source.type === "weekly" || source.type === "interval" || source.type === "startup" ? source.type : "startup";
+  if (type === "daily") {
+    return { type, time: cleanTime(source.time) };
+  }
+  if (type === "weekly") {
+    return {
+      type,
+      time: cleanTime(source.time),
+      weekdays: cleanWeekdays(source.weekdays)
+    };
+  }
+  if (type === "interval") {
+    return {
+      type,
+      intervalMinutes: typeof source.intervalMinutes === "number" ? source.intervalMinutes : void 0
+    };
+  }
+  return { type: "startup" };
+}
+function parseScheduleTime(time) {
+  if (!time) return null;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time);
+  if (!match) return null;
+  return { hour: Number(match[1]), minute: Number(match[2]) };
+}
+function validateSchedulerSchedule(schedule, minIntervalMinutes = MIN_SCHEDULER_INTERVAL_MINUTES) {
+  if (schedule.type === "startup") return null;
+  if (schedule.type === "daily" || schedule.type === "weekly") {
+    if (!parseScheduleTime(schedule.time)) return "timeInvalid";
+  }
+  if (schedule.type === "weekly" && (!schedule.weekdays || schedule.weekdays.length === 0)) {
+    return "weekdaysRequired";
+  }
+  if (schedule.type === "interval") {
+    const minutes = schedule.intervalMinutes;
+    if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) {
+      return "intervalInvalid";
+    }
+    if (minutes < minIntervalMinutes) return "intervalTooSmall";
+  }
+  return null;
+}
+function localDateAtTime(day, hour, minute) {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, 0, 0);
+}
+function validWeekdaySet(weekdays) {
+  return new Set((weekdays ?? []).filter((entry) => Number.isInteger(entry) && entry >= 0 && entry <= 6));
+}
+function nextScheduledRunAt(schedule, lastRunAt, from = /* @__PURE__ */ new Date(), intervalAnchorAt) {
+  const fromMs = from.getTime();
+  if (!Number.isFinite(fromMs)) return null;
+  if (schedule.type === "daily" || schedule.type === "weekly") {
+    const time = parseScheduleTime(schedule.time);
+    if (!time) return null;
+    if (schedule.type === "daily") {
+      let candidate = localDateAtTime(from, time.hour, time.minute);
+      if (candidate.getTime() <= fromMs) {
+        candidate = localDateAtTime(
+          new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1),
+          time.hour,
+          time.minute
+        );
+      }
+      return candidate;
+    }
+    const weekdays = validWeekdaySet(schedule.weekdays);
+    if (weekdays.size === 0) return null;
+    for (let offset = 0; offset <= 7; offset += 1) {
+      const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + offset);
+      if (!weekdays.has(day.getDay())) continue;
+      const candidate = localDateAtTime(day, time.hour, time.minute);
+      if (candidate.getTime() > fromMs) return candidate;
+    }
+    return null;
+  }
+  if (schedule.type === "interval") {
+    const minutes = schedule.intervalMinutes;
+    if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) return null;
+    const intervalMs = Math.max(1, Math.round(minutes * 6e4));
+    const lastMs = lastRunAt ? Date.parse(lastRunAt) : Number.NaN;
+    const configuredAnchorMs = intervalAnchorAt ? Date.parse(intervalAnchorAt) : Number.NaN;
+    const anchorMs = Number.isFinite(lastMs) ? lastMs : Number.isFinite(configuredAnchorMs) ? configuredAnchorMs : fromMs;
+    let nextMs = anchorMs + intervalMs;
+    if (nextMs <= fromMs) {
+      const missedIntervals = Math.floor((fromMs - nextMs) / intervalMs) + 1;
+      nextMs += missedIntervals * intervalMs;
+    }
+    return new Date(nextMs);
+  }
+  return null;
+}
+var MIN_SCHEDULER_INTERVAL_MINUTES;
+var init_scheduleUtils = __esm({
+  "src/shared/scheduleUtils.ts"() {
+    "use strict";
+    MIN_SCHEDULER_INTERVAL_MINUTES = 5;
   }
 });
 
@@ -3062,12 +3175,14 @@ function normalizeInput(raw) {
   const allLogins = r.allLogins === true;
   const loginId = allLogins ? void 0 : cleanString(r.loginId);
   const datasetId = cleanString(r.datasetId);
+  const schedule = normalizeSchedulerSchedule(r.schedule);
   return {
     siteId,
     flowId,
     loginId,
     allLogins,
     datasetId,
+    schedule,
     enabled: r.enabled !== false
   };
 }
@@ -3080,6 +3195,7 @@ function normalizeJob(raw) {
   return {
     ...input,
     id,
+    lastRunAt: cleanString(r.lastRunAt),
     createdAt: cleanString(r.createdAt) ?? (/* @__PURE__ */ new Date()).toISOString(),
     updatedAt: cleanString(r.updatedAt) ?? (/* @__PURE__ */ new Date()).toISOString()
   };
@@ -3135,11 +3251,26 @@ function updateSchedulerJobRecord(job) {
     ...jobs[index],
     ...normalized,
     id: job.id,
+    // lastRunAt ist Laufzeitstatus und darf durch ein fachliches Bearbeiten des
+    // Jobs nicht verloren gehen. Ein explizit mitgegebener Wert wird dennoch
+    // übernommen (Tests/Migrationen); ansonsten gewinnt der persistierte Stand.
+    lastRunAt: cleanString(job.lastRunAt) ?? jobs[index].lastRunAt,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
   jobs[index] = next;
   writeJobs(jobs);
   return next;
+}
+function markSchedulerJobTriggered(jobId, triggeredAt = (/* @__PURE__ */ new Date()).toISOString()) {
+  const jobs = listSchedulerJobs();
+  const index = jobs.findIndex((entry) => entry.id === jobId);
+  if (index < 0) return void 0;
+  jobs[index] = {
+    ...jobs[index],
+    lastRunAt: triggeredAt
+  };
+  writeJobs(jobs);
+  return jobs[index];
 }
 function deleteSchedulerJobRecord(jobId) {
   writeJobs(listSchedulerJobs().filter((job) => job.id !== jobId));
@@ -3151,6 +3282,7 @@ var init_schedulerStore = __esm({
     fs3 = __toESM(require("fs"));
     path3 = __toESM(require("path"));
     import_crypto3 = require("crypto");
+    init_scheduleUtils();
     init_storage();
   }
 });
@@ -3160,9 +3292,12 @@ var startupScheduler_exports = {};
 __export(startupScheduler_exports, {
   STARTUP_RUN_DELAY_MS: () => STARTUP_RUN_DELAY_MS,
   cancelScheduledStartupJobs: () => cancelScheduledStartupJobs,
+  rescheduleTimedJobs: () => rescheduleTimedJobs,
   runStartupJobs: () => runStartupJobs,
   scheduleStartupJobs: () => scheduleStartupJobs,
-  setStartupRunExecutor: () => setStartupRunExecutor
+  setStartupRunExecutor: () => setStartupRunExecutor,
+  startTimedScheduler: () => startTimedScheduler,
+  stopTimedScheduler: () => stopTimedScheduler
 });
 function setStartupRunExecutor(executor) {
   startupRunExecutor = executor;
@@ -3184,6 +3319,18 @@ function expandJobLogins(job) {
   const options = job.allLogins ? { allLogins: true } : job.loginId ? { loginIds: { [job.siteId]: job.loginId } } : {};
   return resolveLoginPlan(job.siteId, site.name, options);
 }
+function enqueueJobRuns(job, logins, labelPrefix, interactionTimeoutMs) {
+  return logins.map((login) => enqueuePublishTask(`${labelPrefix} ${job.id}/${login.name}`, async () => {
+    if (!startupRunExecutor) {
+      throw new Error("Zeitplan-Ausf\xFChrung ist nicht initialisiert (setStartupRunExecutor)");
+    }
+    await startupRunExecutor(datasetForJob(job), job.siteId, job.flowId, {
+      loginId: login.id,
+      autoSubmit: false,
+      interactionTimeoutMs
+    });
+  }));
+}
 async function runStartupJobs(options = {}) {
   if (startupExecutionActive) {
     return {
@@ -3196,7 +3343,7 @@ async function runStartupJobs(options = {}) {
   }
   startupExecutionActive = true;
   const jobs = listSchedulerJobs();
-  const enabledJobs = jobs.filter((job) => job.enabled);
+  const enabledJobs = jobs.filter((job) => job.enabled && job.schedule.type === "startup");
   const errors = [];
   const queued = [];
   let jobsSkipped = 0;
@@ -3213,19 +3360,8 @@ async function runStartupJobs(options = {}) {
         console.error(`[startupScheduler] Job ${job.id} \xFCbersprungen: ${message}`);
         continue;
       }
-      for (const login of logins) {
-        plannedRuns += 1;
-        queued.push(enqueuePublishTask(`Startup-Lauf ${job.id}/${login.name}`, async () => {
-          if (!startupRunExecutor) {
-            throw new Error("Startup-Ausf\xFChrung ist nicht initialisiert (setStartupRunExecutor)");
-          }
-          await startupRunExecutor(datasetForJob(job), job.siteId, job.flowId, {
-            loginId: login.id,
-            autoSubmit: false,
-            interactionTimeoutMs: options.interactionTimeoutMs
-          });
-        }));
-      }
+      plannedRuns += logins.length;
+      queued.push(...enqueueJobRuns(job, logins, "Startup-Lauf", options.interactionTimeoutMs));
     }
     await Promise.all(queued);
     if (plannedRuns > 0 || jobsSkipped > 0) {
@@ -3250,24 +3386,124 @@ function scheduleStartupJobs(delayMs = STARTUP_RUN_DELAY_MS) {
       console.error("[startupScheduler] Unerwarteter Fehler der Startup-Ausf\xFChrung:", err);
     });
   }, delayMs);
-  console.log(`[startupScheduler] Aktivierte Zeitplan-Jobs werden in ${Math.round(delayMs / 1e3)} Sekunden ausgef\xFChrt.`);
+  console.log(`[startupScheduler] Aktivierte Startup-Jobs werden in ${Math.round(delayMs / 1e3)} Sekunden ausgef\xFChrt.`);
 }
 function cancelScheduledStartupJobs() {
   if (!startupTimer) return;
   clearTimeout(startupTimer);
   startupTimer = null;
 }
-var STARTUP_RUN_DELAY_MS, startupRunExecutor, startupTimer, startupExecutionActive;
+function clearTimedSchedulerTimer() {
+  if (!timedSchedulerTimer) return;
+  clearTimeout(timedSchedulerTimer);
+  timedSchedulerTimer = null;
+}
+function nextRunForJob(job, from) {
+  if (job.schedule.type === "startup") return null;
+  return nextScheduledRunAt(job.schedule, job.lastRunAt, from, job.updatedAt ?? job.createdAt);
+}
+function planNextTimedRun() {
+  clearTimedSchedulerTimer();
+  const generation = ++timedSchedulerGeneration;
+  if (!timedSchedulerRunning) return;
+  const now = /* @__PURE__ */ new Date();
+  const plannedDueTimes = /* @__PURE__ */ new Map();
+  let earliest = null;
+  for (const job of listSchedulerJobs()) {
+    if (!job.enabled || job.schedule.type === "startup" || timedJobsInFlight.has(job.id)) continue;
+    const dueAt = nextRunForJob(job, now);
+    if (!dueAt) continue;
+    plannedDueTimes.set(job.id, dueAt.getTime());
+    if (!earliest || dueAt.getTime() < earliest.dueAt.getTime()) {
+      earliest = { job, dueAt };
+    }
+  }
+  if (!earliest) return;
+  const delay = Math.min(
+    MAX_TIMER_DELAY_MS,
+    Math.max(0, earliest.dueAt.getTime() - now.getTime())
+  );
+  timedSchedulerTimer = setTimeout(() => {
+    timedSchedulerTimer = null;
+    if (!timedSchedulerRunning || generation !== timedSchedulerGeneration) return;
+    fireDueTimedJobs(plannedDueTimes);
+    planNextTimedRun();
+  }, delay);
+}
+function fireDueTimedJobs(plannedDueTimes) {
+  const nowWithTolerance = Date.now() + TIMER_DUE_TOLERANCE_MS;
+  for (const job of listSchedulerJobs()) {
+    if (!job.enabled || job.schedule.type === "startup" || timedJobsInFlight.has(job.id)) continue;
+    const plannedAt = plannedDueTimes.get(job.id);
+    if (plannedAt === void 0 || plannedAt > nowWithTolerance) continue;
+    triggerTimedJob(job);
+  }
+}
+async function executeTimedJob(job) {
+  try {
+    markSchedulerJobTriggered(job.id, (/* @__PURE__ */ new Date()).toISOString());
+  } catch (err) {
+    console.error(`[startupScheduler] lastRunAt f\xFCr Job ${job.id} konnte nicht gespeichert werden:`, err);
+  }
+  let logins;
+  try {
+    logins = expandJobLogins(job);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[startupScheduler] Zeitplan-Job ${job.id} \xFCbersprungen: ${message}`);
+    return;
+  }
+  const queued = enqueueJobRuns(job, logins, "Zeitplan-Lauf");
+  await Promise.all(queued);
+  console.log(`[startupScheduler] Zeitplan-Job ${job.id} abgeschlossen (${logins.length} Lauf/L\xE4ufe).`);
+}
+function triggerTimedJob(job) {
+  if (timedJobsInFlight.has(job.id)) return;
+  timedJobsInFlight.add(job.id);
+  console.log(`[startupScheduler] Zeitplan-Job ${job.id} ist f\xE4llig und wird eingeplant.`);
+  void executeTimedJob(job).catch((err) => {
+    console.error(`[startupScheduler] Unerwarteter Fehler in Zeitplan-Job ${job.id}:`, err);
+  }).finally(() => {
+    timedJobsInFlight.delete(job.id);
+    rescheduleTimedJobs();
+  });
+}
+function startTimedScheduler() {
+  if (timedSchedulerRunning) {
+    rescheduleTimedJobs();
+    return;
+  }
+  timedSchedulerRunning = true;
+  console.log("[startupScheduler] Timer-Engine f\xFCr Zeitplan-Jobs gestartet.");
+  planNextTimedRun();
+}
+function stopTimedScheduler() {
+  timedSchedulerRunning = false;
+  timedSchedulerGeneration += 1;
+  clearTimedSchedulerTimer();
+}
+function rescheduleTimedJobs() {
+  if (!timedSchedulerRunning) return;
+  planNextTimedRun();
+}
+var STARTUP_RUN_DELAY_MS, MAX_TIMER_DELAY_MS, TIMER_DUE_TOLERANCE_MS, startupRunExecutor, startupTimer, startupExecutionActive, timedSchedulerRunning, timedSchedulerTimer, timedSchedulerGeneration, timedJobsInFlight;
 var init_startupScheduler = __esm({
   "src/main/startupScheduler.ts"() {
     "use strict";
+    init_scheduleUtils();
     init_storage();
     init_schedulerStore();
     init_publishService();
     STARTUP_RUN_DELAY_MS = 1e4;
+    MAX_TIMER_DELAY_MS = 2147e6;
+    TIMER_DUE_TOLERANCE_MS = 250;
     startupRunExecutor = null;
     startupTimer = null;
     startupExecutionActive = false;
+    timedSchedulerRunning = false;
+    timedSchedulerTimer = null;
+    timedSchedulerGeneration = 0;
+    timedJobsInFlight = /* @__PURE__ */ new Set();
   }
 });
 
@@ -3328,6 +3564,18 @@ async function executeDatasetRun(dataset, siteId, flowId, opts) {
   broadcast("run:update", run);
   return run;
 }
+function schedulerScheduleErrorText(error) {
+  switch (error) {
+    case "timeInvalid":
+      return "Bitte eine g\xFCltige Uhrzeit im Format HH:MM f\xFCr den Zeitplan angeben.";
+    case "weekdaysRequired":
+      return "Bitte mindestens einen Wochentag f\xFCr den w\xF6chentlichen Zeitplan w\xE4hlen.";
+    case "intervalInvalid":
+      return "Bitte eine g\xFCltige positive Minutenzahl f\xFCr das Intervall angeben.";
+    case "intervalTooSmall":
+      return "Das Intervall muss mindestens 5 Minuten betragen.";
+  }
+}
 function validateSchedulerJobInput(input) {
   const siteId = typeof input.siteId === "string" ? input.siteId.trim() : "";
   const flowId = typeof input.flowId === "string" ? input.flowId.trim() : "";
@@ -3346,12 +3594,31 @@ function validateSchedulerJobInput(input) {
   }
   const datasetId = typeof input.datasetId === "string" && input.datasetId.trim() ? input.datasetId.trim() : void 0;
   if (datasetId) requireDataset(datasetId);
+  if (input.schedule !== void 0) {
+    const rawSchedule = input.schedule;
+    const rawType = rawSchedule && typeof rawSchedule === "object" && !Array.isArray(rawSchedule) ? rawSchedule.type : void 0;
+    if (rawType !== "startup" && rawType !== "daily" && rawType !== "weekly" && rawType !== "interval") {
+      throw new Error("Bitte einen g\xFCltigen Zeitplan-Typ f\xFCr den Zeitplan-Job w\xE4hlen.");
+    }
+    if (rawType === "weekly") {
+      const rawWeekdays = rawSchedule.weekdays;
+      if (Array.isArray(rawWeekdays) && rawWeekdays.some(
+        (day) => typeof day !== "number" || !Number.isInteger(day) || day < 0 || day > 6
+      )) {
+        throw new Error("Bitte g\xFCltige Wochentage (0 bis 6) f\xFCr den w\xF6chentlichen Zeitplan w\xE4hlen.");
+      }
+    }
+  }
+  const schedule = normalizeSchedulerSchedule(input.schedule);
+  const scheduleError = validateSchedulerSchedule(schedule);
+  if (scheduleError) throw new Error(schedulerScheduleErrorText(scheduleError));
   return {
     siteId,
     flowId,
     loginId: allLogins ? void 0 : loginId,
     allLogins,
     datasetId,
+    schedule,
     enabled: input.enabled !== false
   };
 }
@@ -3382,6 +3649,7 @@ var init_api = __esm({
     import_electron3 = __toESM(require_electron_stub());
     fs4 = __toESM(require("fs"));
     path4 = __toESM(require("path"));
+    init_scheduleUtils();
     init_storage();
     init_sessionManager();
     init_browserController();
@@ -3669,15 +3937,20 @@ var init_api = __esm({
         return listSchedulerJobs();
       },
       async createSchedulerJob(input) {
-        return insertSchedulerJob(validateSchedulerJobInput(input));
+        const created = insertSchedulerJob(validateSchedulerJobInput(input));
+        rescheduleTimedJobs();
+        return created;
       },
       async updateSchedulerJob(job) {
         if (!getSchedulerJob(job.id)) throw new Error(`Zeitplan-Job nicht gefunden: ${job.id}`);
         const validated = validateSchedulerJobInput(job);
-        return updateSchedulerJobRecord({ ...job, ...validated });
+        const updated = updateSchedulerJobRecord({ ...job, ...validated });
+        rescheduleTimedJobs();
+        return updated;
       },
       async deleteSchedulerJob(jobId) {
         deleteSchedulerJobRecord(jobId);
+        rescheduleTimedJobs();
       },
       // ---- Eigene Sprachpakete ----
       async listCustomLanguages() {

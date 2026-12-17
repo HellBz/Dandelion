@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Dataset, SchedulerJob, SchedulerJobInput, Site, SiteLogin } from '@shared/types';
+import type { Dataset, SchedulerJob, SchedulerJobInput, SchedulerSchedule, SchedulerScheduleType, Site, SiteLogin } from '@shared/types';
+import {
+  MIN_SCHEDULER_INTERVAL_MINUTES,
+  nextScheduledRunAt,
+  validateSchedulerSchedule,
+  type SchedulerScheduleValidationError,
+} from '@shared/scheduleUtils';
 import { Badge, ConfirmDialog, ErrorBox, Field, Modal, Spinner, Toggle } from '../components';
 import { useI18n } from '../i18n';
 
 const ALL_LOGINS_VALUE = '__all_logins__';
+/** JS-Wochentage in europäischer Anzeigereihenfolge (0 bleibt Sonntag). */
+const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+const DEFAULT_SCHEDULE_TIME = '09:00';
+const DEFAULT_INTERVAL_MINUTES = '60';
 
 interface SchedulerJobDraft {
   id?: string;
@@ -12,6 +22,11 @@ interface SchedulerJobDraft {
   loginSelection: string;
   datasetId: string;
   enabled: boolean;
+  scheduleType: SchedulerScheduleType;
+  time: string;
+  weekdays: number[];
+  /** Als String im Draft, damit leere/unvollständige Eingaben validierbar bleiben */
+  intervalMinutes: string;
 }
 
 function errorMessage(error: unknown): string {
@@ -29,6 +44,15 @@ function defaultsForSite(site: Site | undefined, logins: SiteLogin[]): Pick<Sche
   return { flowId, loginSelection: fallbackLogin?.id ?? '' };
 }
 
+function defaultScheduleDraft(): Pick<SchedulerJobDraft, 'scheduleType' | 'time' | 'weekdays' | 'intervalMinutes'> {
+  return {
+    scheduleType: 'startup',
+    time: DEFAULT_SCHEDULE_TIME,
+    weekdays: [new Date().getDay()],
+    intervalMinutes: DEFAULT_INTERVAL_MINUTES,
+  };
+}
+
 function draftForJob(job: SchedulerJob): SchedulerJobDraft {
   return {
     id: job.id,
@@ -37,7 +61,52 @@ function draftForJob(job: SchedulerJob): SchedulerJobDraft {
     loginSelection: job.allLogins ? ALL_LOGINS_VALUE : job.loginId ?? '',
     datasetId: job.datasetId ?? '',
     enabled: job.enabled,
+    scheduleType: job.schedule.type,
+    time: job.schedule.time ?? DEFAULT_SCHEDULE_TIME,
+    weekdays: job.schedule.weekdays && job.schedule.weekdays.length > 0
+      ? [...job.schedule.weekdays]
+      : [new Date().getDay()],
+    intervalMinutes: String(job.schedule.intervalMinutes ?? Number(DEFAULT_INTERVAL_MINUTES)),
   };
+}
+
+function buildScheduleFromDraft(draft: SchedulerJobDraft): SchedulerSchedule {
+  if (draft.scheduleType === 'daily') {
+    return { type: 'daily', time: draft.time.trim() };
+  }
+  if (draft.scheduleType === 'weekly') {
+    return {
+      type: 'weekly',
+      time: draft.time.trim(),
+      weekdays: [...new Set(draft.weekdays)].sort((a, b) => a - b),
+    };
+  }
+  if (draft.scheduleType === 'interval') {
+    const trimmed = draft.intervalMinutes.trim();
+    return {
+      type: 'interval',
+      intervalMinutes: trimmed ? Number(trimmed) : Number.NaN,
+    };
+  }
+  return { type: 'startup' };
+}
+
+function safeIntlLocale(locale: string): string {
+  try {
+    new Intl.DateTimeFormat(locale);
+    return locale;
+  } catch {
+    return 'de-DE';
+  }
+}
+
+function formatDateTime(date: Date, locale: string): string {
+  const options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
+  try {
+    return new Intl.DateTimeFormat(safeIntlLocale(locale), options).format(date);
+  } catch {
+    return new Intl.DateTimeFormat('de-DE', options).format(date);
+  }
 }
 
 /**
@@ -89,6 +158,29 @@ export function SchedulerSettings() {
     [datasets, locale, t],
   );
 
+  const weekdayLabels = useMemo(() => {
+    const intlLocale = safeIntlLocale(locale);
+    const formatter = new Intl.DateTimeFormat(intlLocale, { weekday: 'short' });
+    // 2024-01-07 war ein Sonntag; +day bildet dadurch exakt die JS-Wochentage ab.
+    return WEEKDAY_ORDER.map((day) => ({
+      day,
+      label: formatter.format(new Date(2024, 0, 7 + day)),
+    }));
+  }, [locale]);
+
+  const scheduleValidationMessage = (validationError: SchedulerScheduleValidationError): string => {
+    switch (validationError) {
+      case 'timeInvalid':
+        return t('settings.scheduler.validation.timeInvalid');
+      case 'weekdaysRequired':
+        return t('settings.scheduler.validation.weekdaysRequired');
+      case 'intervalInvalid':
+        return t('settings.scheduler.validation.intervalInvalid');
+      case 'intervalTooSmall':
+        return t('settings.scheduler.validation.intervalTooSmall', { min: MIN_SCHEDULER_INTERVAL_MINUTES });
+    }
+  };
+
   const openNewEditor = () => {
     const site = firstSelectableSite(sites);
     if (!site) return;
@@ -98,6 +190,7 @@ export function SchedulerSettings() {
       ...defaultsForSite(site, logins),
       datasetId: '',
       enabled: true,
+      ...defaultScheduleDraft(),
     });
   };
 
@@ -117,12 +210,20 @@ export function SchedulerSettings() {
       return;
     }
 
+    const schedule = buildScheduleFromDraft(draft);
+    const scheduleError = validateSchedulerSchedule(schedule);
+    if (scheduleError) {
+      setEditorError(scheduleValidationMessage(scheduleError));
+      return;
+    }
+
     const input: SchedulerJobInput = {
       siteId: draft.siteId,
       flowId: draft.flowId,
       loginId: draft.loginSelection === ALL_LOGINS_VALUE ? undefined : draft.loginSelection,
       allLogins: draft.loginSelection === ALL_LOGINS_VALUE,
       datasetId: draft.datasetId || undefined,
+      schedule,
       enabled: draft.enabled,
     };
 
@@ -184,6 +285,31 @@ export function SchedulerSettings() {
     return { site, flow, login, dataset };
   };
 
+  const scheduleSummary = (job: SchedulerJob): string => {
+    if (job.schedule.type === 'startup') return t('settings.scheduler.scheduleType.startup');
+    if (job.schedule.type === 'daily') {
+      return t('settings.scheduler.scheduleSummary.daily', { time: job.schedule.time ?? '--:--' });
+    }
+    if (job.schedule.type === 'weekly') {
+      const wanted = new Set(job.schedule.weekdays ?? []);
+      const days = weekdayLabels.filter((entry) => wanted.has(entry.day)).map((entry) => entry.label).join(', ');
+      return t('settings.scheduler.scheduleSummary.weekly', {
+        time: job.schedule.time ?? '--:--',
+        days: days || t('settings.scheduler.invalid'),
+      });
+    }
+    return t('settings.scheduler.scheduleSummary.interval', {
+      minutes: job.schedule.intervalMinutes ?? '?',
+    });
+  };
+
+  const nextRunLabel = (job: SchedulerJob): string => {
+    if (!job.enabled) return t('common.disabled');
+    if (job.schedule.type === 'startup') return t('settings.scheduler.nextRunStartup');
+    const nextRun = nextScheduledRunAt(job.schedule, job.lastRunAt, new Date(), job.updatedAt ?? job.createdAt);
+    return nextRun ? formatDateTime(nextRun, locale) : t('settings.scheduler.nextRunNever');
+  };
+
   const canCreate = firstSelectableSite(sites) !== undefined;
   const draftSite = draft ? sites.find((site) => site.id === draft.siteId) : undefined;
   const draftLogins = draftSite ? logins.filter((login) => login.siteId === draftSite.id) : [];
@@ -235,9 +361,13 @@ export function SchedulerSettings() {
                     </strong>
                     {invalid && <Badge color="red">{t('settings.scheduler.invalid')}</Badge>}
                     {job.allLogins && <Badge color="blue">{t('publish.allLogins')}</Badge>}
+                    {!job.enabled && <Badge color="amber">{t('common.disabled')}</Badge>}
                   </div>
                   <div className="faint mt-8">
                     {t('logins.label')}: {loginLabel} · {t('history.table.entry')}: {datasetLabel}
+                  </div>
+                  <div className="faint mt-8">
+                    {t('settings.scheduler.scheduleType')}: {scheduleSummary(job)} · {t('settings.scheduler.nextRun')}: {nextRunLabel(job)}
                   </div>
                 </div>
                 <Toggle
@@ -337,6 +467,79 @@ export function SchedulerSettings() {
               )}
             </select>
           </Field>
+
+          <Field label={t('settings.scheduler.scheduleType')}>
+            <select
+              className="select"
+              value={draft.scheduleType}
+              onChange={(event) => setDraft({ ...draft, scheduleType: event.target.value as SchedulerScheduleType })}
+            >
+              <option value="startup">{t('settings.scheduler.scheduleType.startup')}</option>
+              <option value="daily">{t('settings.scheduler.scheduleType.daily')}</option>
+              <option value="weekly">{t('settings.scheduler.scheduleType.weekly')}</option>
+              <option value="interval">{t('settings.scheduler.scheduleType.interval')}</option>
+            </select>
+          </Field>
+
+          {(draft.scheduleType === 'daily' || draft.scheduleType === 'weekly') && (
+            <Field label={t('settings.scheduler.time')}>
+              <input
+                className="input"
+                type="time"
+                value={draft.time}
+                disabled={editorBusy}
+                onChange={(event) => setDraft({ ...draft, time: event.target.value })}
+              />
+            </Field>
+          )}
+
+          {draft.scheduleType === 'weekly' && (
+            <Field label={t('settings.scheduler.weekdays')}>
+              <div className="weekday-picker">
+                {weekdayLabels.map(({ day, label }) => (
+                  <label className="weekday-option" key={day}>
+                    <input
+                      type="checkbox"
+                      checked={draft.weekdays.includes(day)}
+                      disabled={editorBusy}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setDraft({
+                          ...draft,
+                          weekdays: checked
+                            ? [...draft.weekdays, day]
+                            : draft.weekdays.filter((entry) => entry !== day),
+                        });
+                      }}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </Field>
+          )}
+
+          {draft.scheduleType === 'interval' && (
+            <Field
+              label={t('settings.scheduler.intervalMinutes')}
+              hint={t('settings.scheduler.intervalHint', { min: MIN_SCHEDULER_INTERVAL_MINUTES })}
+            >
+              <input
+                className="input"
+                type="number"
+                min={MIN_SCHEDULER_INTERVAL_MINUTES}
+                step={1}
+                inputMode="decimal"
+                value={draft.intervalMinutes}
+                disabled={editorBusy}
+                onChange={(event) => setDraft({ ...draft, intervalMinutes: event.target.value })}
+              />
+            </Field>
+          )}
+
+          {draft.scheduleType === 'startup' && (
+            <div className="hint mt-8">{t('settings.scheduler.startupHint')}</div>
+          )}
 
           <div className="flex-center gap-8 mt-16">
             <Toggle

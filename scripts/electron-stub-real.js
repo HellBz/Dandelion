@@ -4,7 +4,7 @@ const os = require('os');
 module.exports = {
   app: {
     getPath: (name) => {
-      if (name === 'userData') return path.join(os.homedir(), 'AppData', 'Roaming', 'multifile');
+      if (name === 'userData') return path.join(os.homedir(), 'AppData', 'Roaming', 'MultiPublish');
       return os.tmpdir();
     },
   },

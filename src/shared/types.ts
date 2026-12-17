@@ -371,11 +371,25 @@ export interface AutostartStatus {
 }
 
 // ---------------------------------------------------------------------------
-// Zeitplan-Jobs für den App-Start. Ein Job wählt genau einen Ablauf und
-// entweder einen bestimmten Login oder alle Logins der Seite. datasetId ist
-// bewusst optional, damit reine Check-in-/Klickabläufe ohne Eintragsdaten
-// ausgeführt werden können.
+// Zeitplan-Jobs. Ein Job wählt genau einen Ablauf und entweder einen
+// bestimmten Login oder alle Logins der Seite. datasetId ist bewusst optional,
+// damit reine Check-in-/Klickabläufe ohne Eintragsdaten ausgeführt werden
+// können. `schedule` ist im Input aus Migrationsgründen optional; gespeicherte
+// Jobs werden beim Laden immer auf ein vollständiges schedule-Objekt
+// normalisiert (Alt-Jobs ohne Feld gelten als type: 'startup').
 // ---------------------------------------------------------------------------
+
+export type SchedulerScheduleType = 'startup' | 'daily' | 'weekly' | 'interval';
+
+export interface SchedulerSchedule {
+  type: SchedulerScheduleType;
+  /** Lokale Uhrzeit im Format HH:MM — für daily/weekly */
+  time?: string;
+  /** JS-Wochentage: 0 = Sonntag … 6 = Samstag — für weekly */
+  weekdays?: number[];
+  /** positive Minutenzahl — für interval */
+  intervalMinutes?: number;
+}
 
 export interface SchedulerJobInput {
   siteId: string;
@@ -386,11 +400,17 @@ export interface SchedulerJobInput {
   allLogins?: boolean;
   /** Optional: Eintrag für Abläufe, die Formularfelder oder Uploads nutzen */
   datasetId?: string;
+  /** Fehlt in Alt-Clients/Alt-Daten: dann wie bisher „beim Programmstart“ */
+  schedule?: SchedulerSchedule;
   enabled: boolean;
 }
 
 export interface SchedulerJob extends SchedulerJobInput {
   id: string;
+  /** In gespeicherten Jobs immer vorhanden (fehlende Alt-Felder => startup) */
+  schedule: SchedulerSchedule;
+  /** Zeitpunkt der letzten Auslösung durch die Timer-Engine (ISO-String) */
+  lastRunAt?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -25,6 +25,7 @@ import type {
   SiteLogin,
   SiteSessionStatus,
 } from '@shared/types';
+import { normalizeSchedulerSchedule, validateSchedulerSchedule, type SchedulerScheduleValidationError } from '@shared/scheduleUtils';
 import { storage, newId } from './storage';
 import { sessionManager, setContextInitHook } from './browser/sessionManager';
 import { registerBindings, startRecording, stopRecording, pickElement } from './browser/browserController';
@@ -44,7 +45,7 @@ import {
   listSchedulerJobs,
   updateSchedulerJobRecord,
 } from './schedulerStore';
-import { setStartupRunExecutor } from './startupScheduler';
+import { rescheduleTimedJobs, setStartupRunExecutor } from './startupScheduler';
 
 /**
  * Verdrahtet die komplette MultiFileApi über Electron-IPC.
@@ -123,6 +124,19 @@ async function executeDatasetRun(
   return run;
 }
 
+function schedulerScheduleErrorText(error: SchedulerScheduleValidationError): string {
+  switch (error) {
+    case 'timeInvalid':
+      return 'Bitte eine gültige Uhrzeit im Format HH:MM für den Zeitplan angeben.';
+    case 'weekdaysRequired':
+      return 'Bitte mindestens einen Wochentag für den wöchentlichen Zeitplan wählen.';
+    case 'intervalInvalid':
+      return 'Bitte eine gültige positive Minutenzahl für das Intervall angeben.';
+    case 'intervalTooSmall':
+      return 'Das Intervall muss mindestens 5 Minuten betragen.';
+  }
+}
+
 function validateSchedulerJobInput(input: SchedulerJobInput): SchedulerJobInput {
   const siteId = typeof input.siteId === 'string' ? input.siteId.trim() : '';
   const flowId = typeof input.flowId === 'string' ? input.flowId.trim() : '';
@@ -144,12 +158,42 @@ function validateSchedulerJobInput(input: SchedulerJobInput): SchedulerJobInput 
   const datasetId = typeof input.datasetId === 'string' && input.datasetId.trim() ? input.datasetId.trim() : undefined;
   if (datasetId) requireDataset(datasetId);
 
+  // Fehlende schedule-Felder sind Alt-Clients/Alt-Daten und bleiben Startup-
+  // Jobs. Ein explizit mitgegebener, aber unbekannter Typ darf dagegen nicht
+  // konservativ zu startup fallen: Sonst würde ein Client-Tippfehler beim
+  // nächsten App-Start unerwartet einen automatischen Lauf auslösen.
+  if (input.schedule !== undefined) {
+    const rawSchedule = input.schedule as unknown;
+    const rawType = rawSchedule && typeof rawSchedule === 'object' && !Array.isArray(rawSchedule)
+      ? (rawSchedule as { type?: unknown }).type
+      : undefined;
+    if (rawType !== 'startup' && rawType !== 'daily' && rawType !== 'weekly' && rawType !== 'interval') {
+      throw new Error('Bitte einen gültigen Zeitplan-Typ für den Zeitplan-Job wählen.');
+    }
+    if (rawType === 'weekly') {
+      const rawWeekdays = (rawSchedule as { weekdays?: unknown }).weekdays;
+      // normalizeSchedulerSchedule würde ungültige Einträge sonst still
+      // verwerfen; an der API-Grenze sind sie eindeutig ein Client-Fehler.
+      if (Array.isArray(rawWeekdays) && rawWeekdays.some((day) =>
+        typeof day !== 'number' || !Number.isInteger(day) || day < 0 || day > 6,
+      )) {
+        throw new Error('Bitte gültige Wochentage (0 bis 6) für den wöchentlichen Zeitplan wählen.');
+      }
+    }
+  }
+  // Für neue Zeitpläne wird streng validiert, damit die Timer-Engine niemals
+  // mit halben Eingaben plant.
+  const schedule = normalizeSchedulerSchedule(input.schedule);
+  const scheduleError = validateSchedulerSchedule(schedule);
+  if (scheduleError) throw new Error(schedulerScheduleErrorText(scheduleError));
+
   return {
     siteId,
     flowId,
     loginId: allLogins ? undefined : loginId,
     allLogins,
     datasetId,
+    schedule,
     enabled: input.enabled !== false,
   };
 }
@@ -496,17 +540,22 @@ export const apiImpl = {
   },
 
   async createSchedulerJob(input: SchedulerJobInput): Promise<SchedulerJob> {
-    return insertSchedulerJob(validateSchedulerJobInput(input));
+    const created = insertSchedulerJob(validateSchedulerJobInput(input));
+    rescheduleTimedJobs();
+    return created;
   },
 
   async updateSchedulerJob(job: SchedulerJob): Promise<SchedulerJob> {
     if (!getSchedulerJob(job.id)) throw new Error(`Zeitplan-Job nicht gefunden: ${job.id}`);
     const validated = validateSchedulerJobInput(job);
-    return updateSchedulerJobRecord({ ...job, ...validated });
+    const updated = updateSchedulerJobRecord({ ...job, ...validated });
+    rescheduleTimedJobs();
+    return updated;
   },
 
   async deleteSchedulerJob(jobId: string): Promise<void> {
     deleteSchedulerJobRecord(jobId);
+    rescheduleTimedJobs();
   },
 
   // ---- Eigene Sprachpakete ----

@@ -769,6 +769,34 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 }
 .language-pack-row .faint { margin-top: 2px; }
 
+/* ---------- Zeitplan-Wochentage ---------- */
+.weekday-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.weekday-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg-overlay);
+  color: var(--text-dim);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+.weekday-option:hover { border-color: var(--accent-border); }
+.weekday-option input { margin: 0; }
+.weekday-option:has(input:checked) {
+  border-color: var(--accent-border);
+  background: var(--accent-dim);
+  color: var(--accent-text);
+}
+.weekday-option:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+
 
 /* Light Theme — umschaltbar ueber data-theme auf <html> */
 :root[data-theme='light'] {
