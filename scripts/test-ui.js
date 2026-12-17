@@ -558,10 +558,17 @@ async function cleanupCreated(win, created) {
       check('Eintrag-Editor lädt', entryEditorTitle.includes('Eintrag bearbeiten'), `Titel: "${entryEditorTitle}"`);
       const titleInput = win.locator('.field:has-text("Titel") input.input').first();
       const hasTitleInput = (await titleInput.count()) > 0;
+      const expectsTitleInput = chosen.form.fields.some((field) => field.key === 'title');
       let titleValue = '';
       if (hasTitleInput) titleValue = await titleInput.inputValue().catch(() => '');
-      check('Eintrag-Editor enthält ein Titel-Feld', hasTitleInput, hasTitleInput ? `Wert: "${clip(titleValue, 80)}"` : 'nicht gefunden');
-      if (activeEntry.title.trim()) {
+      // Seit leeren/ablauforientierten Formularen ist ein Titelfeld nicht mehr
+      // implizit Pflicht: Der Editor darf es nur zeigen, wenn die Vorlage es hat.
+      check(
+        'Eintrag-Editor spiegelt die Titelfeld-Konfiguration',
+        hasTitleInput === expectsTitleInput,
+        expectsTitleInput ? `Wert: "${clip(titleValue, 80)}"` : 'Formular enthält bewusst kein Titel-Feld',
+      );
+      if (expectsTitleInput && activeEntry.title.trim()) {
         check('Titel-Feld zeigt den gespeicherten Eintragstitel', titleValue === activeEntry.title, `Wert: "${clip(titleValue, 80)}"`);
       }
       await shot(win, 'eintrag-editor');

@@ -63,7 +63,7 @@ const WIZARD_STEPS: Array<{ step: WizardStep; labelKey: TranslationKey }> = [
   { step: 4, labelKey: 'publish.wizard.send' },
 ];
 
-function runKey(datasetId: string, siteId: string, flowId: string, loginId?: string): string {
+function runKey(datasetId: string | undefined, siteId: string, flowId: string, loginId?: string): string {
   return `${datasetId}:${siteId}:${flowId}:${loginId ?? ''}`;
 }
 
@@ -190,10 +190,11 @@ function isFieldValueMissing(field: FormFieldDef, dataset: Dataset): boolean {
 }
 
 function missingRequiredField(form: FormTemplate, dataset: Dataset): FormFieldDef | null {
+  // Der Titel ist nur dann Pflicht, wenn das Formular ihn überhaupt als
+  // Pflichtfeld enthält. Formulare ohne Titel-Feld (insbesondere leere
+  // Ablauf-Formulare) dürfen sonst nicht durch eine unsichtbare Regel sperren.
   const titleField = form.fields.find((field) => field.key === 'title');
-  if (dataset.title.trim().length === 0) {
-    return titleField ?? { key: 'title', kind: 'text', label: t('fields.standard.title'), required: true };
-  }
+  if (titleField?.required && dataset.title.trim().length === 0) return titleField;
 
   for (const field of form.fields) {
     if (!field.required || field.key === 'title') continue;
@@ -656,7 +657,7 @@ export function PublishView({ nav }: ViewProps) {
       try {
         const created = await window.multifile.createDataset({
           formId: form.id,
-          title: '',
+          title: form.fields.length === 0 ? t('formDetail.newEntryTitle') : '',
           description: '',
           tags: [],
           files: [],

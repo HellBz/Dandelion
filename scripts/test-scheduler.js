@@ -1169,6 +1169,25 @@ var init_sessionManager = __esm({
   }
 });
 
+// src/shared/flowUtils.ts
+function stepUsesDataset(step) {
+  switch (step.type) {
+    case "type":
+    case "select":
+    case "assertText":
+      return step.source.kind === "datasetField";
+    case "upload":
+      return step.source.kind !== "fixedFiles";
+    default:
+      return false;
+  }
+}
+var init_flowUtils = __esm({
+  "src/shared/flowUtils.ts"() {
+    "use strict";
+  }
+});
+
 // src/main/browser/elementResolver.ts
 function locatorForStrategy(frame, s) {
   try {
@@ -1341,6 +1360,10 @@ function abortRun(runId) {
   const ar = activeRuns.get(runId);
   if (ar) ar.aborted = true;
 }
+function requireDatasetForStep(dataset) {
+  if (!dataset) throw new Error(DATASET_REQUIRED_STEP_ERROR);
+  return dataset;
+}
 function resolveValue(source, dataset, promptValue) {
   switch (source.kind) {
     case "fixed":
@@ -1348,10 +1371,11 @@ function resolveValue(source, dataset, promptValue) {
     case "prompt":
       return promptValue ?? "";
     case "datasetField": {
+      const entry = requireDatasetForStep(dataset);
       const t = source.transform ?? {};
       let raw;
       if (source.field === "tags") {
-        let tags = dataset.tags.map(
+        let tags = entry.tags.map(
           (tag) => t.hashtagPrefix ? tag.startsWith("#") ? tag : "#" + tag : tag.replace(/^#/, "")
         );
         if (t.tagMode === "enter" || t.tagMode === "space") {
@@ -1360,9 +1384,9 @@ function resolveValue(source, dataset, promptValue) {
           raw = tags.join(", ");
         }
       } else if (source.field.startsWith("custom:")) {
-        raw = dataset.customFields[source.field.slice(7)] ?? "";
+        raw = entry.customFields[source.field.slice(7)] ?? "";
       } else {
-        raw = dataset[source.field] ?? "";
+        raw = entry[source.field] ?? "";
       }
       if (t.singleLine) raw = raw.replace(/\s*\n\s*/g, " ");
       if (t.maxLength && raw.length > t.maxLength) raw = raw.slice(0, t.maxLength);
@@ -1378,18 +1402,18 @@ function imageRoleOfCaption(caption) {
   return "gallery";
 }
 function resolveFiles(source, dataset) {
-  const base = (f) => storage.datasetFilePath(dataset.id, f);
+  if (source.kind === "fixedFiles") return source.paths;
+  const entry = requireDatasetForStep(dataset);
+  const base = (f) => storage.datasetFilePath(entry.id, f);
   switch (source.kind) {
     case "datasetImages":
-      return dataset.files.filter((f) => f.kind === "image").map((f) => base(f.file));
+      return entry.files.filter((f) => f.kind === "image").map((f) => base(f.file));
     case "datasetFiles":
-      return dataset.files.filter((f) => f.kind !== "image").map((f) => base(f.file));
+      return entry.files.filter((f) => f.kind !== "image").map((f) => base(f.file));
     case "datasetKind":
-      return dataset.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
+      return entry.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
     case "datasetImageRole":
-      return dataset.files.filter((f) => f.kind === "image" && imageRoleOfCaption(f.caption) === source.role).map((f) => base(f.file));
-    case "fixedFiles":
-      return source.paths;
+      return entry.files.filter((f) => f.kind === "image" && imageRoleOfCaption(f.caption) === source.role).map((f) => base(f.file));
   }
 }
 function logStep(run, step, index, status, startedAt2, message) {
@@ -1528,8 +1552,7 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
   const login = storage.resolveLogin(siteId, opts.loginId);
   const run = {
     id: newId(),
-    datasetId: dataset.id,
-    datasetTitle: dataset.title,
+    ...dataset ? { datasetId: dataset.id, datasetTitle: dataset.title } : {},
     siteId,
     siteName: "",
     flowId: flow.id,
@@ -1555,6 +1578,7 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
     cb.onUpdate({ ...run, log: [...run.log] });
   };
   try {
+    update();
     page = await sessionManager.newPage(siteId, opts.loginId);
     page.setDefaultTimeout(stepTimeout);
     if (login) storage.touchLogin(login.id);
@@ -1713,6 +1737,7 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
   }
 }
 async function executeStep(page, step, dataset, run, ctx) {
+  if (!dataset && stepUsesDataset(step)) throw new Error(DATASET_REQUIRED_STEP_ERROR);
   switch (step.type) {
     case "navigate": {
       await page.goto(step.url, { waitUntil: "domcontentloaded", timeout: 3e4 });
@@ -1740,8 +1765,9 @@ async function executeStep(page, step, dataset, run, ctx) {
         promptValue = await ctx.requestInput(step.source.promptLabel);
       }
       if (step.source.kind === "datasetField" && step.source.field === "tags" && (step.source.transform?.tagMode === "enter" || step.source.transform?.tagMode === "space")) {
+        const entry = requireDatasetForStep(dataset);
         const prefix = step.source.transform?.hashtagPrefix;
-        const tags = dataset.tags.map((t) => prefix ? t.startsWith("#") ? t : "#" + t : t.replace(/^#/, ""));
+        const tags = entry.tags.map((t) => prefix ? t.startsWith("#") ? t : "#" + t : t.replace(/^#/, ""));
         await typeTags(page, step.target, tags, step.source.transform.tagMode, ctx.stepTimeout);
         return;
       }
@@ -1824,10 +1850,11 @@ async function executeStep(page, step, dataset, run, ctx) {
     }
   }
 }
-var RunAbortedError, activeRuns, DEFAULT_INTERACTION_TIMEOUT_MS;
+var RunAbortedError, activeRuns, DATASET_REQUIRED_STEP_ERROR, DEFAULT_INTERACTION_TIMEOUT_MS;
 var init_flowRunner = __esm({
   "src/main/browser/flowRunner.ts"() {
     "use strict";
+    init_flowUtils();
     init_elementResolver();
     init_sessionManager();
     init_storage();
@@ -1838,6 +1865,7 @@ var init_flowRunner = __esm({
       }
     };
     activeRuns = /* @__PURE__ */ new Map();
+    DATASET_REQUIRED_STEP_ERROR = "Dieser Schritt braucht einen Eintrag \u2014 dieser Ablauf verwendet Eintragsdaten, wurde aber ohne Eintrag gestartet.";
     DEFAULT_INTERACTION_TIMEOUT_MS = 5 * 6e4;
   }
 });
@@ -3130,7 +3158,6 @@ var init_schedulerStore = __esm({
 // src/main/startupScheduler.ts
 var startupScheduler_exports = {};
 __export(startupScheduler_exports, {
-  STARTUP_EMPTY_DATASET_ID: () => STARTUP_EMPTY_DATASET_ID,
   STARTUP_RUN_DELAY_MS: () => STARTUP_RUN_DELAY_MS,
   cancelScheduledStartupJobs: () => cancelScheduledStartupJobs,
   runStartupJobs: () => runStartupJobs,
@@ -3140,24 +3167,8 @@ __export(startupScheduler_exports, {
 function setStartupRunExecutor(executor) {
   startupRunExecutor = executor;
 }
-function emptyDataset() {
-  const now = (/* @__PURE__ */ new Date()).toISOString();
-  return {
-    id: STARTUP_EMPTY_DATASET_ID,
-    // Neutraler Platzhalter statt eines erfundenen Eintrags — der Verlauf
-    // zeigt dadurch klar, dass der Ablauf bewusst ohne Eintragsdaten lief.
-    title: "\u2014",
-    description: "",
-    shortDescription: "",
-    tags: [],
-    files: [],
-    customFields: {},
-    createdAt: now,
-    updatedAt: now
-  };
-}
 function datasetForJob(job) {
-  if (!job.datasetId) return emptyDataset();
+  if (!job.datasetId) return null;
   const dataset = storage.getDataset(job.datasetId);
   if (!dataset) throw new Error(`Eintrag des Zeitplan-Jobs nicht gefunden: ${job.datasetId}`);
   return dataset;
@@ -3246,7 +3257,7 @@ function cancelScheduledStartupJobs() {
   clearTimeout(startupTimer);
   startupTimer = null;
 }
-var STARTUP_RUN_DELAY_MS, STARTUP_EMPTY_DATASET_ID, startupRunExecutor, startupTimer, startupExecutionActive;
+var STARTUP_RUN_DELAY_MS, startupRunExecutor, startupTimer, startupExecutionActive;
 var init_startupScheduler = __esm({
   "src/main/startupScheduler.ts"() {
     "use strict";
@@ -3254,7 +3265,6 @@ var init_startupScheduler = __esm({
     init_schedulerStore();
     init_publishService();
     STARTUP_RUN_DELAY_MS = 1e4;
-    STARTUP_EMPTY_DATASET_ID = "scheduler-no-dataset";
     startupRunExecutor = null;
     startupTimer = null;
     startupExecutionActive = false;
@@ -3470,7 +3480,7 @@ var init_api = __esm({
       },
       async createForm(input) {
         if (!input.name?.trim()) throw new Error("Das Formular braucht einen Namen.");
-        if (!input.fields || input.fields.length === 0) throw new Error("Das Formular braucht mindestens ein Feld.");
+        if (!Array.isArray(input.fields)) throw new Error("Das Formular braucht eine g\xFCltige Feldliste (leer ist erlaubt).");
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const form = {
           id: newId(),
@@ -3614,7 +3624,8 @@ var init_api = __esm({
       },
       // ---- Ausführen ----
       async runFlow(datasetId, siteId, flowId, opts) {
-        const dataset = requireDataset(datasetId);
+        const normalizedDatasetId = typeof datasetId === "string" && datasetId.trim() ? datasetId.trim() : null;
+        const dataset = normalizedDatasetId ? requireDataset(normalizedDatasetId) : null;
         return executeDatasetRun(dataset, siteId, flowId, opts);
       },
       async abortRun(runId) {
@@ -4605,7 +4616,7 @@ async function main() {
       requestInput: never,
       waitForUserConfirm: never
     };
-    const emptyDataset2 = {
+    const emptyDataset = {
       id: "scheduler-no-dataset",
       title: "\u2014",
       description: "",
@@ -4616,9 +4627,9 @@ async function main() {
       createdAt: now,
       updatedAt: now
     };
-    const inputResult = await runFlow2(emptyDataset2, site.id, prompt, { loginId: alice.id, autoSubmit: false, interactionTimeoutMs: 300 }, timeoutCallbacks);
+    const inputResult = await runFlow2(emptyDataset, site.id, prompt, { loginId: alice.id, autoSubmit: false, interactionTimeoutMs: 300 }, timeoutCallbacks);
     expect(inputResult.status === "error" && (inputResult.errorMessage ?? "").includes("Keine Antwort"), `Eingabe-Timeout greift (${inputResult.errorMessage ?? inputResult.status})`);
-    const confirmResult = await runFlow2(emptyDataset2, site.id, flow, { loginId: alice.id, autoSubmit: false, interactionTimeoutMs: 300 }, timeoutCallbacks);
+    const confirmResult = await runFlow2(emptyDataset, site.id, flow, { loginId: alice.id, autoSubmit: false, interactionTimeoutMs: 300 }, timeoutCallbacks);
     expect(confirmResult.status === "error" && (confirmResult.errorMessage ?? "").includes("Keine Antwort"), `Best\xE4tigungs-Timeout greift (${confirmResult.errorMessage ?? confirmResult.status})`);
     console.log("\n--- L\xF6schen ---");
     await apiImpl2.deleteSchedulerJob(job.id);

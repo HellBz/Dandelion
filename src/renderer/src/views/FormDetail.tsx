@@ -100,10 +100,8 @@ export function createDefaultFormFields(): FormFieldDef[] {
 
 /** Gemeinsame Prüfung für Erstellen und Bearbeiten von Formularen. */
 export function validateFormFields(fields: FormFieldDef[]): string | null {
-  if (fields.length === 0) {
-    return t('validation.chooseAtLeastOneField');
-  }
-
+  // Eine leere Feldliste ist bewusst erlaubt: Solche Formulare tragen keine
+  // Daten bei und eignen sich für reine Klick-/Check-in-Abläufe.
   const seenKeys = new Set<string>();
   const seenLabels = new Set<string>();
   for (const field of fields) {
@@ -207,7 +205,7 @@ export function FormFieldsEditor(props: {
         {t('formDetail.fields.intro')}</div>
 
       {props.fields.length === 0 ? (
-        <div className="faint mb-8">{t('formDetail.fields.empty')}</div>
+        <div className="notice-box warning mb-8" role="note">{t('formDetail.fields.empty')}</div>
       ) : (
         <div className="step-list mb-8">
           {props.fields.map((field, index) => (

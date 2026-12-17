@@ -10,6 +10,7 @@ import type {
   StepLogEntry,
   ValueSource,
 } from '@shared/types';
+import { stepUsesDataset } from '@shared/flowUtils';
 import { clickByCoords, coordsStrategy, ElementNotFoundError, resolveElement } from './elementResolver';
 import { sessionManager } from './sessionManager';
 import { storage, newId } from '../storage';
@@ -41,17 +42,26 @@ export function abortRun(runId: string): void {
   if (ar) ar.aborted = true;
 }
 
-function resolveValue(source: ValueSource, dataset: Dataset, promptValue?: string): string {
+const DATASET_REQUIRED_STEP_ERROR =
+  'Dieser Schritt braucht einen Eintrag — dieser Ablauf verwendet Eintragsdaten, wurde aber ohne Eintrag gestartet.';
+
+function requireDatasetForStep(dataset: Dataset | null): Dataset {
+  if (!dataset) throw new Error(DATASET_REQUIRED_STEP_ERROR);
+  return dataset;
+}
+
+function resolveValue(source: ValueSource, dataset: Dataset | null, promptValue?: string): string {
   switch (source.kind) {
     case 'fixed':
       return source.value;
     case 'prompt':
       return promptValue ?? '';
     case 'datasetField': {
+      const entry = requireDatasetForStep(dataset);
       const t = source.transform ?? {};
       let raw: string;
       if (source.field === 'tags') {
-        let tags = dataset.tags.map((tag) =>
+        let tags = entry.tags.map((tag) =>
           t.hashtagPrefix ? (tag.startsWith('#') ? tag : '#' + tag) : tag.replace(/^#/, ''),
         );
         if (t.tagMode === 'enter' || t.tagMode === 'space') {
@@ -61,9 +71,9 @@ function resolveValue(source: ValueSource, dataset: Dataset, promptValue?: strin
           raw = tags.join(', ');
         }
       } else if (source.field.startsWith('custom:')) {
-        raw = dataset.customFields[source.field.slice(7)] ?? '';
+        raw = entry.customFields[source.field.slice(7)] ?? '';
       } else {
-        raw = (dataset as unknown as Record<string, string>)[source.field] ?? '';
+        raw = (entry as unknown as Record<string, string>)[source.field] ?? '';
       }
       if (t.singleLine) raw = raw.replace(/\s*\n\s*/g, ' ');
       if (t.maxLength && raw.length > t.maxLength) raw = raw.slice(0, t.maxLength);
@@ -82,21 +92,21 @@ function imageRoleOfCaption(caption?: string): 'coverWide' | 'coverTall' | 'gall
   return 'gallery';
 }
 
-function resolveFiles(source: FileSource, dataset: Dataset): string[] {
-  const base = (f: string) => storage.datasetFilePath(dataset.id, f);
+function resolveFiles(source: FileSource, dataset: Dataset | null): string[] {
+  if (source.kind === 'fixedFiles') return source.paths;
+  const entry = requireDatasetForStep(dataset);
+  const base = (f: string) => storage.datasetFilePath(entry.id, f);
   switch (source.kind) {
     case 'datasetImages':
-      return dataset.files.filter((f) => f.kind === 'image').map((f) => base(f.file));
+      return entry.files.filter((f) => f.kind === 'image').map((f) => base(f.file));
     case 'datasetFiles':
-      return dataset.files.filter((f) => f.kind !== 'image').map((f) => base(f.file));
+      return entry.files.filter((f) => f.kind !== 'image').map((f) => base(f.file));
     case 'datasetKind':
-      return dataset.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
+      return entry.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
     case 'datasetImageRole':
-      return dataset.files
+      return entry.files
         .filter((f) => f.kind === 'image' && imageRoleOfCaption(f.caption) === source.role)
         .map((f) => base(f.file));
-    case 'fixedFiles':
-      return source.paths;
   }
 }
 
@@ -320,7 +330,7 @@ export interface RunOptions extends RunFlowOptions {
 }
 
 export async function runFlow(
-  dataset: Dataset,
+  dataset: Dataset | null,
   siteId: string,
   flow: Flow,
   opts: RunOptions,
@@ -329,8 +339,7 @@ export async function runFlow(
   const login = storage.resolveLogin(siteId, opts.loginId);
   const run: PublishRun = {
     id: newId(),
-    datasetId: dataset.id,
-    datasetTitle: dataset.title,
+    ...(dataset ? { datasetId: dataset.id, datasetTitle: dataset.title } : {}),
     siteId,
     siteName: '',
     flowId: flow.id,
@@ -360,6 +369,10 @@ export async function runFlow(
   };
 
   try {
+    // Den neuen Lauf sofort sichtbar machen, bevor Browser/Seite geladen werden.
+    // Dadurch zeigt die Oberfläche unmittelbar einen aktiven Lauf statt nur
+    // einem lokalen „starte…“-Zustand ohne Log-Ausgabe.
+    update();
     page = await sessionManager.newPage(siteId, opts.loginId);
     page.setDefaultTimeout(stepTimeout);
     if (login) storage.touchLogin(login.id);
@@ -560,10 +573,15 @@ interface StepExecutionResult {
 async function executeStep(
   page: Page,
   step: Step,
-  dataset: Dataset,
+  dataset: Dataset | null,
   run: PublishRun,
   ctx: StepContext,
 ): Promise<StepExecutionResult | undefined> {
+  // Datenbedürftige Schritte schon vor jeder Selektor-Auflösung stoppen:
+  // Bei einem eintragslosen Lauf ist immer der fehlende Eintrag die Ursache,
+  // nicht zufällig ein (eventuell zusätzlich) fehlendes Zielelement.
+  if (!dataset && stepUsesDataset(step)) throw new Error(DATASET_REQUIRED_STEP_ERROR);
+
   switch (step.type) {
     case 'navigate': {
       await page.goto(step.url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
@@ -598,8 +616,9 @@ async function executeStep(
         step.source.field === 'tags' &&
         (step.source.transform?.tagMode === 'enter' || step.source.transform?.tagMode === 'space')
       ) {
+        const entry = requireDatasetForStep(dataset);
         const prefix = step.source.transform?.hashtagPrefix;
-        const tags = dataset.tags.map((t) => (prefix ? (t.startsWith('#') ? t : '#' + t) : t.replace(/^#/, '')));
+        const tags = entry.tags.map((t) => (prefix ? (t.startsWith('#') ? t : '#' + t) : t.replace(/^#/, '')));
         await typeTags(page, step.target, tags, step.source.transform!.tagMode!, ctx.stepTimeout);
         return;
       }

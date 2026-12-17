@@ -86,7 +86,7 @@ function requireLogin(siteId: string, loginId?: string): SiteLogin {
  * Validierung, Live-Updates, Interaktionen und Historie bleiben identisch.
  */
 async function executeDatasetRun(
-  dataset: Dataset,
+  dataset: Dataset | null,
   siteId: string,
   flowId: string,
   opts?: RunFlowOptions,
@@ -258,7 +258,7 @@ export const apiImpl = {
 
   async createForm(input: { name: string; description?: string; fields: FormFieldDef[] }): Promise<FormTemplate> {
     if (!input.name?.trim()) throw new Error('Das Formular braucht einen Namen.');
-    if (!input.fields || input.fields.length === 0) throw new Error('Das Formular braucht mindestens ein Feld.');
+    if (!Array.isArray(input.fields)) throw new Error('Das Formular braucht eine gültige Feldliste (leer ist erlaubt).');
     const now = new Date().toISOString();
     const form: FormTemplate = {
       id: newId(),
@@ -435,12 +435,13 @@ export const apiImpl = {
 
   // ---- Ausführen ----
   async runFlow(
-    datasetId: string,
+    datasetId: string | null | undefined,
     siteId: string,
     flowId: string,
     opts?: RunFlowOptions,
   ): Promise<PublishRun> {
-    const dataset = requireDataset(datasetId);
+    const normalizedDatasetId = typeof datasetId === 'string' && datasetId.trim() ? datasetId.trim() : null;
+    const dataset = normalizedDatasetId ? requireDataset(normalizedDatasetId) : null;
     return executeDatasetRun(dataset, siteId, flowId, opts);
   },
 

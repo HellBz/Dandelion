@@ -845,7 +845,13 @@ export function EntryForm(props: { form: FormTemplate; dataset: Dataset; onSaved
       })}
 
       <div className="flex-center gap-8 mt-16 wrap">
-        <button type="button" className="btn primary" onClick={handleSave} disabled={!hasUnsavedChanges || saving}>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={handleSave}
+          disabled={(form.fields.length > 0 && !hasUnsavedChanges) || saving}
+          title={form.fields.length > 0 && !hasUnsavedChanges && !saving ? t('entryForm.saveNoChanges') : undefined}
+        >
           {saving && <Spinner />}
           {saving ? 'Speichere…' : t('entryForm.save')}
         </button>

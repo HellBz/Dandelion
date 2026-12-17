@@ -283,8 +283,10 @@ export interface StepLogEntry {
 
 export interface PublishRun {
   id: string;
-  datasetId: string;
-  datasetTitle: string;
+  /** Fehlt bei bewusst eintragslosen Läufen (reine Klick-/Check-in-Abläufe) */
+  datasetId?: string;
+  /** Fehlt bei bewusst eintragslosen Läufen */
+  datasetTitle?: string;
   siteId: string;
   siteName: string;
   flowId: string;
@@ -498,8 +500,8 @@ export interface MultiFileApi {
   // Element-Picker: öffnet Browser, Nutzer klickt ein Element, Ref kommt zurück
   pickElement(siteId: string, url: string, loginId?: string): Promise<ElementRef | null>;
 
-  // Ausführen
-  runFlow(datasetId: string, siteId: string, flowId: string, opts?: RunFlowOptions): Promise<PublishRun>;
+  // Ausführen — datasetId darf null/undefined sein für reine Abläufe ohne Eintragsdaten
+  runFlow(datasetId: string | null | undefined, siteId: string, flowId: string, opts?: RunFlowOptions): Promise<PublishRun>;
   abortRun(runId: string): Promise<void>;
 
   // Historie

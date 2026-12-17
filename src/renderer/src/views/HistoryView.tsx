@@ -273,7 +273,7 @@ export function HistoryView(_props: ViewProps) {
                       style={{ cursor: 'pointer' }}
                     >
                       <td className="mono">{new Date(run.startedAt).toLocaleString(currentLocale())}</td>
-                      <td>{run.datasetTitle}</td>
+                      <td>{run.datasetTitle ?? t('settings.scheduler.noDataset')}</td>
                       <td>
                         {run.siteName} — {run.flowName}
                         {run.loginName && (
@@ -427,7 +427,7 @@ export function HistoryView(_props: ViewProps) {
       {runToDelete && (
         <ConfirmDialog
           title={t('history.delete.title')}
-          message={t('confirm.deleteRun', { title: runToDelete.datasetTitle, site: runToDelete.siteName })}
+          message={t('confirm.deleteRun', { title: runToDelete.datasetTitle ?? t('settings.scheduler.noDataset'), site: runToDelete.siteName })}
           confirmLabel={deleteBusy ? t('common.deleting') : t('common.delete')}
           danger
           onConfirm={() => void confirmDeleteRun()}

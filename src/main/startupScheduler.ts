@@ -15,10 +15,8 @@ import { enqueuePublishTask, resolveLoginPlan, type PublishLoginOptions } from '
  */
 
 export const STARTUP_RUN_DELAY_MS = 10_000;
-export const STARTUP_EMPTY_DATASET_ID = 'scheduler-no-dataset';
-
 export type StartupRunExecutor = (
-  dataset: Dataset,
+  dataset: Dataset | null,
   siteId: string,
   flowId: string,
   opts?: RunFlowOptions,
@@ -48,25 +46,8 @@ export interface StartupRunSummary {
 let startupTimer: NodeJS.Timeout | null = null;
 let startupExecutionActive = false;
 
-function emptyDataset(): Dataset {
-  const now = new Date().toISOString();
-  return {
-    id: STARTUP_EMPTY_DATASET_ID,
-    // Neutraler Platzhalter statt eines erfundenen Eintrags — der Verlauf
-    // zeigt dadurch klar, dass der Ablauf bewusst ohne Eintragsdaten lief.
-    title: '—',
-    description: '',
-    shortDescription: '',
-    tags: [],
-    files: [],
-    customFields: {},
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-function datasetForJob(job: SchedulerJob): Dataset {
-  if (!job.datasetId) return emptyDataset();
+function datasetForJob(job: SchedulerJob): Dataset | null {
+  if (!job.datasetId) return null;
   const dataset = storage.getDataset(job.datasetId);
   if (!dataset) throw new Error(`Eintrag des Zeitplan-Jobs nicht gefunden: ${job.datasetId}`);
   return dataset;

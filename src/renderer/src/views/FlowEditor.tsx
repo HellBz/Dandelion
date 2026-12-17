@@ -19,6 +19,7 @@ import { staticT as t, staticTp, useI18n, currentLocale } from '../i18n';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
 import { describeStep, stepTypeHint, stepTypeLabel } from '../stepUtils';
+import { stepUsesDataset } from '@shared/flowUtils';
 import { recorderEventsToSteps } from './recorderConvert';
 
 /**
@@ -1505,12 +1506,14 @@ function RecorderPanel(props: {
 
 interface ActiveRunFilter {
   id?: string;
-  datasetId: string;
+  datasetId?: string;
   siteId: string;
   flowId: string;
   loginId?: string;
   notBeforeMs: number;
 }
+
+const NO_DATASET_VALUE = '__multifile_no_dataset__';
 
 function TestRunSection(props: {
   open: boolean;
@@ -1518,6 +1521,7 @@ function TestRunSection(props: {
   datasets: Dataset[];
   siteId: string;
   flowId: string;
+  steps: Step[];
   loginId?: string;
   flowAutoSubmit: boolean;
   flowSaving: boolean;
@@ -1526,7 +1530,9 @@ function TestRunSection(props: {
   onBusyChange: (busy: boolean) => void;
 }) {
   const { t, tp, locale } = useI18n();
-  const [selectedDatasetId, setSelectedDatasetId] = useState('');
+  // null = Auswahl wurde noch nicht initialisiert; NO_DATASET_VALUE ist eine
+  // bewusste Nutzerwahl und darf durch späteres Nachladen nicht überschrieben werden.
+  const [selectedDatasetId, setSelectedDatasetId] = useState<string | null>(null);
   const [autoSubmit, setAutoSubmit] = useState(props.flowAutoSubmit);
   const [run, setRun] = useState<PublishRun | null>(null);
   const [starting, setStarting] = useState(false);
@@ -1536,6 +1542,7 @@ function TestRunSection(props: {
   const startingRef = useRef(false);
   const abortingRef = useRef(false);
   const logRef = useRef<HTMLDivElement | null>(null);
+  const runPanelRef = useRef<HTMLDivElement | null>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -1551,14 +1558,13 @@ function TestRunSection(props: {
   }, [props.flowAutoSubmit, props.flowId]);
 
   useEffect(() => {
-    if (props.datasets.length === 0) {
-      setSelectedDatasetId('');
-      return;
-    }
-    if (!props.datasets.some((d) => d.id === selectedDatasetId)) {
-      setSelectedDatasetId(props.datasets[0].id);
-    }
-  }, [props.datasets, selectedDatasetId]);
+    setSelectedDatasetId((current) => {
+      if (props.datasets.length === 0) return NO_DATASET_VALUE;
+      if (current === NO_DATASET_VALUE) return current;
+      if (current && props.datasets.some((dataset) => dataset.id === current)) return current;
+      return props.datasets[0].id;
+    });
+  }, [props.datasets]);
 
   useEffect(() => {
     const off = window.multifile.onRunUpdate((incoming) => {
@@ -1568,7 +1574,7 @@ function TestRunSection(props: {
       const matchesKnownId = !!filter.id && incoming.id === filter.id;
       const matchesCandidate =
         !filter.id &&
-        incoming.datasetId === filter.datasetId &&
+        (incoming.datasetId ?? undefined) === filter.datasetId &&
         incoming.siteId === filter.siteId &&
         incoming.flowId === filter.flowId &&
         (!filter.loginId || incoming.loginId === filter.loginId) &&
@@ -1597,12 +1603,41 @@ function TestRunSection(props: {
     return () => props.onBusyChange(false);
   }, [props.onBusyChange]);
 
+  useEffect(() => {
+    if (!starting && !run && !runError) return;
+    const timer = window.setTimeout(() => {
+      runPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 70);
+    return () => window.clearTimeout(timer);
+  }, [starting, run?.id, runError]);
+
+  // Solange der Initialisierungs-Effekt noch nicht gelaufen ist, bereits die
+  // sichtbar sinnvolle Auswahl verwenden (erster Eintrag bzw. „ohne Eintrag“).
+  const effectiveSelectedDatasetId =
+    selectedDatasetId ?? (props.datasets.length > 0 ? props.datasets[0].id : NO_DATASET_VALUE);
+  const realSelectedDatasetId =
+    effectiveSelectedDatasetId !== NO_DATASET_VALUE ? effectiveSelectedDatasetId : null;
+  const firstDatasetStepIndex = props.steps.findIndex((step) => !step.disabled && stepUsesDataset(step));
+  const datasetMissingForFlow = !realSelectedDatasetId && firstDatasetStepIndex >= 0;
+
   const startRun = async () => {
-    if (!selectedDatasetId || startingRef.current || active || props.flowSaving || props.recording) return;
+    if (startingRef.current || active) return;
+
+    if (props.flowSaving || props.recording) {
+      setRunError(props.flowSaving ? t('flowEditor.test.flowSaving') : t('flowEditor.test.noWhileRecording'));
+      return;
+    }
+    if (datasetMissingForFlow) {
+      // Nicht stumm bleiben: Der Grund steht sofort im Panel. Die Engine
+      // liefert dieselbe klare Fehlermeldung auch bei direkten API-Läufen.
+      setRun(null);
+      setRunError(t('flowEditor.test.datasetRequired', { number: firstDatasetStepIndex + 1 }));
+      return;
+    }
 
     startingRef.current = true;
     runFilter.current = {
-      datasetId: selectedDatasetId,
+      datasetId: realSelectedDatasetId ?? undefined,
       siteId: props.siteId,
       flowId: props.flowId,
       loginId: props.loginId,
@@ -1613,7 +1648,7 @@ function TestRunSection(props: {
     setStarting(true);
 
     try {
-      const result = await window.multifile.runFlow(selectedDatasetId, props.siteId, props.flowId, {
+      const result = await window.multifile.runFlow(realSelectedDatasetId, props.siteId, props.flowId, {
         autoSubmit,
         keepOpen: true,
         loginId: props.loginId,
@@ -1645,7 +1680,18 @@ function TestRunSection(props: {
   };
 
   const status = run ? runStatusMeta(run.status) : starting ? { label: t('status.starting'), color: 'blue' as const } : null;
-  const selectedDataset = props.datasets.find((d) => d.id === selectedDatasetId);
+  const selectedDataset = realSelectedDatasetId
+    ? props.datasets.find((dataset) => dataset.id === realSelectedDatasetId)
+    : undefined;
+  const selectValue = effectiveSelectedDatasetId;
+  const startDisabled = starting || active || props.flowSaving || props.recording;
+  const startTitle = props.flowSaving
+    ? t('flowEditor.test.flowSavingTitle')
+    : props.recording
+      ? t('flowEditor.test.noWhileRecordingTitle')
+      : datasetMissingForFlow
+        ? t('flowEditor.test.datasetRequired', { number: firstDatasetStepIndex + 1 })
+        : undefined;
 
   return (
     <div className="card">
@@ -1670,144 +1716,151 @@ function TestRunSection(props: {
 
       {props.open && (
         <div className="mt-16">
-          {props.datasets.length === 0 ? (
-            <EmptyState
-              icon="□"
-              title={t('flowEditor.test.noEntries.title')}
-              text={t('flowEditor.test.noEntries.text')}
-              action={
-                <button className="btn primary" onClick={props.onOpenDatasets}>
-                  {t('flowEditor.test.openForms')}</button>
-              }
-            />
-          ) : (
-            <>
-              <div className="form-row">
-                <Field label={t('flowEditor.test.chooseEntry')}>
-                  <select
-                    className="select"
-                    value={selectedDatasetId}
-                    onChange={(e) => setSelectedDatasetId(e.target.value)}
-                    disabled={starting || active}
-                  >
-                    {props.datasets.map((dataset) => (
-                      <option key={dataset.id} value={dataset.id}>
-                        {dataset.title || t('common.noTitle')} ({staticTp('count.file', dataset.files.length)})
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label={t('flowEditor.test.autoSubmit')}>
-                  <CheckRow
-                    checked={autoSubmit}
-                    onChange={setAutoSubmit}
-                    label={t('flowEditor.test.autoSubmit.click')}
-                    hint={t('flowEditor.test.autoSubmit.hint')}
-                    disabled={starting || active}
-                  />
-                </Field>
-              </div>
+          <div className="form-row">
+            <Field label={t('flowEditor.test.chooseEntry')}>
+              <select
+                className="select"
+                value={selectValue}
+                onChange={(e) => setSelectedDatasetId(e.target.value)}
+                disabled={starting || active}
+              >
+                <option value={NO_DATASET_VALUE}>{t('flowEditor.test.noEntry')}</option>
+                {props.datasets.map((dataset) => (
+                  <option key={dataset.id} value={dataset.id}>
+                    {dataset.title || t('common.noTitle')} ({staticTp('count.file', dataset.files.length)})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t('flowEditor.test.autoSubmit')}>
+              <CheckRow
+                checked={autoSubmit}
+                onChange={setAutoSubmit}
+                label={t('flowEditor.test.autoSubmit.click')}
+                hint={t('flowEditor.test.autoSubmit.hint')}
+                disabled={starting || active}
+              />
+            </Field>
+          </div>
 
-              {selectedDataset && (
-                <div className="faint mb-8">
-                  {t('flowEditor.test.chosen', {
-                    title: selectedDataset.title || t('common.noTitle'),
-                    tags: staticTp('count.tag', selectedDataset.tags.length),
-                    files: staticTp('count.file', selectedDataset.files.length),
-                  })}
-                </div>
-              )}
-
-              <div className="flex gap-8 wrap mb-16">
-                <button
-                  className="btn primary"
-                  onClick={() => void startRun()}
-                  disabled={!selectedDatasetId || starting || active || props.flowSaving || props.recording}
-                  title={
-                    props.flowSaving
-                      ? t('flowEditor.test.flowSavingTitle')
-                      : props.recording
-                        ? t('flowEditor.test.noWhileRecordingTitle')
-                        : undefined
-                  }
-                >
-                  {starting && !run ? (
-                    <>
-                      <Spinner /> {t('flowEditor.test.starting')}</>
-                  ) : active ? (
-                    <>
-                      <Spinner /> {t('flowEditor.test.running')}</>
-                  ) : (
-                    t('flowEditor.test.start')
-                  )}
+          {props.datasets.length === 0 && (
+            <div className="notice-box info mb-8" role="note">
+              <div>{t('flowEditor.test.noEntries.text')}</div>
+              <div className="mt-8">
+                <button type="button" className="btn small" onClick={props.onOpenDatasets}>
+                  {t('flowEditor.test.openForms')}
                 </button>
-                {run && active && (
-                  <button className="btn danger" onClick={() => void abort()} disabled={aborting}>
-                    {aborting ? (
-                      <>
-                        <Spinner /> {t('flowEditor.test.aborting')}</>
-                    ) : (
-                      t('flowEditor.test.abort')
-                    )}
-                  </button>
+              </div>
+            </div>
+          )}
+
+          {selectedDataset && (
+            <div className="faint mb-8">
+              {t('flowEditor.test.chosen', {
+                title: selectedDataset.title || t('common.noTitle'),
+                tags: staticTp('count.tag', selectedDataset.tags.length),
+                files: staticTp('count.file', selectedDataset.files.length),
+              })}
+            </div>
+          )}
+
+          {!realSelectedDatasetId && (
+            <div className={`notice-box ${datasetMissingForFlow ? 'warning' : 'info'} mb-8`} role="note">
+              {datasetMissingForFlow
+                ? t('flowEditor.test.datasetRequired', { number: firstDatasetStepIndex + 1 })
+                : t('flowEditor.test.noEntryHint')}
+            </div>
+          )}
+
+          <div className="flex gap-8 wrap mb-16">
+            <button
+              className="btn primary"
+              onClick={() => void startRun()}
+              disabled={startDisabled}
+              title={startTitle}
+            >
+              {starting && !run ? (
+                <>
+                  <Spinner /> {t('flowEditor.test.starting')}
+                </>
+              ) : active ? (
+                <>
+                  <Spinner /> {t('flowEditor.test.running')}
+                </>
+              ) : (
+                t('flowEditor.test.start')
+              )}
+            </button>
+            {run && active && (
+              <button className="btn danger" onClick={() => void abort()} disabled={aborting}>
+                {aborting ? (
+                  <>
+                    <Spinner /> {t('flowEditor.test.aborting')}
+                  </>
+                ) : (
+                  t('flowEditor.test.abort')
+                )}
+              </button>
+            )}
+          </div>
+
+          {props.flowSaving && <div className="faint mb-8">{t('flowEditor.test.flowSaving')}</div>}
+          {props.recording && <div className="faint mb-8">{t('flowEditor.test.noWhileRecording')}</div>}
+
+          {runError && <ErrorBox message={runError} onClose={() => setRunError(null)} />}
+          {run?.errorMessage && <ErrorBox message={run.errorMessage} />}
+
+          {(starting || run) && (
+            <div ref={runPanelRef}>
+              <div className="flex gap-8 wrap mb-8 flex-center">
+                <Badge color={status?.color}>{status?.label}</Badge>
+                {run ? (
+                  <span className="faint">
+                    {t('flowEditor.test.runStarted', {
+                      id: run.id.slice(0, 8),
+                      date: new Date(run.startedAt).toLocaleString(currentLocale()),
+                    })}
+                  </span>
+                ) : (
+                  <span className="faint flex-center gap-8">
+                    <Spinner /> {t('flowEditor.test.startingHint')}
+                  </span>
+                )}
+              </div>
+              <div className="log-view" ref={logRef}>
+                {!run || run.log.length === 0 ? (
+                  <div className="log-line info">
+                    <span className="msg">{run ? t('flowEditor.test.noLogs') : t('flowEditor.test.startingHint')}</span>
+                  </div>
+                ) : (
+                  run.log.map((entry, index) => {
+                    const stepLabel = entry.stepIndex >= 0 ? t('common.stepNumber', { number: entry.stepIndex + 1 }) : t('common.start');
+                    return (
+                      <div className={`log-line ${entry.status}`} key={`${entry.at}-${entry.stepId}-${index}`}>
+                        <span className="time">{formatTime(entry.at)}</span>
+                        <span className="fe-log-meta">{stepLabel}</span>
+                        <span className="msg">
+                          {entry.message ?? stepTypeLabel(entry.stepType, t)}
+                          {entry.durationMs !== undefined && <span className="faint"> · {entry.durationMs} ms</span>}
+                        </span>
+                      </div>
+                    );
+                  })
                 )}
               </div>
 
-              {props.flowSaving && (
-                <div className="faint mb-8">{t('flowEditor.test.flowSaving')}</div>
-              )}
-              {props.recording && (
-                <div className="faint mb-8">{t('flowEditor.test.noWhileRecording')}</div>
-              )}
-
-              {runError && <ErrorBox message={runError} onClose={() => setRunError(null)} />}
-
-              {run?.errorMessage && <ErrorBox message={run.errorMessage} />}
-
-              {run && (
-                <>
-                  <div className="flex gap-8 wrap mb-8">
-                    <Badge color={status?.color}>{status?.label}</Badge>
-                    <span className="faint">
-                      Lauf {run.id.slice(0, 8)} · gestartet {new Date(run.startedAt).toLocaleString(currentLocale())}
-                    </span>
-                  </div>
-                  <div className="log-view" ref={logRef}>
-                    {run.log.length === 0 ? (
-                      <div className="log-line info">
-                        <span className="msg">{t('flowEditor.test.noLogs')}</span>
-                      </div>
-                    ) : (
-                      run.log.map((entry, index) => {
-                        const stepLabel = entry.stepIndex >= 0 ? t('common.stepNumber', { number: entry.stepIndex + 1 }) : t('common.start');
-                        return (
-                          <div className={`log-line ${entry.status}`} key={`${entry.at}-${entry.stepId}-${index}`}>
-                            <span className="time">{formatTime(entry.at)}</span>
-                            <span className="fe-log-meta">{stepLabel}</span>
-                            <span className="msg">
-                              {entry.message ?? stepTypeLabel(entry.stepType, t)}
-                              {entry.durationMs !== undefined && <span className="faint"> · {entry.durationMs} ms</span>}
-                            </span>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  {Object.keys(run.captured).length > 0 && (
-                    <div className="mt-8">
-                      <div className="faint mb-8">{t('flowEditor.test.captured')}</div>
-                      {Object.entries(run.captured).map(([key, value]) => (
-                        <div className="file-pill mb-8" key={key} style={{ marginRight: 6 }}>
-                          <span className="kind">{key}</span>
-                          <span className="mono fe-captured-value">{value}</span>
-                        </div>
-                      ))}
+              {run && Object.keys(run.captured).length > 0 && (
+                <div className="mt-8">
+                  <div className="faint mb-8">{t('flowEditor.test.captured')}</div>
+                  {Object.entries(run.captured).map(([key, value]) => (
+                    <div className="file-pill mb-8" key={key} style={{ marginRight: 6 }}>
+                      <span className="kind">{key}</span>
+                      <span className="mono fe-captured-value">{value}</span>
                     </div>
-                  )}
-                </>
+                  ))}
+                </div>
               )}
-            </>
+            </div>
           )}
         </div>
       )}
@@ -2462,6 +2515,7 @@ export function FlowEditor(props: ViewProps & { siteId: string; flowId: string }
           datasets={datasets}
           siteId={siteId}
           flowId={flowId}
+          steps={flow.steps}
           loginId={selectedLoginId || undefined}
           flowAutoSubmit={flow.autoSubmit}
           flowSaving={savingFlow}

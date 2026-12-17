@@ -246,7 +246,7 @@ export function Dashboard({ nav }: ViewProps) {
                       <span className="mono faint">
                         {new Date(run.startedAt).toLocaleString(currentLocale())}
                       </span>
-                      <strong>{run.datasetTitle}</strong>
+                      <strong>{run.datasetTitle ?? t('settings.scheduler.noDataset')}</strong>
                     </div>
                     <div className="faint">
                       {run.siteName} — {run.flowName}

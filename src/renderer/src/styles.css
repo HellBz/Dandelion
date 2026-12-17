@@ -138,6 +138,21 @@ h3.section-title {
 .faint { color: var(--text-faint); font-size: 12px; }
 .mono { font-family: var(--mono); font-size: 12px; }
 
+.notice-box {
+  border: 1px solid var(--accent-border);
+  background: var(--accent-dim);
+  color: var(--text-dim);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  font-size: 12px;
+}
+.notice-box.warning {
+  border-color: var(--amber-border);
+  background: var(--amber-dim);
+  color: var(--amber);
+}
+.notice-box.info { border-color: var(--accent-border); background: var(--accent-dim); }
+
 /* ---------- Cards ---------- */
 .card {
   background: var(--bg-raised);
