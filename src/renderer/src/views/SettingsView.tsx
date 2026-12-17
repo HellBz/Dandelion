@@ -566,6 +566,22 @@ export function SettingsView({ nav: _nav }: ViewProps) {
         </div>
       </div>
 
+      {/* -------------------------------------------------- Hintergrundbetrieb (Tray) */}
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <div className="card-title">{t('settings.tray.title')}</div>
+            <div className="card-meta">{t('settings.tray.subtitle')}</div>
+          </div>
+          <Toggle
+            label={t('settings.tray.enable')}
+            checked={settings.closeToTray}
+            disabled={saving}
+            onChange={(on) => void apply({ closeToTray: on })}
+          />
+        </div>
+      </div>
+
       {confirmRegenerate && (
         <ConfirmDialog
           title={t('confirm.regenerateApiKey.title')}

@@ -61,7 +61,7 @@ Priorität: funktionale, einfach bedienbare App. Nicht übers Ziel hinausschieß
 - [ ] Run-IDs in der publish-Antwort der API (flowRunner-Hook)
 - [ ] MCP SSE-Stream (derzeit nur POST/JSON, spec-konform)
 - [ ] Slicer-Anbindung (3MF automatisch aus Creality Print/Orca uebernehmen)
-- [ ] Vollstaendige i18n der UI (derzeit deutsch-only)
+- [x] Vollstaendige i18n der UI — 20 Sprachen, eigene Sprachpakete importierbar
 - [ ] Echte Fotos im Test-Datensatz ersetzen (derzeit Platzhalter-PNGs)
 
 ### WICHTIGE FALLSTRICKE (hinterlassene Erkenntnisse)
@@ -72,7 +72,38 @@ Priorität: funktionale, einfach bedienbare App. Nicht übers Ziel hinausschieß
 - Absende-Klicks brauchen isSubmit: true, sonst greift die Sicherheits-Pause nicht
 
 
-## FEATURE-SPEZIFIKATION: MULTI-LOGIN-SYSTEM (Stefans Auftrag, Prio 1 naechste Iteration)
+
+## UMSETZUNGSSTAND 2026-12-17 (Autonomie-Tag)
+
+### Zusaetzlich fertig und live verifiziert
+- [x] Zeitplan-Uhrzeiten: daily/weekly/interval mit exakter Timer-Engine, naechster-Lauf-Anzeige,
+      kein Nachholen verpasster Laeufe, 27/27 Timer-Tests + 24/24 Scheduler-Tests gruen
+- [x] Leere Formulare erlaubt, eintragslose Testlaeufe („Kein Eintrag") fuer reine Klick-Ablaeufe
+- [x] Creality-Check-in-Ablauf gehärtet gegen die echte Seite: korrekte Selektoren (button.sign-in-btn),
+      Cookie-Banner/Glueckwunsch-Dialog optional, bereits-eingecheckt als Skip statt Fehler
+- [x] Echter Check-in automatisiert: Serie 174→175 bei user3250256259, kein Captcha
+- [x] 23-Schritte-Upload erneut live verifiziert: 23/23 gruen, Absende-Pause erreicht, nichts publiziert
+- [x] END-TO-END in der installierten App: Timer feuerte exakt zur eingestellten Zeit,
+      alle 8 Logins seriell in 2,5 Minuten eingecheckt, 0 Fehler
+- [x] Windows-Autostart aktiviert (Registry electron.app.MultiPublish)
+- [x] Produktiv-Job: taeglich 09:00 Check-in fuer alle Logins — laeuft ab morgen vollautomatisch
+- [x] Optionale Schritte bekommen max. 4s Timeout (Serienlaeufe haengen nicht an erwarteten Skips)
+- [x] Optionale-Schritte-Optimierung: Replik-Regression 3/3 gruen danach
+- [x] ANLEITUNG.md komplett auf MultiPublish-Stand
+- [x] Installer hash-verifiziert installiert (Silent-NSIS haengt auf diesem System — Direktkopie win-unpacked ist der verlaessliche Weg)
+
+### Noch offen
+- [ ] GitHub-Repo umbenennen HellBz/MultiFile -> HellBz/MultiPublish — ein Klick in den Repo-Settings
+      (https://github.com/HellBz/MultiFile/settings) oder gh auth login + gh repo rename.
+      GitHub leitet alte URLs automatisch um, daher unkritisch.
+- [ ] Auto-Erkennung von Formularfeldern auf Seiten (Vision)
+- [ ] Run-IDs in der publish-Antwort der API
+- [ ] MCP SSE-Stream
+- [ ] Slicer-Anbindung
+- [ ] Echte Fotos im Test-Datensatz
+- [ ] Login-Dublette user7860946679 aufraeumen (beide Profile existieren, harmlos — Stefans Entscheid)
+
+## FEATURE-SPEZIFIKATION: MULTI-LOGIN-SYSTEM — ✅ UMGESETZT (Referenz-Doku)
 
 ### Vision (Stefans eigene Worte, sinngemaess)
 - Pro Seite (z. B. Creality Cloud) mehrere benannte Logins/Accounts statt nur einer Session.
@@ -97,7 +128,7 @@ Priorität: funktionale, einfach bedienbare App. Nicht übers Ziel hinausschieß
 11. Tests: Replik-Test um Login-Wechsel erweitern (zwei Logins, gleiche Seite, getrennte Cookies nachweisen — z. B. Replik setzt Session-Cookie je Profil und zeigt ihn an).
 
 
-## FEATURE-SPEZIFIKATION: AUTOSTART-SCHEDULER (Stefans Auftrag, Prio 2 — nach Multi-Login)
+## FEATURE-SPEZIFIKATION: AUTOSTART-SCHEDULER — ✅ UMGESETZT (Referenz-Doku)
 
 ### Vision
 - App startet mit Windows (Autostart-Toggle in Einstellungen).
@@ -113,7 +144,7 @@ Priorität: funktionale, einfach bedienbare App. Nicht übers Ziel hinausschieß
 6. Tests: LoginItemSettings mockbar/testbar, Startup-Run-Queue gegen Replik.
 
 
-## FEATURE-SPEZIFIKATION: ZEITPLAN-UHRZEITEN (Stefans Auftrag, Prio 3 — nach leere Formulare/eintragslose Laeufe)
+## FEATURE-SPEZIFIKATION: ZEITPLAN-UHRZEITEN — ✅ UMGESETZT (Referenz-Doku)
 
 ### Vision
 Das Programm laeuft fast autonom: Es ueberwacht selbst die Uhrzeit und startet Ablaeufe zu festgelegten Zeiten — z. B. taeglich 09:00 Check-in auf allen Accounts. Kombiniert mit Windows-Autostart + Headless laeuft alles ohne ein einziges sichtbares Fenster.

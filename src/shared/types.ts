@@ -333,6 +333,8 @@ export interface AppSettings {
   mcpPort: number;
   /** Browser für Veröffentlichungs-Läufe unsichtbar (headless) starten */
   headless: boolean;
+  /** Beim Schließen des Fensters im System-Tray weiterlaufen statt zu beenden */
+  closeToTray: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -342,6 +344,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mcpEnabled: false,
   mcpPort: 4174,
   headless: false,
+  closeToTray: true,
 };
 
 /** Laufzeit-Status eines der beiden lokalen Server */

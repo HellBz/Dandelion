@@ -1,8 +1,13 @@
 import { app, BrowserWindow, Menu, shell } from 'electron';
 import * as path from 'path';
 import { migrateLegacyUserData } from './userDataMigration';
+import { destroyTray, initTray, wireCloseToTray } from './tray';
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL;
+
+// Wird in startApp mit dem echten Settings-Zugriff verdrahtet — bis dahin
+// konservativ „kein Close-to-Tray", damit die Migration nie blockiert wird.
+let closeToTrayCheck: () => boolean = () => false;
 
 function createWindow(): void {
   // Kein Standard-Menü (File/Edit/View/…) — die App führt sich selbst.
@@ -23,6 +28,8 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+
+  wireCloseToTray(win, () => closeToTrayCheck());
 
   // Keine neuen Fenster aus dem Renderer — externe Links ins System-Browserfenster
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -53,16 +60,27 @@ async function startApp(): Promise<void> {
     { initServerManager, shutdownServers },
     { sessionManager },
     { scheduleStartupJobs, startTimedScheduler, stopTimedScheduler },
+    { loadSettings },
   ] = await Promise.all([
     import('./api'),
     import('./server/serverManager'),
     import('./browser/sessionManager'),
     import('./startupScheduler'),
+    import('./server/settings'),
   ]);
+
+  closeToTrayCheck = () => {
+    try {
+      return loadSettings().closeToTray;
+    } catch {
+      return false;
+    }
+  };
 
   shutdownRuntime = () => {
     // Keine neuen zeitgesteuerten Läufe mehr während des Shutdowns auslösen
     stopTimedScheduler();
+    destroyTray();
     // Browser-Kontexte sauber schließen, damit Profile konsistent bleiben
     void sessionManager.closeAll();
     // Lokale Server sauber stoppen (Ports freigeben)
@@ -72,6 +90,7 @@ async function startApp(): Promise<void> {
   registerIpc();
   // Lokale API + MCP-Server gemäß den Einstellungen starten (falls aktiviert)
   initServerManager();
+  void initTray();
   createWindow();
   // Startup-Jobs erst nach Fenster/Server-Initialisierung verzögert einreihen;
   // die Timer-Engine plant daily/weekly/interval unabhängig davon exakt neu.
@@ -83,11 +102,28 @@ async function startApp(): Promise<void> {
   });
 }
 
-app.whenReady().then(() => {
-  startApp().catch((err) => {
-    console.error('App-Start fehlgeschlagen:', err);
+// Einzelinstanz: Durch den Tray-Betrieb läuft die App oft unsichtbar weiter —
+// ein erneuter Klick aufs Icon darf keine zweite Instanz mit zweiter
+// Timer-Engine starten (sonst feuern Zeitplan-Jobs doppelt).
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) return;
+    if (!win.isVisible()) win.show();
+    if (win.isMinimized()) win.restore();
+    win.focus();
   });
-});
+
+  app.whenReady().then(() => {
+    startApp().catch((err) => {
+      console.error('App-Start fehlgeschlagen:', err);
+    });
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

@@ -33,6 +33,7 @@ function normalize(raw: Partial<AppSettings> | undefined): AppSettings {
     mcpEnabled: r.mcpEnabled === true,
     mcpPort: sanitizePort(r.mcpPort, DEFAULT_SETTINGS.mcpPort),
     headless: r.headless === true,
+    closeToTray: r.closeToTray !== false,
   };
 }
 

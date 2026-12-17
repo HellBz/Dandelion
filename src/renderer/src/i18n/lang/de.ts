@@ -617,6 +617,9 @@ const de = {
   'settings.headless.title': 'Browser im Hintergrund ausführen (unsichtbar)',
   'settings.headless.subtitle': 'Veröffentlichungs-Läufe starten Chrome ohne sichtbares Fenster (headless). Logins, Uploads und Sessions funktionieren weiterhin — dasselbe Profil, nur unsichtbar.',
   'settings.headless.enable': 'Browser im Hintergrund ausführen',
+  'settings.tray.title': 'Im Hintergrund weiterlaufen (System-Tray)',
+  'settings.tray.subtitle': 'Beim Schließen des Fensters beendet sich die App nicht, sondern läuft unsichtbar im System-Tray weiter — Zeitpläne und Check-ins laufen zuverlässig weiter. Beenden jederzeit über das Tray-Menü.',
+  'settings.tray.enable': 'Beim Schließen im Hintergrund weiterlaufen',
   'settings.headless.notesTitle': 'Hinweise:',
   'settings.headless.notes': 'Der unsichtbare Modus greift nur, wenn der Browser der Seite nicht bereits geöffnet ist. Login öffnen, Aufzeichnen und der Element-Picker nutzen weiterhin den sichtbaren Browser. Pausen-Bestätigungen und Eingabeaufforderungen erscheinen wie gehabt in der App — bei Captcha oder Kontrollbedarf empfiehlt sich, den Modus kurz zu deaktivieren.',
 
