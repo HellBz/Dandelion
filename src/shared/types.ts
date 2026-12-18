@@ -359,12 +359,70 @@ export interface RunFlowOptions {
    * Scheduler-Läufe setzen das Feld bewusst nicht — sie folgen der Einstellung.
    */
   headlessOverride?: boolean;
+  /**
+   * true = manueller Testlauf aus dem Ablauf-Editor. Testläufe lösen keine
+   * Push-Benachrichtigungen aus — benachrichtigt wird nur bei echten
+   * Veröffentlichungs-, Zeitplan- und API-Läufen.
+   */
+  isTestRun?: boolean;
 }
 
 // ---------------------------------------------------------------------------
 // Einstellungen: lokale API, MCP-Server und Browser-Ausführung.
 // Werden als settings.json im userData/data-Verzeichnis gespeichert.
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Push-Benachrichtigungen bei Lauf-Ereignissen über externe Dienste.
+// Alle drei Dienste sind unabhängig voneinander aktivierbar; aktivierte
+// Dienste werden parallel benachrichtigt. Zugangsdaten bleiben ausschließlich
+// lokal in settings.json gespeichert.
+// ---------------------------------------------------------------------------
+
+export interface TelegramNotificationSettings {
+  enabled: boolean;
+  /** Bot-Token von @BotFather, z. B. „123456:ABC-DEF…“ */
+  botToken: string;
+  /** Ziel-Chat: numerische ID oder @kanalname */
+  chatId: string;
+}
+
+export interface NtfyNotificationSettings {
+  enabled: boolean;
+  /** Server-Basis-URL ohne Pfad (Standard: https://ntfy.sh) */
+  server: string;
+  /** Frei erfundener Topic-Name, in der ntfy-App abonniert */
+  topic: string;
+  /** Optional: Zugangstoken für geschützte Server/Topics */
+  token?: string;
+}
+
+export interface DiscordNotificationSettings {
+  enabled: boolean;
+  /** Vollständige Webhook-URL des Kanals */
+  webhookUrl: string;
+}
+
+export interface NotificationSettings {
+  /** Bei fehlgeschlagenen Läufen benachrichtigen (Standard: an) */
+  onFailure: boolean;
+  /** Bei erfolgreichen Läufen benachrichtigen (Standard: aus) */
+  onSuccess: boolean;
+  telegram: TelegramNotificationSettings;
+  ntfy: NtfyNotificationSettings;
+  discord: DiscordNotificationSettings;
+}
+
+/** Dienste, für die Test-Benachrichtigungen verschickt werden können */
+export type NotificationServiceKind = 'telegram' | 'ntfy' | 'discord';
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  onFailure: true,
+  onSuccess: false,
+  telegram: { enabled: false, botToken: '', chatId: '' },
+  ntfy: { enabled: false, server: 'https://ntfy.sh', topic: '' },
+  discord: { enabled: false, webhookUrl: '' },
+};
 
 export interface AppSettings {
   /** Lokale HTTP-API aktivieren (nur localhost, x-api-key Auth) */
@@ -381,6 +439,8 @@ export interface AppSettings {
   headless: boolean;
   /** Beim Schließen des Fensters im System-Tray weiterlaufen statt zu beenden */
   closeToTray: boolean;
+  /** Push-Benachrichtigungen bei Lauf-Ereignissen */
+  notifications: NotificationSettings;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -391,6 +451,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mcpPort: 4174,
   headless: false,
   closeToTray: true,
+  notifications: DEFAULT_NOTIFICATION_SETTINGS,
 };
 
 /** Laufzeit-Status eines der beiden lokalen Server */
@@ -669,6 +730,12 @@ export interface MultiFileApi {
   updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
   regenerateApiKey(): Promise<AppSettings>;
   getServerStatus(): Promise<ServerStatus>;
+  /**
+   * Schickt eine Test-Benachrichtigung über den gewählten Dienst mit den
+   * aktuell gespeicherten Zugangsdaten. Wirft einen Fehler, wenn der Versand
+   * nicht klappt — die Oberfläche zeigt die Ursache direkt am Knopf an.
+   */
+  sendTestNotification(service: NotificationServiceKind): Promise<void>;
 
   // Windows-Autostart (Ist-Status kommt direkt vom Betriebssystem)
   getAutostartStatus(): Promise<AutostartStatus>;

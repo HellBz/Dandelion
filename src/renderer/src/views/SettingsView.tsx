@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AppSettings, AutostartStatus, CustomLanguagePackage, ServerStatus } from '@shared/types';
+import type {
+  AppSettings,
+  AutostartStatus,
+  CustomLanguagePackage,
+  NotificationServiceKind,
+  NotificationSettings,
+  ServerStatus,
+} from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, ErrorBox, Spinner, Toggle } from '../components';
 import {
@@ -80,6 +87,116 @@ function ServerStatusBadge(props: { status: { running: boolean; port: number; er
   if (status.error) return <Badge color="red">{status.error}</Badge>;
   if (status.running) return <Badge color="green">{t('settings.server.running', { port: status.port })}</Badge>;
   return <Badge color="amber">{t('settings.server.starting')}</Badge>;
+}
+
+/**
+ * Texteingabe für Einstellungen: speichert bei Enter/Blur.
+ * password=true maskiert den Inhalt (Tokens, Webhook-URLs).
+ */
+function TextSettingField(props: {
+  label: string;
+  value: string;
+  onSave: (value: string) => Promise<void>;
+  password?: boolean;
+  placeholder?: string;
+  hint?: string;
+}) {
+  const [text, setText] = useState(props.value);
+
+  useEffect(() => {
+    setText(props.value);
+  }, [props.value]);
+
+  const commit = async () => {
+    if (text.trim() !== props.value) await props.onSave(text.trim());
+  };
+
+  return (
+    <div className="field grow">
+      <label>{props.label}</label>
+      <input
+        className="input mono"
+        type={props.password ? 'password' : 'text'}
+        value={text}
+        placeholder={props.placeholder}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => void commit()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') void commit();
+        }}
+      />
+      {props.hint && <div className="hint">{props.hint}</div>}
+    </div>
+  );
+}
+
+/**
+ * „Test senden"-Knopf eines Benachrichtigungsdienstes mit direkter
+ * Erfolgs-/Fehleranzeige. Fehler kommen bewusst als Klartext aus dem
+ * Main-Prozess, damit Konfigurationsfehler sofort sichtbar sind.
+ */
+function TestNotificationButton(props: { service: NotificationServiceKind }) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; error?: string } | null>(null);
+
+  const send = async () => {
+    if (busy) return;
+    setBusy(true);
+    setResult(null);
+    try {
+      await window.multifile.sendTestNotification(props.service);
+      setResult({ ok: true });
+    } catch (err) {
+      setResult({ ok: false, error: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <span className="flex-center gap-8">
+      {result && (
+        <span className="hint" role="status" style={result.ok ? { color: 'var(--green)' } : { color: 'var(--red)' }}>
+          {result.ok
+            ? t('settings.notifications.testSuccess')
+            : t('settings.notifications.testFailed', { error: result.error ?? '' })}
+        </span>
+      )}
+      <button type="button" className="btn small" disabled={busy} onClick={() => void send()}>
+        {busy ? t('settings.notifications.testSending') : t('settings.notifications.testSend')}
+      </button>
+    </span>
+  );
+}
+
+/** Ein Dienst-Block innerhalb der Benachrichtigungs-Karte: Titelzeile mit Toggle + Test, darunter die Felder */
+function NotificationServiceSection(props: {
+  title: string;
+  service: NotificationServiceKind;
+  enableLabel: string;
+  enabled: boolean;
+  disabled?: boolean;
+  onToggle: (enabled: boolean) => Promise<void>;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="notification-service">
+      <div className="flex-center gap-8">
+        <strong className="grow">{props.title}</strong>
+        <TestNotificationButton service={props.service} />
+        <Toggle
+          label={props.enableLabel}
+          checked={props.enabled}
+          disabled={props.disabled}
+          onChange={(enabled) => void props.onToggle(enabled)}
+        />
+      </div>
+      {props.enabled && <div className="mt-8">{props.children}</div>}
+    </div>
+  );
 }
 
 /** Port-Eingabefeld: speichert bei Enter/Blur, validiert den Bereich */
@@ -186,6 +303,26 @@ export function SettingsView({ nav: _nav }: ViewProps) {
     } finally {
       setSaving(false);
     }
+  };
+
+  /**
+   * Benachrichtigungs-Teiländerung: Der lokale Stand wird um den Patch
+   * ergänzt und als vollständiges Objekt geschickt; Main mergt zusätzlich
+   * verschachtelt, damit parallele Edits nichts verlieren.
+   */
+  const applyNotifications = async (patch: Partial<NotificationSettings>) => {
+    if (!settings) return;
+    await apply({ notifications: { ...settings.notifications, ...patch } });
+  };
+
+  const applyNotificationService = async <K extends 'telegram' | 'ntfy' | 'discord'>(
+    service: K,
+    patch: Partial<NotificationSettings[K]>,
+  ) => {
+    if (!settings) return;
+    await applyNotifications({
+      [service]: { ...settings.notifications[service], ...patch },
+    } as Partial<NotificationSettings>);
   };
 
   const changeAutostart = async (enabled: boolean) => {
@@ -513,6 +650,120 @@ export function SettingsView({ nav: _nav }: ViewProps) {
             </div>
           </div>
         )}
+      </div>
+
+      {/* -------------------------------------------------- Benachrichtigungen */}
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <div className="card-title">{t('settings.notifications.title')}</div>
+            <div className="card-meta">{t('settings.notifications.subtitle')}</div>
+          </div>
+        </div>
+
+        {/* Ereignis-Auswahl: wann wird überhaupt benachrichtigt */}
+        <div className="flex wrap gap-16 mt-8">
+          <span className="flex-center gap-8">
+            <Toggle
+              label={t('settings.notifications.onFailure')}
+              checked={settings.notifications.onFailure}
+              disabled={saving}
+              onChange={(onFailure) => void applyNotifications({ onFailure })}
+            />
+            <span>{t('settings.notifications.onFailure')}</span>
+          </span>
+          <span className="flex-center gap-8">
+            <Toggle
+              label={t('settings.notifications.onSuccess')}
+              checked={settings.notifications.onSuccess}
+              disabled={saving}
+              onChange={(onSuccess) => void applyNotifications({ onSuccess })}
+            />
+            <span>{t('settings.notifications.onSuccess')}</span>
+          </span>
+        </div>
+
+        <div className="divider" />
+
+        <div className="notification-service-list">
+          <NotificationServiceSection
+            title="Telegram"
+            service="telegram"
+            enableLabel={t('settings.notifications.telegram.enable')}
+            enabled={settings.notifications.telegram.enabled}
+            disabled={saving}
+            onToggle={(enabled) => applyNotificationService('telegram', { enabled })}
+          >
+            <div className="form-row">
+              <TextSettingField
+                label={t('settings.notifications.telegram.botToken')}
+                value={settings.notifications.telegram.botToken}
+                password
+                placeholder="123456:ABC-DEF…"
+                onSave={(botToken) => applyNotificationService('telegram', { botToken })}
+              />
+              <TextSettingField
+                label={t('settings.notifications.telegram.chatId')}
+                value={settings.notifications.telegram.chatId}
+                placeholder="123456789"
+                onSave={(chatId) => applyNotificationService('telegram', { chatId })}
+              />
+            </div>
+            <div className="hint">{t('settings.notifications.telegram.hint')}</div>
+          </NotificationServiceSection>
+
+          <NotificationServiceSection
+            title="ntfy"
+            service="ntfy"
+            enableLabel={t('settings.notifications.ntfy.enable')}
+            enabled={settings.notifications.ntfy.enabled}
+            disabled={saving}
+            onToggle={(enabled) => applyNotificationService('ntfy', { enabled })}
+          >
+            <div className="form-row">
+              <TextSettingField
+                label={t('settings.notifications.ntfy.server')}
+                value={settings.notifications.ntfy.server}
+                placeholder="https://ntfy.sh"
+                onSave={(server) => applyNotificationService('ntfy', { server })}
+              />
+              <TextSettingField
+                label={t('settings.notifications.ntfy.topic')}
+                value={settings.notifications.ntfy.topic}
+                onSave={(topic) => applyNotificationService('ntfy', { topic })}
+              />
+            </div>
+            <div className="form-row">
+              <TextSettingField
+                label={t('settings.notifications.ntfy.token')}
+                value={settings.notifications.ntfy.token ?? ''}
+                password
+                onSave={(token) => applyNotificationService('ntfy', { token: token || undefined })}
+              />
+            </div>
+            <div className="hint">{t('settings.notifications.ntfy.hint')}</div>
+          </NotificationServiceSection>
+
+          <NotificationServiceSection
+            title="Discord"
+            service="discord"
+            enableLabel={t('settings.notifications.discord.enable')}
+            enabled={settings.notifications.discord.enabled}
+            disabled={saving}
+            onToggle={(enabled) => applyNotificationService('discord', { enabled })}
+          >
+            <div className="form-row">
+              <TextSettingField
+                label={t('settings.notifications.discord.webhookUrl')}
+                value={settings.notifications.discord.webhookUrl}
+                password
+                placeholder="https://discord.com/api/webhooks/…"
+                onSave={(webhookUrl) => applyNotificationService('discord', { webhookUrl })}
+              />
+            </div>
+            <div className="hint">{t('settings.notifications.discord.hint')}</div>
+          </NotificationServiceSection>
+        </div>
       </div>
 
       {/* -------------------------------------------------- Browser-Ausführung */}

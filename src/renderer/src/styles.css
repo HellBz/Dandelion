@@ -753,6 +753,21 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   user-select: all;
 }
 
+/* ---------- Benachrichtigungs-Dienste ---------- */
+.notification-service-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.notification-service {
+  padding: 10px 12px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.notification-service .form-row { margin-top: 8px; }
+.notification-service .field { margin-bottom: 0; }
+
 /* ---------- Eigene Sprachpakete ---------- */
 .language-notice {
   margin-top: 10px;

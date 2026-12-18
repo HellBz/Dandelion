@@ -38,6 +38,7 @@ var require_electron_stub = __commonJS({
   "scripts/electron-stub.js"(exports2, module2) {
     "use strict";
     var loginItemState = { openAtLogin: false };
+    var dialogState = { saveFilePath: null, openFilePaths: null };
     module2.exports = {
       app: {
         getPath: (name) => {
@@ -53,7 +54,12 @@ var require_electron_stub = __commonJS({
         }
       },
       BrowserWindow: { getAllWindows: () => [] },
-      dialog: {},
+      dialog: {
+        showSaveDialog: async (_win, _opts) => dialogState.saveFilePath ? { canceled: false, filePath: dialogState.saveFilePath } : { canceled: true, filePath: void 0 },
+        showOpenDialog: async (_win, _opts) => dialogState.openFilePaths && dialogState.openFilePaths.length > 0 ? { canceled: false, filePaths: [...dialogState.openFilePaths] } : { canceled: true, filePaths: [] }
+      },
+      /** Test-Hilfe: Dialog-Antworten setzen (null = Nutzer bricht ab) */
+      __setDialog: (patch) => Object.assign(dialogState, patch),
       ipcMain: { handle: () => void 0 },
       shell: { openPath: async () => "", openExternal: async () => void 0 }
     };
@@ -61,7 +67,7 @@ var require_electron_stub = __commonJS({
 });
 
 // src/shared/types.ts
-var BUILT_IN_LANGUAGE_CODES, DEFAULT_SETTINGS;
+var BUILT_IN_LANGUAGE_CODES, DEFAULT_NOTIFICATION_SETTINGS, DEFAULT_SETTINGS, CREATION_EXPORT_FORMAT, CREATION_EXPORT_VERSION, CREATION_EXPORT_EXTENSION;
 var init_types = __esm({
   "src/shared/types.ts"() {
     "use strict";
@@ -87,6 +93,13 @@ var init_types = __esm({
       "fi",
       "el"
     ];
+    DEFAULT_NOTIFICATION_SETTINGS = {
+      onFailure: true,
+      onSuccess: false,
+      telegram: { enabled: false, botToken: "", chatId: "" },
+      ntfy: { enabled: false, server: "https://ntfy.sh", topic: "" },
+      discord: { enabled: false, webhookUrl: "" }
+    };
     DEFAULT_SETTINGS = {
       apiEnabled: false,
       apiKey: "",
@@ -94,8 +107,12 @@ var init_types = __esm({
       mcpEnabled: false,
       mcpPort: 4174,
       headless: false,
-      closeToTray: true
+      closeToTray: true,
+      notifications: DEFAULT_NOTIFICATION_SETTINGS
     };
+    CREATION_EXPORT_FORMAT = "multipublish-export";
+    CREATION_EXPORT_VERSION = 1;
+    CREATION_EXPORT_EXTENSION = ".multipublish.json";
   }
 });
 
@@ -548,6 +565,34 @@ function sanitizePort(value, fallback) {
   if (!Number.isInteger(n) || n < 1024 || n > 65535) return fallback;
   return n;
 }
+function asString(value, fallback) {
+  return typeof value === "string" ? value : fallback;
+}
+function normalizeNotifications(raw) {
+  const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const telegram = r.telegram && typeof r.telegram === "object" ? r.telegram : void 0;
+  const ntfy = r.ntfy && typeof r.ntfy === "object" ? r.ntfy : void 0;
+  const discord = r.discord && typeof r.discord === "object" ? r.discord : void 0;
+  return {
+    onFailure: r.onFailure !== false,
+    onSuccess: r.onSuccess === true,
+    telegram: {
+      enabled: telegram?.enabled === true,
+      botToken: asString(telegram?.botToken, ""),
+      chatId: asString(telegram?.chatId, "")
+    },
+    ntfy: {
+      enabled: ntfy?.enabled === true,
+      server: asString(ntfy?.server, DEFAULT_NOTIFICATION_SETTINGS.ntfy.server) || DEFAULT_NOTIFICATION_SETTINGS.ntfy.server,
+      topic: asString(ntfy?.topic, ""),
+      token: typeof ntfy?.token === "string" && ntfy.token ? ntfy.token : void 0
+    },
+    discord: {
+      enabled: discord?.enabled === true,
+      webhookUrl: asString(discord?.webhookUrl, "")
+    }
+  };
+}
 function normalize2(raw) {
   const r = raw ?? {};
   return {
@@ -557,18 +602,19 @@ function normalize2(raw) {
     mcpEnabled: r.mcpEnabled === true,
     mcpPort: sanitizePort(r.mcpPort, DEFAULT_SETTINGS.mcpPort),
     headless: r.headless === true,
-    closeToTray: r.closeToTray !== false
+    closeToTray: r.closeToTray !== false,
+    notifications: normalizeNotifications(r.notifications)
   };
 }
 function loadSettings() {
   try {
     const file = settingsFile();
-    if (!fs2.existsSync(file)) return { ...DEFAULT_SETTINGS };
+    if (!fs2.existsSync(file)) return normalize2({});
     const raw = JSON.parse(fs2.readFileSync(file, "utf-8"));
     return normalize2(raw);
   } catch (err) {
     console.error("settings.json konnte nicht gelesen werden, verwende Standardwerte:", err);
-    return { ...DEFAULT_SETTINGS };
+    return normalize2({});
   }
 }
 function saveSettings(settings) {
@@ -592,7 +638,14 @@ function notifySettingsChanged(settings) {
 }
 function updateSettings(patch) {
   const current = loadSettings();
-  const next = normalize2({ ...current, ...patch });
+  const mergedNotifications = patch.notifications ? {
+    ...current.notifications,
+    ...patch.notifications,
+    telegram: { ...current.notifications.telegram, ...patch.notifications.telegram },
+    ntfy: { ...current.notifications.ntfy, ...patch.notifications.ntfy },
+    discord: { ...current.notifications.discord, ...patch.notifications.discord }
+  } : current.notifications;
+  const next = normalize2({ ...current, ...patch, notifications: mergedNotifications });
   if (patch.apiPort !== void 0 && sanitizePort(patch.apiPort, -1) === -1) {
     throw new Error("Ung\xFCltiger API-Port (erlaubt: 1024\u201365535)");
   }
@@ -2345,6 +2398,347 @@ var init_scheduleUtils = __esm({
   }
 });
 
+// src/main/creationTransfer.ts
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function containsPlaceholderReference(value) {
+  return typeof value === "string" && value.includes("{{");
+}
+function deepStripSensitiveKeys(value) {
+  if (Array.isArray(value)) {
+    return value.map((entry) => deepStripSensitiveKeys(entry));
+  }
+  if (!isPlainObject(value)) return value;
+  const result = {};
+  for (const [key, entryValue] of Object.entries(value)) {
+    if (SENSITIVE_KEY_PATTERN.test(key) && !containsPlaceholderReference(entryValue)) {
+      continue;
+    }
+    result[key] = deepStripSensitiveKeys(entryValue);
+  }
+  return result;
+}
+function stepTargetText(step) {
+  if (!("target" in step) || !step.target) return "";
+  const target = step.target;
+  const parts = [];
+  if (target.label) parts.push(target.label);
+  if (target.textSnippet) parts.push(target.textSnippet);
+  if (target.tagName) parts.push(target.tagName);
+  for (const strategy of target.strategies ?? []) {
+    parts.push(`${strategy.kind}=${strategy.value}`);
+  }
+  return parts.join(" ");
+}
+function looksLikeFixedSource(step) {
+  if (!("source" in step) || !step.source) return false;
+  const source = step.source;
+  return source.kind === "fixed" && typeof source.value === "string";
+}
+function scanFlowForSensitiveContent(flow) {
+  const warnings = [];
+  flow.steps.forEach((step, index) => {
+    const position = `Schritt ${index + 1} im Ablauf \u201E${flow.name}"`;
+    if (looksLikeFixedSource(step) && step.source.value.trim().length > 0) {
+      const context = `${stepTargetText(step)} ${step.note ?? ""}`;
+      if (CREDENTIAL_HINT_PATTERN.test(context)) {
+        warnings.push(
+          `${position}: fester Text in einem Feld, das nach Passwort/Token aussieht. Der Wert steht im Klartext in der Exportdatei \u2014 bitte vor dem Teilen entfernen.`
+        );
+      }
+    }
+    if (step.type === "apiRequest" && step.headers) {
+      for (const [header, value] of Object.entries(step.headers)) {
+        if (!CREDENTIAL_HEADER_PATTERN.test(header)) continue;
+        if (containsPlaceholderReference(value)) continue;
+        if (typeof value === "string" && value.trim().length >= 8) {
+          warnings.push(
+            `${position}: der Header \u201E${header}" enth\xE4lt einen fest eingetragenen Wert, der wie echte Zugangsdaten aussieht. Besser einen {{cookie.\u2026}}-Platzhalter verwenden.`
+          );
+        }
+      }
+    }
+    if (step.type === "upload" && step.source.kind === "fixedFiles" && step.source.paths.length > 0) {
+      warnings.push(
+        `${position}: feste Dateipfade (z. B. \u201E${step.source.paths[0]}") verweisen auf den lokalen Rechner des Erstellers und funktionieren auf anderen Rechnern nicht.`
+      );
+    }
+  });
+  return warnings;
+}
+function buildExportFile(kind, name, warnings) {
+  return {
+    format: CREATION_EXPORT_FORMAT,
+    version: CREATION_EXPORT_VERSION,
+    exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    kind,
+    name,
+    warnings: warnings.length > 0 ? warnings : void 0
+  };
+}
+function buildSiteExportFile(site) {
+  const warnings = [];
+  for (const flow of site.flows) {
+    warnings.push(...scanFlowForSensitiveContent(flow));
+  }
+  const exportSite = deepStripSensitiveKeys({
+    id: site.id,
+    name: site.name,
+    baseUrl: site.baseUrl,
+    loginUrl: site.loginUrl,
+    createdAt: site.createdAt,
+    flows: site.flows,
+    notes: site.notes
+  });
+  const file = buildExportFile("site", site.name, warnings);
+  file.site = exportSite;
+  return { file, warnings };
+}
+function buildFormExportFile(form) {
+  const exportForm = deepStripSensitiveKeys({
+    id: form.id,
+    name: form.name,
+    description: form.description,
+    fields: form.fields,
+    createdAt: form.createdAt,
+    updatedAt: form.updatedAt
+  });
+  const file = buildExportFile("form", form.name, []);
+  file.form = exportForm;
+  return { file, warnings: [] };
+}
+function serializeCreationExport(file) {
+  return JSON.stringify(file, null, 2);
+}
+function fail(message) {
+  throw new Error(message);
+}
+function validateTarget(target, where) {
+  if (!isPlainObject(target)) fail(`${where}: das Zielelement fehlt oder ist ung\xFCltig.`);
+  if (!Array.isArray(target.strategies)) {
+    fail(`${where}: dem Zielelement fehlt die Strategie-Liste.`);
+  }
+}
+function validateStep(step, index, flowName) {
+  const where = `Schritt ${index + 1} im Ablauf \u201E${flowName}"`;
+  if (!isPlainObject(step)) fail(`${where} ist ung\xFCltig (kein Objekt).`);
+  const type = step.type;
+  if (typeof type !== "string" || !STEP_TYPES.has(type)) {
+    fail(`${where} hat einen unbekannten Typ${typeof type === "string" ? ` (\u201E${type}")` : ""}.`);
+  }
+  switch (type) {
+    case "navigate":
+      if (typeof step.url !== "string" || !step.url.trim()) fail(`${where}: die Navigations-URL fehlt.`);
+      break;
+    case "click":
+    case "waitFor":
+    case "check":
+      validateTarget(step.target, where);
+      break;
+    case "type":
+    case "select":
+    case "assertText":
+      validateTarget(step.target, where);
+      if (!isPlainObject(step.source) || typeof step.source.kind !== "string") {
+        fail(`${where}: die Wertquelle fehlt oder ist ung\xFCltig.`);
+      }
+      break;
+    case "press":
+      if (typeof step.key !== "string" || !step.key.trim()) fail(`${where}: die Taste fehlt.`);
+      break;
+    case "upload":
+      validateTarget(step.target, where);
+      if (!isPlainObject(step.source) || typeof step.source.kind !== "string") {
+        fail(`${where}: die Dateiquelle fehlt oder ist ung\xFCltig.`);
+      }
+      break;
+    case "wait":
+      if (typeof step.ms !== "number" || !Number.isFinite(step.ms)) fail(`${where}: die Wartezeit fehlt.`);
+      break;
+    case "captureUrl":
+      if (typeof step.resultKey !== "string" || !step.resultKey.trim()) {
+        fail(`${where}: der Ergebnisname fehlt.`);
+      }
+      break;
+    case "extractText":
+      validateTarget(step.target, where);
+      if (typeof step.resultKey !== "string" || !step.resultKey.trim()) {
+        fail(`${where}: der Ergebnisname fehlt.`);
+      }
+      break;
+    case "apiRequest":
+      if (step.method !== "GET" && step.method !== "POST") fail(`${where}: die HTTP-Methode ist ung\xFCltig.`);
+      if (typeof step.url !== "string" || !step.url.trim()) fail(`${where}: die URL fehlt.`);
+      break;
+    case "expectNavigation":
+      break;
+  }
+}
+function validateFlow(flow, index) {
+  const position = `Ablauf ${index + 1}`;
+  if (!isPlainObject(flow)) fail(`${position} ist ung\xFCltig (kein Objekt).`);
+  const name = typeof flow.name === "string" && flow.name.trim() ? flow.name : position;
+  if (typeof flow.name !== "string" || !flow.name.trim()) fail(`${position} hat keinen Namen.`);
+  if (typeof flow.startUrl !== "string" || !flow.startUrl.trim()) {
+    fail(`Der Ablauf \u201E${name}" hat keine Start-URL.`);
+  }
+  if (!Array.isArray(flow.steps)) {
+    fail(`Der Ablauf \u201E${name}" hat keine g\xFCltige Schrittliste.`);
+  }
+  flow.steps.forEach((step, stepIndex) => validateStep(step, stepIndex, name));
+}
+function validateSitePayload(site) {
+  if (!isPlainObject(site)) fail("Die Seitendaten in der Exportdatei sind ung\xFCltig.");
+  if (typeof site.name !== "string" || !site.name.trim()) fail("Der Seite in der Exportdatei fehlt der Name.");
+  if (typeof site.baseUrl !== "string" || !site.baseUrl.trim()) {
+    fail("Der Seite in der Exportdatei fehlt die Basis-URL.");
+  }
+  if (!Array.isArray(site.flows)) fail("Der Seite in der Exportdatei fehlt die Ablauf-Liste.");
+  site.flows.forEach((flow, index) => validateFlow(flow, index));
+}
+function validateFormPayload(form) {
+  if (!isPlainObject(form)) fail("Die Formulardaten in der Exportdatei sind ung\xFCltig.");
+  if (typeof form.name !== "string" || !form.name.trim()) fail("Dem Formular in der Exportdatei fehlt der Name.");
+  if (!Array.isArray(form.fields)) fail("Dem Formular in der Exportdatei fehlt die Feldliste.");
+  form.fields.forEach((field, index) => {
+    if (!isPlainObject(field) || typeof field.key !== "string" || !field.key.trim() || typeof field.kind !== "string" || !field.kind.trim() || typeof field.label !== "string" || !field.label.trim()) {
+      fail(`Feld ${index + 1} des Formulars ist unvollst\xE4ndig (Schl\xFCssel, Art oder Name fehlt).`);
+    }
+  });
+}
+function parseCreationExport(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return fail("Die Datei ist keine g\xFCltige JSON-Datei und kann nicht importiert werden.");
+  }
+  if (!isPlainObject(parsed)) fail("Die Datei enth\xE4lt kein g\xFCltiges MultiPublish-Export-Objekt.");
+  if (parsed.format !== CREATION_EXPORT_FORMAT) {
+    fail('Die Datei ist kein MultiPublish-Export (die Format-Kennung \u201Emultipublish-export" fehlt).');
+  }
+  if (parsed.version !== CREATION_EXPORT_VERSION) {
+    fail(
+      `Die Export-Version ${typeof parsed.version === "number" || typeof parsed.version === "string" ? `\u201E${String(parsed.version)}" ` : ""}wird nicht unterst\xFCtzt \u2014 erwartet wird Version ${CREATION_EXPORT_VERSION}. Die Datei stammt m\xF6glicherweise aus einer neueren Programmversion.`
+    );
+  }
+  const kind = parsed.kind;
+  if (kind !== "site" && kind !== "form") {
+    fail('Die Exportdatei hat keinen g\xFCltigen Inhaltstyp (\u201Esite" oder \u201Eform").');
+  }
+  if (typeof parsed.name !== "string" || !parsed.name.trim()) {
+    fail("Der Exportdatei fehlt der Name des Inhalts.");
+  }
+  if (kind === "site") {
+    if (parsed.site === void 0) fail("Die Exportdatei enth\xE4lt keine Seitendaten.");
+    validateSitePayload(parsed.site);
+  } else {
+    if (parsed.form === void 0) fail("Die Exportdatei enth\xE4lt keine Formulardaten.");
+    validateFormPayload(parsed.form);
+  }
+  return parsed;
+}
+function uniqueImportName(wanted, taken) {
+  let candidate = wanted;
+  while (taken.has(candidate.trim().toLowerCase())) {
+    candidate = `${candidate} (importiert)`;
+  }
+  return candidate;
+}
+function remapIds(value, idMap) {
+  if (Array.isArray(value)) {
+    return value.map((entry) => remapIds(entry, idMap));
+  }
+  if (!isPlainObject(value)) return value;
+  const result = {};
+  for (const [key, entryValue] of Object.entries(value)) {
+    if (key === "id" && typeof entryValue === "string" && entryValue) {
+      const mapped = idMap.get(entryValue) ?? (0, import_crypto4.randomUUID)();
+      idMap.set(entryValue, mapped);
+      result[key] = mapped;
+      continue;
+    }
+    result[key] = remapIds(entryValue, idMap);
+  }
+  return result;
+}
+function rescanWarnings(file) {
+  const warnings = /* @__PURE__ */ new Set();
+  if (Array.isArray(file.warnings)) {
+    for (const carried of file.warnings) {
+      if (typeof carried === "string" && carried.trim()) warnings.add(carried);
+    }
+  }
+  if (file.site) {
+    for (const flow of file.site.flows) {
+      for (const warning of scanFlowForSensitiveContent(flow)) warnings.add(warning);
+    }
+  }
+  return [...warnings];
+}
+function importCreationPayload(file, store) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const idMap = /* @__PURE__ */ new Map();
+  if (file.kind === "site") {
+    const source2 = file.site;
+    const remapped2 = remapIds(source2, idMap);
+    const takenNames2 = new Set(store.listSites().map((site2) => site2.name.trim().toLowerCase()));
+    const site = {
+      id: remapped2.id,
+      name: uniqueImportName(remapped2.name, takenNames2),
+      baseUrl: remapped2.baseUrl,
+      loginUrl: typeof remapped2.loginUrl === "string" && remapped2.loginUrl.trim() ? remapped2.loginUrl : remapped2.baseUrl,
+      createdAt: now,
+      flows: remapped2.flows.map((flow) => ({ ...flow, createdAt: now, updatedAt: now })),
+      notes: remapped2.notes
+    };
+    const saved2 = store.saveSite(site);
+    store.ensureDefaultLogin(saved2.id);
+    return { kind: "site", name: saved2.name, id: saved2.id, warnings: rescanWarnings(file) };
+  }
+  const source = file.form;
+  const remapped = remapIds(source, idMap);
+  const takenNames = new Set(store.listForms().map((form2) => form2.name.trim().toLowerCase()));
+  const form = {
+    id: remapped.id,
+    name: uniqueImportName(remapped.name, takenNames),
+    description: remapped.description,
+    fields: remapped.fields.map((field) => ({ ...field })),
+    createdAt: now,
+    updatedAt: now
+  };
+  const saved = store.saveForm(form);
+  return { kind: "form", name: saved.name, id: saved.id, warnings: rescanWarnings(file) };
+}
+var import_crypto4, SENSITIVE_KEY_PATTERN, CREDENTIAL_HINT_PATTERN, CREDENTIAL_HEADER_PATTERN, STEP_TYPES;
+var init_creationTransfer = __esm({
+  "src/main/creationTransfer.ts"() {
+    "use strict";
+    import_crypto4 = require("crypto");
+    init_types();
+    SENSITIVE_KEY_PATTERN = /cookie|localstorage|sessionstorage|session|token|secret/i;
+    CREDENTIAL_HINT_PATTERN = /passw|passwort|kennwort|pwd|token|secret|geheim|api[-_]?key/i;
+    CREDENTIAL_HEADER_PATTERN = /^(authorization|cookie|x-api-key|x-auth-token|x-access-token|proxy-authorization)$/i;
+    STEP_TYPES = /* @__PURE__ */ new Set([
+      "navigate",
+      "click",
+      "type",
+      "press",
+      "upload",
+      "select",
+      "check",
+      "waitFor",
+      "wait",
+      "captureUrl",
+      "extractText",
+      "assertText",
+      "expectNavigation",
+      "apiRequest"
+    ]);
+  }
+});
+
 // src/main/browser/recorderScript.ts
 var RECORDER_SCRIPT_SOURCE, PICKER_SCRIPT_SOURCE;
 var init_recorderScript = __esm({
@@ -2715,6 +3109,195 @@ var init_browserController = __esm({
     pickerSessions = /* @__PURE__ */ new Map();
     bindingsRegistered = /* @__PURE__ */ new WeakSet();
     LEGACY_FALLBACK_LOGIN2 = "legacy-flat-profile";
+  }
+});
+
+// src/main/notifier.ts
+function formatDuration(ms) {
+  const totalSeconds = Math.max(0, Math.round(ms / 1e3));
+  if (totalSeconds < 60) return `${totalSeconds} s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")} min`;
+}
+function clip(text, limit) {
+  const flat = text.replace(/\s*\n\s*/g, " \xB7 ").trim();
+  if (flat.length <= limit) return flat;
+  return `${flat.slice(0, limit - 1)}\u2026`;
+}
+function buildRunNotificationText(event) {
+  const login = event.loginName?.trim() || "\u2014";
+  const head = event.status === "success" ? `\u2705 Lauf erfolgreich: ${event.siteName} \u2014 ${event.flowName} \xB7 ${login} \xB7 ${formatDuration(event.durationMs)}` : `\u274C Lauf fehlgeschlagen: ${event.siteName} \u2014 ${event.flowName} \xB7 ${login}`;
+  const lines = [head];
+  if (event.status === "error" && event.errorMessage?.trim()) {
+    lines.push(clip(event.errorMessage, ERROR_TEXT_LIMIT));
+  }
+  if (event.triggeredBy?.trim()) {
+    lines.push(`Ausl\xF6ser: ${event.triggeredBy.trim()}`);
+  }
+  return lines.join("\n");
+}
+async function fetchWithTimeout(url, init, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error(`Keine Antwort innerhalb von ${Math.round(timeoutMs / 1e3)} Sekunden`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function ensure2xx(response, service) {
+  if (response.status >= 200 && response.status < 300) return;
+  const body = (await response.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 200);
+  throw new Error(`${service} meldet HTTP ${response.status}${body ? `: ${body}` : ""}`);
+}
+function isHttpUrl(value) {
+  return /^https?:\/\//i.test(value.trim());
+}
+function telegramApiBase() {
+  return (process.env.MF_TELEGRAM_API_BASE?.trim() || "https://api.telegram.org").replace(/\/+$/, "");
+}
+async function sendTelegram(cfg, text) {
+  const token = cfg.botToken.trim();
+  const chatIdRaw = cfg.chatId.trim();
+  if (!token || !chatIdRaw) {
+    throw new Error("Telegram ist unvollst\xE4ndig konfiguriert: Bot-Token und Chat-ID werden ben\xF6tigt.");
+  }
+  const chatId = /^-?\d+$/.test(chatIdRaw) ? Number(chatIdRaw) : chatIdRaw;
+  const response = await fetchWithTimeout(
+    `${telegramApiBase()}/bot${token}/sendMessage`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text })
+    },
+    NOTIFY_REQUEST_TIMEOUT_MS
+  );
+  await ensure2xx(response, "Telegram");
+}
+async function sendNtfy(cfg, text, title) {
+  const topic = cfg.topic.trim().replace(/^\/+/, "");
+  if (!topic) {
+    throw new Error("ntfy ist unvollst\xE4ndig konfiguriert: Ein Topic wird ben\xF6tigt.");
+  }
+  const server = (cfg.server.trim() || "https://ntfy.sh").replace(/\/+$/, "");
+  if (!isHttpUrl(server)) {
+    throw new Error(`ntfy-Server ist keine g\xFCltige http(s)-URL: \u201E${cfg.server}\u201C`);
+  }
+  const headers = {
+    // Header-Werte bleiben bewusst ASCII — Umlaute/Emoji stehen im Body.
+    Title: title,
+    "content-type": "text/plain; charset=utf-8"
+  };
+  if (cfg.token?.trim()) {
+    headers.Authorization = `Bearer ${cfg.token.trim()}`;
+  }
+  const response = await fetchWithTimeout(
+    `${server}/${topic}`,
+    { method: "POST", headers, body: text },
+    NOTIFY_REQUEST_TIMEOUT_MS
+  );
+  await ensure2xx(response, "ntfy");
+}
+async function sendDiscord(cfg, text) {
+  const url = cfg.webhookUrl.trim();
+  if (!isHttpUrl(url)) {
+    throw new Error("Discord ist unvollst\xE4ndig konfiguriert: Eine g\xFCltige Webhook-URL wird ben\xF6tigt.");
+  }
+  const content = text.length > DISCORD_CONTENT_LIMIT ? `${text.slice(0, DISCORD_CONTENT_LIMIT - 1)}\u2026` : text;
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content })
+    },
+    NOTIFY_REQUEST_TIMEOUT_MS
+  );
+  await ensure2xx(response, "Discord");
+}
+function collectSendTasks(notifications, text, title) {
+  const tasks = [];
+  if (notifications.telegram.enabled) {
+    tasks.push({ service: "telegram", run: () => sendTelegram(notifications.telegram, text) });
+  }
+  if (notifications.ntfy.enabled) {
+    tasks.push({ service: "ntfy", run: () => sendNtfy(notifications.ntfy, text, title) });
+  }
+  if (notifications.discord.enabled) {
+    tasks.push({ service: "discord", run: () => sendDiscord(notifications.discord, text) });
+  }
+  return tasks;
+}
+async function sendNotifications(notifications, text, title) {
+  const tasks = collectSendTasks(notifications, text, title);
+  return Promise.all(
+    tasks.map(async (task) => {
+      try {
+        await task.run();
+        return { service: task.service, ok: true };
+      } catch (err) {
+        return {
+          service: task.service,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        };
+      }
+    })
+  );
+}
+function notifyRunEvent(event, settings) {
+  try {
+    const cfg = settings.notifications;
+    if (!cfg) return;
+    if (event.status === "success" && !cfg.onSuccess) return;
+    if (event.status === "error" && !cfg.onFailure) return;
+    const text = buildRunNotificationText(event);
+    const title = event.status === "success" ? "MultiPublish: Lauf erfolgreich" : "MultiPublish: Lauf fehlgeschlagen";
+    void sendNotifications(cfg, text, title).then((results) => {
+      for (const result of results) {
+        if (!result.ok) {
+          console.error(`[notifier] ${result.service}-Benachrichtigung fehlgeschlagen: ${result.error ?? "unbekannter Fehler"}`);
+        }
+      }
+    }).catch((err) => {
+      console.error("[notifier] Unerwarteter Fehler beim Benachrichtigungsversand:", err);
+    });
+  } catch (err) {
+    console.error("[notifier] Benachrichtigung konnte nicht vorbereitet werden:", err);
+  }
+}
+async function sendTestNotification(service, settings) {
+  const cfg = settings.notifications;
+  if (!cfg) throw new Error("Benachrichtigungen sind noch nicht konfiguriert.");
+  const text = "MultiPublish Test-Benachrichtigung \u2705";
+  const title = "MultiPublish: Test";
+  switch (service) {
+    case "telegram":
+      await sendTelegram(cfg.telegram, text);
+      return;
+    case "ntfy":
+      await sendNtfy(cfg.ntfy, text, title);
+      return;
+    case "discord":
+      await sendDiscord(cfg.discord, text);
+      return;
+    default:
+      throw new Error(`Unbekannter Benachrichtigungsdienst: ${String(service)}`);
+  }
+}
+var NOTIFY_REQUEST_TIMEOUT_MS, DISCORD_CONTENT_LIMIT, ERROR_TEXT_LIMIT;
+var init_notifier = __esm({
+  "src/main/notifier.ts"() {
+    "use strict";
+    NOTIFY_REQUEST_TIMEOUT_MS = 1e4;
+    DISCORD_CONTENT_LIMIT = 1900;
+    ERROR_TEXT_LIMIT = 600;
   }
 });
 
@@ -3645,7 +4228,7 @@ function insertSchedulerJob(input) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const job = {
     ...normalized,
-    id: (0, import_crypto4.randomUUID)(),
+    id: (0, import_crypto5.randomUUID)(),
     createdAt: now,
     updatedAt: now
   };
@@ -3688,13 +4271,13 @@ function markSchedulerJobTriggered(jobId, triggeredAt = (/* @__PURE__ */ new Dat
 function deleteSchedulerJobRecord(jobId) {
   writeJobs(listSchedulerJobs().filter((job) => job.id !== jobId));
 }
-var fs3, path3, import_crypto4;
+var fs3, path3, import_crypto5;
 var init_schedulerStore = __esm({
   "src/main/schedulerStore.ts"() {
     "use strict";
     fs3 = __toESM(require("fs"));
     path3 = __toESM(require("path"));
-    import_crypto4 = require("crypto");
+    import_crypto5 = require("crypto");
     init_scheduleUtils();
     init_storage();
   }
@@ -3706,6 +4289,7 @@ __export(startupScheduler_exports, {
   STARTUP_RUN_DELAY_MS: () => STARTUP_RUN_DELAY_MS,
   cancelScheduledStartupJobs: () => cancelScheduledStartupJobs,
   rescheduleTimedJobs: () => rescheduleTimedJobs,
+  runSchedulerJobNow: () => runSchedulerJobNow,
   runStartupJobs: () => runStartupJobs,
   scheduleStartupJobs: () => scheduleStartupJobs,
   setStartupRunExecutor: () => setStartupRunExecutor,
@@ -3881,6 +4465,21 @@ function triggerTimedJob(job) {
     rescheduleTimedJobs();
   });
 }
+function runSchedulerJobNow(jobId) {
+  const job = listSchedulerJobs().find((entry) => entry.id === jobId);
+  if (!job) throw new Error(`Zeitplan-Job nicht gefunden: ${jobId}`);
+  if (timedJobsInFlight.has(job.id)) {
+    throw new Error("manualRunAlreadyRunning");
+  }
+  const logins = expandJobLogins(job);
+  timedJobsInFlight.add(job.id);
+  const queued = enqueueJobRuns(job, logins, "Manueller Lauf");
+  void Promise.all(queued).catch((err) => {
+    console.error(`[startupScheduler] Fehler im manuellen Lauf von Job ${job.id}:`, err);
+  }).finally(() => {
+    timedJobsInFlight.delete(job.id);
+  });
+}
 function startTimedScheduler() {
   if (timedSchedulerRunning) {
     rescheduleTimedJobs();
@@ -3947,7 +4546,7 @@ function requireLogin(siteId, loginId) {
   if (!login) throw new Error(`Login nicht gefunden: ${loginId ?? "(Standard)"}`);
   return login;
 }
-async function executeDatasetRun(dataset, siteId, flowId, opts) {
+async function executeDatasetRun(dataset, siteId, flowId, opts, trigger) {
   const site = requireSite(siteId);
   const flow = site.flows.find((f) => f.id === flowId);
   if (!flow) throw new Error(`Flow nicht gefunden: ${flowId}`);
@@ -3975,6 +4574,24 @@ async function executeDatasetRun(dataset, siteId, flowId, opts) {
   pendingInputs.delete(run.id);
   pendingConfirms.delete(run.id);
   broadcast("run:update", run);
+  if (!opts?.isTestRun && (run.status === "success" || run.status === "error")) {
+    try {
+      notifyRunEvent(
+        {
+          siteName: site.name,
+          flowName: flow.name,
+          loginName: run.loginName,
+          status: run.status,
+          durationMs: run.finishedAt && run.startedAt ? Math.max(0, Date.parse(run.finishedAt) - Date.parse(run.startedAt)) : 0,
+          errorMessage: run.errorMessage,
+          triggeredBy: trigger
+        },
+        loadSettings()
+      );
+    } catch (err) {
+      console.error("[notifier] Benachrichtigung konnte nicht ausgel\xF6st werden:", err);
+    }
+  }
   return run;
 }
 function schedulerScheduleErrorText(error) {
@@ -4035,6 +4652,34 @@ function validateSchedulerJobInput(input) {
     enabled: input.enabled !== false
   };
 }
+function sanitizeExportFileName(name) {
+  const cleaned = name.trim().toLowerCase().replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  return cleaned || "creation";
+}
+function ensureCreationExportExtension(filePath) {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(CREATION_EXPORT_EXTENSION)) return filePath;
+  if (lower.endsWith(".json")) {
+    return filePath.slice(0, filePath.length - ".json".length) + CREATION_EXPORT_EXTENSION;
+  }
+  return filePath + CREATION_EXPORT_EXTENSION;
+}
+async function writeCreationExportWithDialog(file, warnings, name) {
+  const content = serializeCreationExport(file);
+  if (Buffer.byteLength(content, "utf-8") > MAX_CREATION_EXPORT_BYTES) {
+    throw new Error("Der Export ist zu gro\xDF \u2014 das deutet auf fehlerhafte Daten hin und wird abgebrochen.");
+  }
+  const win = import_electron3.BrowserWindow.getAllWindows()[0];
+  const result = await import_electron3.dialog.showSaveDialog(win, {
+    title: "Creation exportieren",
+    defaultPath: `${sanitizeExportFileName(name)}${CREATION_EXPORT_EXTENSION}`,
+    filters: [{ name: "MultiPublish-Export", extensions: ["json"] }]
+  });
+  if (result.canceled || !result.filePath) return null;
+  const filePath = ensureCreationExportExtension(result.filePath);
+  fs4.writeFileSync(filePath, content, "utf-8");
+  return { filePath, warnings };
+}
 function registerIpc() {
   setContextInitHook(registerBindings);
   for (const [name, fn] of Object.entries(apiImpl)) {
@@ -4055,19 +4700,22 @@ function registerIpc() {
     pendingConfirms.delete(runId);
   });
 }
-var import_electron3, fs4, path4, pendingInputs, pendingConfirms, apiImpl;
+var import_electron3, fs4, path4, pendingInputs, pendingConfirms, MAX_CREATION_EXPORT_BYTES, apiImpl;
 var init_api = __esm({
   "src/main/api.ts"() {
     "use strict";
     import_electron3 = __toESM(require_electron_stub());
     fs4 = __toESM(require("fs"));
     path4 = __toESM(require("path"));
+    init_types();
     init_scheduleUtils();
+    init_creationTransfer();
     init_storage();
     init_sessionManager();
     init_browserController();
     init_flowRunner();
     init_settings();
+    init_notifier();
     init_serverManager();
     init_publishService();
     init_autostart();
@@ -4075,6 +4723,7 @@ var init_api = __esm({
     init_startupScheduler();
     pendingInputs = /* @__PURE__ */ new Map();
     pendingConfirms = /* @__PURE__ */ new Map();
+    MAX_CREATION_EXPORT_BYTES = 5 * 1024 * 1024;
     apiImpl = {
       // ---- Sites ----
       async listSites() {
@@ -4351,6 +5000,12 @@ var init_api = __esm({
       async getServerStatus() {
         return getServerStatus();
       },
+      async sendTestNotification(service) {
+        if (service !== "telegram" && service !== "ntfy" && service !== "discord") {
+          throw new Error(`Unbekannter Benachrichtigungsdienst: ${String(service)}`);
+        }
+        await sendTestNotification(service, loadSettings());
+      },
       // ---- Windows-Autostart ----
       async getAutostartStatus() {
         return getAutostartStatus();
@@ -4377,6 +5032,9 @@ var init_api = __esm({
       async deleteSchedulerJob(jobId) {
         deleteSchedulerJobRecord(jobId);
         rescheduleTimedJobs();
+      },
+      async runSchedulerJobNow(jobId) {
+        runSchedulerJobNow(jobId);
       },
       // ---- Eigene Sprachpakete ----
       async listCustomLanguages() {
@@ -4423,6 +5081,46 @@ var init_api = __esm({
         if (stat.size > 2 * 1024 * 1024) throw new Error("Sprachpaket ist zu gro\xDF");
         return { canceled: false, filePath, content: fs4.readFileSync(filePath, "utf-8") };
       },
+      // ---- Creations teilen (Export/Import portabler Dateien) ----
+      async exportSite(siteId) {
+        const site = requireSite(siteId);
+        const { file, warnings } = buildSiteExportFile(site);
+        return writeCreationExportWithDialog(file, warnings, site.name);
+      },
+      async exportForm(formId) {
+        const form = storage.getForm(formId);
+        if (!form) throw new Error(`Formular nicht gefunden: ${formId}`);
+        const { file, warnings } = buildFormExportFile(form);
+        return writeCreationExportWithDialog(file, warnings, form.name);
+      },
+      async importCreation() {
+        const win = import_electron3.BrowserWindow.getAllWindows()[0];
+        const result = await import_electron3.dialog.showOpenDialog(win, {
+          title: "Creation importieren",
+          properties: ["openFile"],
+          filters: [
+            { name: "MultiPublish-Export", extensions: ["json"] },
+            { name: "Alle Dateien", extensions: ["*"] }
+          ]
+        });
+        const filePath = result.filePaths[0];
+        if (result.canceled || !filePath) return null;
+        let content;
+        try {
+          const stat = fs4.statSync(filePath);
+          if (stat.size > MAX_CREATION_EXPORT_BYTES) {
+            throw new Error("too-big");
+          }
+          content = fs4.readFileSync(filePath, "utf-8");
+        } catch (err) {
+          if (err instanceof Error && err.message === "too-big") {
+            throw new Error("Die Exportdatei ist zu gro\xDF f\xFCr einen MultiPublish-Export (maximal 5 MB).");
+          }
+          throw new Error("Die Datei konnte nicht gelesen werden. Bitte pr\xFCfe, ob sie existiert und zug\xE4nglich ist.");
+        }
+        const parsed = parseCreationExport(content);
+        return importCreationPayload(parsed, storage);
+      },
       // ---- Sonstiges ----
       async openExternal(url) {
         if (!/^https?:\/\//i.test(url)) throw new Error("Nur http(s)-URLs erlaubt");
@@ -4430,7 +5128,7 @@ var init_api = __esm({
       }
     };
     setRunExecutor((datasetId, siteId, flowId, opts) => apiImpl.runFlow(datasetId, siteId, flowId, opts));
-    setStartupRunExecutor((dataset, siteId, flowId, opts) => executeDatasetRun(dataset, siteId, flowId, opts));
+    setStartupRunExecutor((dataset, siteId, flowId, opts) => executeDatasetRun(dataset, siteId, flowId, opts, "Zeitplan"));
   }
 });
 

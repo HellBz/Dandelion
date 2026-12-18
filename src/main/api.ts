@@ -19,6 +19,7 @@ import type {
   LanguagePackageFileResult,
   LoginSessionData,
   MultiFileApi,
+  NotificationServiceKind,
   PublishRun,
   RecorderEvent,
   RunFlowOptions,
@@ -47,6 +48,7 @@ import {
   regenerateApiKey as regenerateApiKeyInStore,
   updateSettings as updateSettingsInStore,
 } from './server/settings';
+import { notifyRunEvent, sendTestNotification } from './notifier';
 import { getServerStatus } from './server/serverManager';
 import { setRunExecutor } from './server/publishService';
 import { getAutostartStatus, setAutostartEnabled } from './autostart';
@@ -97,12 +99,20 @@ function requireLogin(siteId: string, loginId?: string): SiteLogin {
  * Gemeinsame Ausführung für Renderer, lokale API/MCP und Startup-Scheduler.
  * Der einzige Unterschied der Aufrufer ist, woher der Dataset-Datensatz kommt;
  * Validierung, Live-Updates, Interaktionen und Historie bleiben identisch.
+ *
+ * Zentrale Benachrichtigungs-Stelle: Jeder Lauf — egal ob aus der Oberfläche,
+ * der lokalen API/MCP oder dem Zeitplan — läuft genau einmal hier hindurch,
+ * deshalb gibt es pro Lauf auch genau eine Push-Benachrichtigung (bei
+ * seriellen Queue-Läufen eine je Login). Manuelle Testläufe aus dem
+ * Ablauf-Editor (opts.isTestRun) und abgebrochene Läufe werden bewusst nicht
+ * gemeldet — beides hat der Nutzer unmittelbar vor Augen.
  */
 async function executeDatasetRun(
   dataset: Dataset | null,
   siteId: string,
   flowId: string,
   opts?: RunFlowOptions,
+  trigger?: string,
 ): Promise<PublishRun> {
   const site = requireSite(siteId);
   const flow = site.flows.find((f) => f.id === flowId);
@@ -133,6 +143,31 @@ async function executeDatasetRun(
   pendingInputs.delete(run.id);
   pendingConfirms.delete(run.id);
   broadcast('run:update', run);
+
+  // Push-Benachrichtigung: fire-and-forget, darf den Lauf niemals beeinflussen.
+  // Der Lauf ist an dieser Stelle bereits final und gespeichert.
+  if (!opts?.isTestRun && (run.status === 'success' || run.status === 'error')) {
+    try {
+      notifyRunEvent(
+        {
+          siteName: site.name,
+          flowName: flow.name,
+          loginName: run.loginName,
+          status: run.status,
+          durationMs:
+            run.finishedAt && run.startedAt
+              ? Math.max(0, Date.parse(run.finishedAt) - Date.parse(run.startedAt))
+              : 0,
+          errorMessage: run.errorMessage,
+          triggeredBy: trigger,
+        },
+        loadSettings(),
+      );
+    } catch (err) {
+      console.error('[notifier] Benachrichtigung konnte nicht ausgelöst werden:', err);
+    }
+  }
+
   return run;
 }
 
@@ -604,6 +639,15 @@ export const apiImpl = {
     return getServerStatus();
   },
 
+  async sendTestNotification(service: NotificationServiceKind): Promise<void> {
+    if (service !== 'telegram' && service !== 'ntfy' && service !== 'discord') {
+      throw new Error(`Unbekannter Benachrichtigungsdienst: ${String(service)}`);
+    }
+    // Fehler propagieren hier bewusst bis in die Oberfläche — der Nutzer
+    // soll am Test-Knopf sofort sehen, warum der Versand nicht klappt.
+    await sendTestNotification(service, loadSettings());
+  },
+
   // ---- Windows-Autostart ----
   async getAutostartStatus(): Promise<AutostartStatus> {
     return getAutostartStatus();
@@ -749,7 +793,9 @@ export const apiImpl = {
 setRunExecutor((datasetId, siteId, flowId, opts) => apiImpl.runFlow(datasetId, siteId, flowId, opts));
 // Der Scheduler nutzt dieselbe Ausführung inklusive Interaktionen und Verlauf,
 // darf aber Eintragsdaten optional als leeren Datensatz übergeben.
-setStartupRunExecutor((dataset, siteId, flowId, opts) => executeDatasetRun(dataset, siteId, flowId, opts));
+// Der Auslöser „Zeitplan“ wandert in die Push-Benachrichtigung, damit
+// automatische Läufe von manuellen Veröffentlichungen unterscheidbar bleiben.
+setStartupRunExecutor((dataset, siteId, flowId, opts) => executeDatasetRun(dataset, siteId, flowId, opts, 'Zeitplan'));
 
 export type ApiImpl = typeof apiImpl;
 

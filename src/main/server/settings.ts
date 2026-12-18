@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import type { AppSettings } from '@shared/types';
-import { DEFAULT_SETTINGS } from '@shared/types';
+import type { AppSettings, NotificationSettings } from '@shared/types';
+import { DEFAULT_SETTINGS, DEFAULT_NOTIFICATION_SETTINGS } from '@shared/types';
 import { storage } from '../storage';
 
 /**
@@ -24,6 +24,44 @@ function sanitizePort(value: unknown, fallback: number): number {
   return n;
 }
 
+function asString(value: unknown, fallback: string): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+/**
+ * Normalisiert die Benachrichtigungs-Einstellungen. Alt-Dateien ohne den
+ * Schlüssel bekommen die Standardwerte; teilweise befüllte Objekte (z. B.
+ * aus früheren Versionen oder handeditiertem JSON) werden pro Feld aufgefüllt,
+ * damit niemals undefined-Werte in den Lauf-Pfad gelangen.
+ */
+function normalizeNotifications(raw: unknown): NotificationSettings {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as Partial<NotificationSettings>)
+    : {};
+  const telegram = r.telegram && typeof r.telegram === 'object' ? r.telegram : undefined;
+  const ntfy = r.ntfy && typeof r.ntfy === 'object' ? r.ntfy : undefined;
+  const discord = r.discord && typeof r.discord === 'object' ? r.discord : undefined;
+  return {
+    onFailure: r.onFailure !== false,
+    onSuccess: r.onSuccess === true,
+    telegram: {
+      enabled: telegram?.enabled === true,
+      botToken: asString(telegram?.botToken, ''),
+      chatId: asString(telegram?.chatId, ''),
+    },
+    ntfy: {
+      enabled: ntfy?.enabled === true,
+      server: asString(ntfy?.server, DEFAULT_NOTIFICATION_SETTINGS.ntfy.server) || DEFAULT_NOTIFICATION_SETTINGS.ntfy.server,
+      topic: asString(ntfy?.topic, ''),
+      token: typeof ntfy?.token === 'string' && ntfy.token ? ntfy.token : undefined,
+    },
+    discord: {
+      enabled: discord?.enabled === true,
+      webhookUrl: asString(discord?.webhookUrl, ''),
+    },
+  };
+}
+
 function normalize(raw: Partial<AppSettings> | undefined): AppSettings {
   const r = raw ?? {};
   return {
@@ -34,18 +72,22 @@ function normalize(raw: Partial<AppSettings> | undefined): AppSettings {
     mcpPort: sanitizePort(r.mcpPort, DEFAULT_SETTINGS.mcpPort),
     headless: r.headless === true,
     closeToTray: r.closeToTray !== false,
+    notifications: normalizeNotifications(r.notifications),
   };
 }
 
 export function loadSettings(): AppSettings {
   try {
     const file = settingsFile();
-    if (!fs.existsSync(file)) return { ...DEFAULT_SETTINGS };
+    // normalize({}) liefert die Standardwerte mit frisch verschachtelten
+    // Objekten — niemals Referenzen auf DEFAULT_SETTINGS herausgeben,
+    // damit Aufrufer die Konstante nicht versehentlich mitverändern.
+    if (!fs.existsSync(file)) return normalize({});
     const raw = JSON.parse(fs.readFileSync(file, 'utf-8')) as Partial<AppSettings>;
     return normalize(raw);
   } catch (err) {
     console.error('settings.json konnte nicht gelesen werden, verwende Standardwerte:', err);
-    return { ...DEFAULT_SETTINGS };
+    return normalize({});
   }
 }
 
@@ -87,7 +129,19 @@ function notifySettingsChanged(settings: AppSettings): void {
  */
 export function updateSettings(patch: Partial<AppSettings>): AppSettings {
   const current = loadSettings();
-  const next = normalize({ ...current, ...patch });
+  // Benachrichtigungen verschachtelt zusammenführen: Teil-Patches eines
+  // Dienstes (z. B. nur { telegram: { enabled: true } }) dürfen die übrigen
+  // Felder nicht auf die Standardwerte zurückwerfen.
+  const mergedNotifications = patch.notifications
+    ? {
+        ...current.notifications,
+        ...patch.notifications,
+        telegram: { ...current.notifications.telegram, ...patch.notifications.telegram },
+        ntfy: { ...current.notifications.ntfy, ...patch.notifications.ntfy },
+        discord: { ...current.notifications.discord, ...patch.notifications.discord },
+      }
+    : current.notifications;
+  const next = normalize({ ...current, ...patch, notifications: mergedNotifications });
 
   if (patch.apiPort !== undefined && sanitizePort(patch.apiPort, -1) === -1) {
     throw new Error('Ungültiger API-Port (erlaubt: 1024–65535)');

@@ -1,0 +1,306 @@
+import type {
+  AppSettings,
+  DiscordNotificationSettings,
+  NotificationServiceKind,
+  NotificationSettings,
+  NtfyNotificationSettings,
+  TelegramNotificationSettings,
+} from '@shared/types';
+
+/**
+ * Push-Benachrichtigungen bei Lauf-Ereignissen über externe Dienste
+ * (Telegram, ntfy, Discord).
+ *
+ * Bewusst electron-frei: Das Modul hängt nur an node-fetch und den geteilten
+ * Typen, damit es in Node-Tests ohne Electron-Umgebung verifiziert werden
+ * kann. Die Einstellungen werden vom Aufrufer hereingereicht (Dependency
+ * Injection) — so bleibt der Versand ohne Dateisystem/Gerätekontext testbar.
+ *
+ * Sicherheitsgrundsätze:
+ *  - notifyRunEvent ist fire-and-forget und wirft NIEMALS — Versandfehler
+ *    landen als console.error im Log, aber niemals im Lauf-Pfad.
+ *  - Pro Request gilt ein hartes 10-Sekunden-Timeout, damit ein hängender
+ *    Dienst die App nicht bremst.
+ *  - sendTestNotification ist die bewusste Ausnahme: Dort DÜRFEN Fehler
+ *    propagieren, weil die Oberfläche sie direkt am Test-Knopf anzeigt.
+ */
+
+/** Maximale Wartezeit pro HTTP-Anfrage */
+export const NOTIFY_REQUEST_TIMEOUT_MS = 10_000;
+
+/** Discord begrenzt Nachrichten auf 2000 Zeichen — mit Puffer gekürzt */
+const DISCORD_CONTENT_LIMIT = 1900;
+
+/** Fehlermeldungen in Lauf-Benachrichtigungen können durch Seitenmeldungen lang werden */
+const ERROR_TEXT_LIMIT = 600;
+
+export interface RunNotificationEvent {
+  siteName: string;
+  flowName: string;
+  loginName?: string;
+  status: 'success' | 'error';
+  durationMs: number;
+  errorMessage?: string;
+  /** z. B. „Zeitplan“ — wird nur ergänzt, wenn bekannt */
+  triggeredBy?: string;
+}
+
+export interface NotificationSendResult {
+  service: NotificationServiceKind;
+  ok: boolean;
+  /** Fehlertext bei ok=false — aktivierte, aber unvollständige Konfiguration zählt als Fehler */
+  error?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Nachrichtentext (deutsch — die App-Oberfläche ist deutsch geführt)
+// ---------------------------------------------------------------------------
+
+function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+  if (totalSeconds < 60) return `${totalSeconds} s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')} min`;
+}
+
+function clip(text: string, limit: number): string {
+  const flat = text.replace(/\s*\n\s*/g, ' · ').trim();
+  if (flat.length <= limit) return flat;
+  return `${flat.slice(0, limit - 1)}…`;
+}
+
+/**
+ * Baut den deutschen Nachrichtentext eines Laufs:
+ *   Fehler: „❌ Lauf fehlgeschlagen: <site> — <flow> · <login>\n<fehler>“
+ *   Erfolg: „✅ Lauf erfolgreich: <site> — <flow> · <login> · <dauer>“
+ */
+export function buildRunNotificationText(event: RunNotificationEvent): string {
+  const login = event.loginName?.trim() || '—';
+  const head =
+    event.status === 'success'
+      ? `✅ Lauf erfolgreich: ${event.siteName} — ${event.flowName} · ${login} · ${formatDuration(event.durationMs)}`
+      : `❌ Lauf fehlgeschlagen: ${event.siteName} — ${event.flowName} · ${login}`;
+  const lines = [head];
+  if (event.status === 'error' && event.errorMessage?.trim()) {
+    lines.push(clip(event.errorMessage, ERROR_TEXT_LIMIT));
+  }
+  if (event.triggeredBy?.trim()) {
+    lines.push(`Auslöser: ${event.triggeredBy.trim()}`);
+  }
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// HTTP-Grundgerüst: fetch mit hartem Timeout und 2xx-Prüfung
+// ---------------------------------------------------------------------------
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error(`Keine Antwort innerhalb von ${Math.round(timeoutMs / 1000)} Sekunden`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function ensure2xx(response: Response, service: string): Promise<void> {
+  if (response.status >= 200 && response.status < 300) return;
+  const body = (await response.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 200);
+  throw new Error(`${service} meldet HTTP ${response.status}${body ? `: ${body}` : ''}`);
+}
+
+function isHttpUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value.trim());
+}
+
+// ---------------------------------------------------------------------------
+// Dienst-spezifische Versender — werfen bei Fehlern (Aufrufer fängt sie)
+// ---------------------------------------------------------------------------
+
+/**
+ * Telegram-Basis-URL. Überschreibbar per Umgebungsvariable, damit Tests den
+ * Versand gegen einen lokalen Mockserver nachweisen können — produktiv bleibt
+ * der Wert unangetastet.
+ */
+function telegramApiBase(): string {
+  return (process.env.MF_TELEGRAM_API_BASE?.trim() || 'https://api.telegram.org').replace(/\/+$/, '');
+}
+
+async function sendTelegram(cfg: TelegramNotificationSettings, text: string): Promise<void> {
+  const token = cfg.botToken.trim();
+  const chatIdRaw = cfg.chatId.trim();
+  if (!token || !chatIdRaw) {
+    throw new Error('Telegram ist unvollständig konfiguriert: Bot-Token und Chat-ID werden benötigt.');
+  }
+  // Numerische IDs (auch negative Gruppen-IDs) als Zahl übergeben, Kanäle als @name-String.
+  const chatId: number | string = /^-?\d+$/.test(chatIdRaw) ? Number(chatIdRaw) : chatIdRaw;
+  const response = await fetchWithTimeout(
+    `${telegramApiBase()}/bot${token}/sendMessage`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text }),
+    },
+    NOTIFY_REQUEST_TIMEOUT_MS,
+  );
+  await ensure2xx(response, 'Telegram');
+}
+
+async function sendNtfy(cfg: NtfyNotificationSettings, text: string, title: string): Promise<void> {
+  const topic = cfg.topic.trim().replace(/^\/+/, '');
+  if (!topic) {
+    throw new Error('ntfy ist unvollständig konfiguriert: Ein Topic wird benötigt.');
+  }
+  const server = (cfg.server.trim() || 'https://ntfy.sh').replace(/\/+$/, '');
+  if (!isHttpUrl(server)) {
+    throw new Error(`ntfy-Server ist keine gültige http(s)-URL: „${cfg.server}“`);
+  }
+  const headers: Record<string, string> = {
+    // Header-Werte bleiben bewusst ASCII — Umlaute/Emoji stehen im Body.
+    Title: title,
+    'content-type': 'text/plain; charset=utf-8',
+  };
+  if (cfg.token?.trim()) {
+    headers.Authorization = `Bearer ${cfg.token.trim()}`;
+  }
+  const response = await fetchWithTimeout(
+    `${server}/${topic}`,
+    { method: 'POST', headers, body: text },
+    NOTIFY_REQUEST_TIMEOUT_MS,
+  );
+  await ensure2xx(response, 'ntfy');
+}
+
+async function sendDiscord(cfg: DiscordNotificationSettings, text: string): Promise<void> {
+  const url = cfg.webhookUrl.trim();
+  if (!isHttpUrl(url)) {
+    throw new Error('Discord ist unvollständig konfiguriert: Eine gültige Webhook-URL wird benötigt.');
+  }
+  const content = text.length > DISCORD_CONTENT_LIMIT ? `${text.slice(0, DISCORD_CONTENT_LIMIT - 1)}…` : text;
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content }),
+    },
+    NOTIFY_REQUEST_TIMEOUT_MS,
+  );
+  await ensure2xx(response, 'Discord');
+}
+
+// ---------------------------------------------------------------------------
+// Verteilung an alle aktivierten Dienste
+// ---------------------------------------------------------------------------
+
+interface SendTask {
+  service: NotificationServiceKind;
+  run: () => Promise<void>;
+}
+
+function collectSendTasks(notifications: NotificationSettings, text: string, title: string): SendTask[] {
+  const tasks: SendTask[] = [];
+  if (notifications.telegram.enabled) {
+    tasks.push({ service: 'telegram', run: () => sendTelegram(notifications.telegram, text) });
+  }
+  if (notifications.ntfy.enabled) {
+    tasks.push({ service: 'ntfy', run: () => sendNtfy(notifications.ntfy, text, title) });
+  }
+  if (notifications.discord.enabled) {
+    tasks.push({ service: 'discord', run: () => sendDiscord(notifications.discord, text) });
+  }
+  return tasks;
+}
+
+/**
+ * Verschickt eine Nachricht parallel an alle aktivierten Dienste.
+ * Wirft niemals: Pro Dienst wird ein Ergebnis mit ok/error gesammelt —
+ * ein einzelner ausgefallener Dienst blockiert die übrigen nicht.
+ */
+export async function sendNotifications(
+  notifications: NotificationSettings,
+  text: string,
+  title: string,
+): Promise<NotificationSendResult[]> {
+  const tasks = collectSendTasks(notifications, text, title);
+  return Promise.all(
+    tasks.map(async (task) => {
+      try {
+        await task.run();
+        return { service: task.service, ok: true };
+      } catch (err) {
+        return {
+          service: task.service,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }),
+  );
+}
+
+/**
+ * Fire-and-forget-Benachrichtigung für einen final beendeten Lauf.
+ * Prüft onSuccess/onFailure, baut den deutschen Text und verteilt an alle
+ * aktivierten Dienste parallel. NIEMALS werfen: Jeder Fehler wird geloggt,
+ * damit der Lauf-Pfad unter keinen Umständen beeinflusst wird.
+ */
+export function notifyRunEvent(event: RunNotificationEvent, settings: AppSettings): void {
+  try {
+    const cfg = settings.notifications;
+    if (!cfg) return;
+    if (event.status === 'success' && !cfg.onSuccess) return;
+    if (event.status === 'error' && !cfg.onFailure) return;
+
+    const text = buildRunNotificationText(event);
+    // ASCII-Titel für den ntfy-Title-Header; Emoji stehen im Nachrichtentext.
+    const title = event.status === 'success' ? 'MultiPublish: Lauf erfolgreich' : 'MultiPublish: Lauf fehlgeschlagen';
+
+    void sendNotifications(cfg, text, title)
+      .then((results) => {
+        for (const result of results) {
+          if (!result.ok) {
+            console.error(`[notifier] ${result.service}-Benachrichtigung fehlgeschlagen: ${result.error ?? 'unbekannter Fehler'}`);
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('[notifier] Unerwarteter Fehler beim Benachrichtigungsversand:', err);
+      });
+  } catch (err) {
+    console.error('[notifier] Benachrichtigung konnte nicht vorbereitet werden:', err);
+  }
+}
+
+/**
+ * Test-Benachrichtigung aus den Einstellungen. Sendet bewusst unabhängig vom
+ * enabled-Schalter (der Nutzer will die Konfiguration ja oft vor dem
+ * Aktivieren prüfen) und wirft Fehler weiter, damit die Oberfläche die
+ * Ursache direkt anzeigen kann.
+ */
+export async function sendTestNotification(service: NotificationServiceKind, settings: AppSettings): Promise<void> {
+  const cfg = settings.notifications;
+  if (!cfg) throw new Error('Benachrichtigungen sind noch nicht konfiguriert.');
+  const text = 'MultiPublish Test-Benachrichtigung ✅';
+  const title = 'MultiPublish: Test';
+  switch (service) {
+    case 'telegram':
+      await sendTelegram(cfg.telegram, text);
+      return;
+    case 'ntfy':
+      await sendNtfy(cfg.ntfy, text, title);
+      return;
+    case 'discord':
+      await sendDiscord(cfg.discord, text);
+      return;
+    default:
+      throw new Error(`Unbekannter Benachrichtigungsdienst: ${String(service)}`);
+  }
+}

@@ -62,6 +62,7 @@ const api: MultiFileApi = {
   updateSettings: (patch) => invoke('updateSettings', patch),
   regenerateApiKey: () => invoke('regenerateApiKey'),
   getServerStatus: () => invoke('getServerStatus'),
+  sendTestNotification: (service) => invoke('sendTestNotification', service),
 
   getAutostartStatus: () => invoke('getAutostartStatus'),
   setAutostartEnabled: (enabled) => invoke('setAutostartEnabled', enabled),

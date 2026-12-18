@@ -1843,6 +1843,8 @@ function TestRunSection(props: {
         keepOpen: true,
         loginId: props.loginId,
         headlessOverride: browserVisibilityToOverride(browserVisibility),
+        // Testläufe aus dem Editor lösen keine Push-Benachrichtigungen aus.
+        isTestRun: true,
       });
       if (runFilter.current) runFilter.current.id = result.id;
       if (mounted.current) setRun(result);
