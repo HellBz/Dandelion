@@ -3,7 +3,6 @@ import type { Dataset, Flow, FormFieldDef, FormTemplate, PublishRun, RunStatus, 
 import type { ViewProps } from '../nav';
 import { Badge, BrowserVisibilitySelect, browserVisibilityToOverride, EmptyState, ErrorBox, Field, Modal, Spinner, type BrowserVisibility } from '../components';
 import { ScheduleFieldsEditor, buildScheduleFromDraft, defaultScheduleDraft, type ScheduleDraft } from './ScheduleFields';
-import { SchedulerSettings } from './SchedulerSettings';
 import { MIN_SCHEDULER_INTERVAL_MINUTES, validateSchedulerSchedule } from '@shared/scheduleUtils';
 import { clearDirtyGuard, setDirtyGuard } from '../dirtyGuard';
 import { EntryForm, isEntryFormDirty } from './EntryForm';
@@ -1658,11 +1657,6 @@ export function PublishView({ nav }: ViewProps) {
           )}
         </>
       )}
-
-      {/* Zeitplan-Verwaltung gehört zum Veröffentlichen-Ort: Hier entstehen
-          manuelle wie automatisierte Läufe. Die Komponente lädt ihre Daten
-          eigenständig und ist dieselbe wie früher in den Einstellungen. */}
-      <SchedulerSettings />
 
       {scheduleDialogOpen && (
         <Modal

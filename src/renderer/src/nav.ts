@@ -9,6 +9,7 @@ export type Route =
   | { view: 'formDetail'; formId: string }
   | { view: 'entryEditor'; formId: string; datasetId: string }
   | { view: 'publish' }
+  | { view: 'scheduler' }
   | { view: 'history' }
   | { view: 'settings' }
   | { view: 'docs' };

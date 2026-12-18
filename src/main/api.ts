@@ -46,7 +46,7 @@ import {
   listSchedulerJobs,
   updateSchedulerJobRecord,
 } from './schedulerStore';
-import { rescheduleTimedJobs, setStartupRunExecutor } from './startupScheduler';
+import { rescheduleTimedJobs, runSchedulerJobNow, setStartupRunExecutor } from './startupScheduler';
 
 /**
  * Verdrahtet die komplette MultiFileApi über Electron-IPC.
@@ -572,6 +572,12 @@ export const apiImpl = {
   async deleteSchedulerJob(jobId: string): Promise<void> {
     deleteSchedulerJobRecord(jobId);
     rescheduleTimedJobs();
+  },
+
+  async runSchedulerJobNow(jobId: string): Promise<void> {
+    // Validierung und In-flight-Schutz passieren synchron in der Engine;
+    // die Läufe selbst gehen in die serielle Queue.
+    runSchedulerJobNow(jobId);
   },
 
   // ---- Eigene Sprachpakete ----

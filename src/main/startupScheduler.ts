@@ -316,6 +316,34 @@ function triggerTimedJob(job: SchedulerJob): void {
 }
 
 /**
+ * Löst einen Job sofort manuell aus — unabhängig von enabled und Termin,
+ * damit Zeitpläne getestet werden können, ohne auf die Uhrzeit zu warten.
+ * Nutzt denselben Ausführungspfad wie die Timer-Engine (serielle Queue,
+ * gemeinsamer In-flight-Schutz), berührt aber lastRunAt nicht: Manuelle
+ * Läufe beeinflussen den Zeitplan nicht. Validierungsfehler (fehlende
+ * Seite/Ablauf/Eintrag, bereits laufend) werden synchron geworfen, damit
+ * sie sofort in der UI erscheinen; die Läufe selbst gehen in die Queue.
+ */
+export function runSchedulerJobNow(jobId: string): void {
+  const job = listSchedulerJobs().find((entry) => entry.id === jobId);
+  if (!job) throw new Error(`Zeitplan-Job nicht gefunden: ${jobId}`);
+  if (timedJobsInFlight.has(job.id)) {
+    throw new Error('manualRunAlreadyRunning');
+  }
+  const logins = expandJobLogins(job);
+
+  timedJobsInFlight.add(job.id);
+  const queued = enqueueJobRuns(job, logins, 'Manueller Lauf');
+  void Promise.all(queued)
+    .catch((err) => {
+      console.error(`[startupScheduler] Fehler im manuellen Lauf von Job ${job.id}:`, err);
+    })
+    .finally(() => {
+      timedJobsInFlight.delete(job.id);
+    });
+}
+
+/**
  * Startet die Timer-Engine. Die Funktion ist idempotent; ein erneuter Aufruf
  * plant lediglich auf Grundlage des aktuellen Jobbestands neu.
  */

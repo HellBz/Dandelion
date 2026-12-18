@@ -85,6 +85,9 @@ export function SchedulerSettings() {
   const [editorError, setEditorError] = useState<string | null>(null);
   const [editorBusy, setEditorBusy] = useState(false);
   const [jobToDelete, setJobToDelete] = useState<SchedulerJob | null>(null);
+  const [jobToRun, setJobToRun] = useState<SchedulerJob | null>(null);
+  const [runBusy, setRunBusy] = useState(false);
+  const [runNotice, setRunNotice] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
 
@@ -211,6 +214,25 @@ export function SchedulerSettings() {
     }
   };
 
+  // Manueller Testlauf: löst den Job sofort aus, ohne den Zeitplan zu
+  // verändern (lastRunAt bleibt unberührt). Die Bestätigung verhindert
+  // versehentliche Läufe; die Läufe selbst erscheinen im Verlauf.
+  const confirmRunNow = async (): Promise<void> => {
+    const job = jobToRun;
+    if (!job) return;
+    setRunBusy(true);
+    try {
+      await window.multifile.runSchedulerJobNow(job.id);
+      setRunNotice(t('settings.scheduler.runNowStarted'));
+      setJobToRun(null);
+    } catch (err) {
+      setError(errorMessage(err));
+      setJobToRun(null);
+    } finally {
+      setRunBusy(false);
+    }
+  };
+
   const confirmDelete = async () => {
     const job = jobToDelete;
     if (!job || deleteBusy) return;
@@ -278,6 +300,11 @@ export function SchedulerSettings() {
       </div>
 
       {error && <div className="mt-16"><ErrorBox message={error} onClose={() => setError(null)} /></div>}
+      {runNotice && (
+        <div className="hint mt-16" style={{ color: 'var(--green)' }} onClick={() => setRunNotice(null)}>
+          {runNotice}
+        </div>
+      )}
 
       <div className="settings-endpoints mt-16">
         <div className="settings-endpoints-title">{t('settings.headless.notesTitle')}</div>
@@ -321,6 +348,15 @@ export function SchedulerSettings() {
                     {t('settings.scheduler.scheduleType')}: {scheduleSummary(job)} · {t('settings.scheduler.nextRun')}: {nextRunLabel(job)}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={invalid || busyJobId === job.id}
+                  title={invalid ? t('settings.scheduler.runNowInvalidHint') : undefined}
+                  onClick={() => setJobToRun(job)}
+                >
+                  {t('settings.scheduler.runNow')}
+                </button>
                 <Toggle
                   label={t('settings.scheduler.enableJob')}
                   checked={job.enabled}
@@ -439,6 +475,16 @@ export function SchedulerSettings() {
             <span>{t('settings.scheduler.enableJob')}</span>
           </div>
         </Modal>
+      )}
+
+      {jobToRun && (
+        <ConfirmDialog
+          title={t('settings.scheduler.runNowConfirmTitle')}
+          message={t('settings.scheduler.runNowConfirmMessage')}
+          confirmLabel={runBusy ? t('common.loading') : t('settings.scheduler.runNowConfirm')}
+          onConfirm={() => void confirmRunNow()}
+          onCancel={() => !runBusy && setJobToRun(null)}
+        />
       )}
 
       {jobToDelete && (

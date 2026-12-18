@@ -626,6 +626,7 @@ export interface MultiFileApi {
   createSchedulerJob(input: SchedulerJobInput): Promise<SchedulerJob>;
   updateSchedulerJob(job: SchedulerJob): Promise<SchedulerJob>;
   deleteSchedulerJob(jobId: string): Promise<void>;
+  runSchedulerJobNow(jobId: string): Promise<void>;
 
   // Eigene Sprachpakete (Export/Import mit nativem Dateidialog)
   listCustomLanguages(): Promise<CustomLanguagePackage[]>;

@@ -13,6 +13,7 @@ import { PublishView } from './views/PublishView';
 import { HistoryView } from './views/HistoryView';
 import { SettingsView } from './views/SettingsView';
 import { DocsView } from './views/DocsView';
+import { SchedulerSettings } from './views/SchedulerSettings';
 import { useT, type TranslationKey } from './i18n';
 
 const NAV_ITEMS: { view: Route['view']; labelKey: TranslationKey; icon: string }[] = [
@@ -20,6 +21,7 @@ const NAV_ITEMS: { view: Route['view']; labelKey: TranslationKey; icon: string }
   { view: 'sites', labelKey: 'nav.sites', icon: '🌐' },
   { view: 'forms', labelKey: 'nav.forms', icon: '📋' },
   { view: 'publish', labelKey: 'nav.publish', icon: '🚀' },
+  { view: 'scheduler', labelKey: 'nav.scheduler', icon: '⏰' },
   { view: 'history', labelKey: 'nav.history', icon: '📋' },
 ];
 
@@ -71,6 +73,7 @@ export function App() {
       case 'sites': case 'siteDetail': case 'flowEditor': return 'sites';
       case 'forms': case 'formDetail': case 'entryEditor': return 'forms';
       case 'publish': return 'publish';
+      case 'scheduler': return 'scheduler';
       case 'history': return 'history';
       case 'settings': return 'settings';
       case 'docs': return 'docs';
@@ -122,6 +125,7 @@ export function App() {
         {route.view === 'formDetail' && <FormDetail nav={nav} formId={route.formId} />}
         {route.view === 'entryEditor' && <EntryEditor nav={nav} formId={route.formId} datasetId={route.datasetId} />}
         {route.view === 'publish' && <PublishView nav={nav} />}
+        {route.view === 'scheduler' && <SchedulerSettings />}
         {route.view === 'history' && <HistoryView nav={nav} />}
         {route.view === 'settings' && <SettingsView nav={nav} />}
         {route.view === 'docs' && <DocsView nav={nav} />}

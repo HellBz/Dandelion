@@ -70,6 +70,7 @@ const api: MultiFileApi = {
   createSchedulerJob: (input) => invoke('createSchedulerJob', input),
   updateSchedulerJob: (job) => invoke('updateSchedulerJob', job),
   deleteSchedulerJob: (jobId) => invoke('deleteSchedulerJob', jobId),
+  runSchedulerJobNow: (jobId) => invoke('runSchedulerJobNow', jobId),
 
   listCustomLanguages: () => invoke('listCustomLanguages'),
   saveCustomLanguage: (language) => invoke('saveCustomLanguage', language),
