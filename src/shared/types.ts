@@ -128,11 +128,12 @@ interface StepBase {
 // ---------------------------------------------------------------------------
 // apiRequest-Schritte: HTTP-Aufrufe direkt aus dem Ablauf — ohne Browser,
 // mit Platzhaltern für Profil-Daten (Cookies/localStorage), Eintragsfelder,
-// früher extrahierte Werte und generierte Zeit-/Zufallswerte.
+// früher extrahierte Werte, Geheimnisse und generierte Zeit-/Zufallswerte.
 //
 // Platzhalter-Syntax {{...}} in url/headers/bodyTemplate/expect.equals:
 //   {{cookie.NAME}}       Cookie-Wert aus dem Browser-Profil des Logins
 //   {{localStorage.KEY}}  LocalStorage-Wert aus dem Browser-Profil
+//   {{env.NAME}}          Geheimnis aus der zentralen Secrets-Verwaltung
 //   {{field.titel}}       Eintragsfeld wie bei type-Schritten
 //   {{var.key}}           zuvor per extract gelegter Wert
 //   {{uuid}}              zufällige UUID pro Vorkommen
@@ -417,6 +418,7 @@ export interface DiscordNotificationSettings {
  *   {{run.triggeredBy}}   Auslöser, z. B. „Zeitplan" (leer, wenn unbekannt)
  *   {{cookie.NAME}}       Cookie aus dem Browser-Profil des gewählten Logins
  *   {{localStorage.KEY}}  localStorage-Wert aus dem Browser-Profil
+ *   {{env.NAME}}          Geheimnis aus der zentralen Secrets-Verwaltung
  *   {{uuid}}              zufällige UUID pro Vorkommen
  *   {{unixtime}}          aktuelle Unix-Zeit in Sekunden
  *
@@ -717,6 +719,21 @@ export interface SessionKeysPreview {
   readAt: string;
 }
 
+// ---------------------------------------------------------------------------
+// Zentrale Secrets-Verwaltung: benannte Geheimnisse, verschlüsselt in
+// secrets.json (Electron safeStorage/DPAPI in der echten App). Nutzbar als
+// {{env.NAME}}-Platzhalter überall, wo Platzhalter aufgelöst werden.
+// Die IPC-Schnittstelle ist write-only wie bei GitHub Secrets: Werte
+// verlassen den Main-Prozess niemals in Richtung Oberfläche.
+// ---------------------------------------------------------------------------
+
+export interface SecretMeta {
+  /** Normalisierter Name: A-Z0-9_ (uppercase) */
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface RecorderEvent {
   kind: 'click' | 'type' | 'press' | 'upload' | 'navigate' | 'select' | 'check';
   target?: ElementRef;
@@ -803,6 +820,14 @@ export interface MultiFileApi {
    * nicht klappt — die Oberfläche zeigt die Ursache direkt am Knopf an.
    */
   sendTestNotification(service: NotificationServiceKind): Promise<void>;
+
+  // Geheimnisse (zentrale Secrets-Verwaltung für {{env.NAME}}-Platzhalter).
+  // listSecrets liefert NIEMALS Werte — nur Namen und Zeitstempel.
+  // setSecret/deleteSecret liefern die aktualisierte Liste direkt mit.
+  listSecrets(): Promise<SecretMeta[]>;
+  /** Legt ein Geheimnis an oder ersetzt seinen Wert; Name wird uppercase normalisiert */
+  setSecret(name: string, value: string): Promise<SecretMeta[]>;
+  deleteSecret(name: string): Promise<SecretMeta[]>;
 
   // Windows-Autostart (Ist-Status kommt direkt vom Betriebssystem)
   getAutostartStatus(): Promise<AutostartStatus>;

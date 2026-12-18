@@ -1092,6 +1092,23 @@ const de = {
   "settings.notifications.custom.previewCopyHint": "Klick kopiert den Platzhalter",
   "settings.notifications.custom.copied": "✓ kopiert",
   "settings.notifications.custom.runHint": "run.error ist bei Erfolg leer; run.duration ist die Dauer in Sekunden; run.status ist „success“ oder „error“.",
+  "settings.secrets.title": "Geheimnisse",
+  "settings.secrets.subtitle": "Werte sind verschlüsselt an dein Windows-Konto gebunden. In Abläufen und Benachrichtigungen als {{env.NAME}} nutzbar. Beim Export werden nur die Verweise geteilt, niemals die Werte.",
+  "settings.secrets.new": "Neues Geheimnis",
+  "settings.secrets.newTitle": "Neues Geheimnis anlegen",
+  "settings.secrets.editTitle": "Geheimnis bearbeiten",
+  "settings.secrets.empty": "Noch keine Geheimnisse angelegt.",
+  "settings.secrets.name": "Name",
+  "settings.secrets.value": "Wert",
+  "settings.secrets.updatedAt": "Geändert",
+  "settings.secrets.nameHint": "Nur A–Z, 0–9 und Unterstrich — die Eingabe wird automatisch zu Großbuchstaben.",
+  "settings.secrets.valueHintNew": "Wird nach dem Speichern nie wieder angezeigt.",
+  "settings.secrets.valueHintEdit": "Leer lassen, um den bisherigen Wert zu behalten — ein neuer Wert ersetzt ihn.",
+  "settings.secrets.deleteTitle": "Geheimnis löschen",
+  "settings.secrets.deleteMessage": "Das Geheimnis „{name}“ wird endgültig gelöscht. Verweise darauf in Abläufen und Benachrichtigungen bleiben dann unaufgelöst.",
+  "errors.secretsLoad": "Geheimnisse konnten nicht geladen werden: {error}",
+  "errors.secretSave": "Geheimnis konnte nicht gespeichert werden: {error}",
+  "errors.secretDelete": "Geheimnis konnte nicht gelöscht werden: {error}",
 } as const;
 
 export default de;

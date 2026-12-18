@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Klik kopierer pladsholderen",
   "settings.notifications.custom.copied": "✓ kopieret",
   "settings.notifications.custom.runHint": "run.error er tom ved succes; run.duration er varigheden i sekunder; run.status er \"success\" eller \"error\".",
+  "settings.secrets.title": "Hemmeligheder",
+  "settings.secrets.subtitle": "Værdier er krypteret og bundet til din Windows-konto. Brug dem i flows og notifikationer som {{env.NAME}}. Ved eksport deles kun referencerne, aldrig værdierne.",
+  "settings.secrets.new": "Ny hemmelighed",
+  "settings.secrets.newTitle": "Opret ny hemmelighed",
+  "settings.secrets.editTitle": "Rediger hemmelighed",
+  "settings.secrets.empty": "Ingen hemmeligheder oprettet endnu.",
+  "settings.secrets.name": "Navn",
+  "settings.secrets.value": "Værdi",
+  "settings.secrets.updatedAt": "Ændret",
+  "settings.secrets.nameHint": "Kun A–Z, 0–9 og understreg — input konverteres automatisk til store bogstaver.",
+  "settings.secrets.valueHintNew": "Vises aldrig igen efter gemning.",
+  "settings.secrets.valueHintEdit": "Lad være tom for at beholde den nuværende værdi — en ny værdi erstatter den.",
+  "settings.secrets.deleteTitle": "Slet hemmelighed",
+  "settings.secrets.deleteMessage": "Hemmeligheden \"{name}\" slettes permanent. Referencer til den i flows og notifikationer forbliver uopløste.",
+  "errors.secretsLoad": "Hemmeligheder kunne ikke indlæses: {error}",
+  "errors.secretSave": "Hemmeligheden kunne ikke gemmes: {error}",
+  "errors.secretDelete": "Hemmeligheden kunne ikke slettes: {error}",
 } as const;
 
 export default messages;

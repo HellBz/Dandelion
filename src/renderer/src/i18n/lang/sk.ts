@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Kliknutie skopíruje zástupný symbol",
   "settings.notifications.custom.copied": "✓ skopírované",
   "settings.notifications.custom.runHint": "run.error je pri úspechu prázdne; run.duration je trvanie v sekundách; run.status je \"success\" alebo \"error\".",
+  "settings.secrets.title": "Tajomstvá",
+  "settings.secrets.subtitle": "Hodnoty sú šifrované a viazané na váš účet Windows. Používajte ich v tokoch a oznámeniach ako {{env.NAME}}. Pri exporte sa zdieľajú len odkazy, nikdy hodnoty.",
+  "settings.secrets.new": "Nové tajomstvo",
+  "settings.secrets.newTitle": "Vytvoriť nové tajomstvo",
+  "settings.secrets.editTitle": "Upraviť tajomstvo",
+  "settings.secrets.empty": "Zatiaľ neboli vytvorené žiadne tajomstvá.",
+  "settings.secrets.name": "Názov",
+  "settings.secrets.value": "Hodnota",
+  "settings.secrets.updatedAt": "Zmenené",
+  "settings.secrets.nameHint": "Len A–Z, 0–9 a podčiarkovník — vstup sa automaticky premení na veľké písmená.",
+  "settings.secrets.valueHintNew": "Po uložení sa už nikdy nezobrazí.",
+  "settings.secrets.valueHintEdit": "Nechajte prázdne, aby sa zachovala doterajšia hodnota — nová hodnota ju nahradí.",
+  "settings.secrets.deleteTitle": "Vymazať tajomstvo",
+  "settings.secrets.deleteMessage": "Tajomstvo „{name}“ sa natrvalo vymaže. Odkazy naň v tokoch a oznámeniach zostanú nevyriešené.",
+  "errors.secretsLoad": "Tajomstvá sa nepodarilo načítať: {error}",
+  "errors.secretSave": "Tajomstvo sa nepodarilo uložiť: {error}",
+  "errors.secretDelete": "Tajomstvo sa nepodarilo vymazať: {error}",
 } as const;
 
 export default messages;

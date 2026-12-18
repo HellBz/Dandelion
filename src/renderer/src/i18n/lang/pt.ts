@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Um clique copia o marcador",
   "settings.notifications.custom.copied": "✓ copiado",
   "settings.notifications.custom.runHint": "run.error fica vazio em caso de sucesso; run.duration é a duração em segundos; run.status é \"success\" ou \"error\".",
+  "settings.secrets.title": "Segredos",
+  "settings.secrets.subtitle": "Os valores são encriptados e ligados à tua conta Windows. Usa-os em fluxos e notificações como {{env.NAME}}. Na exportação, apenas as referências são partilhadas, nunca os valores.",
+  "settings.secrets.new": "Novo segredo",
+  "settings.secrets.newTitle": "Criar novo segredo",
+  "settings.secrets.editTitle": "Editar segredo",
+  "settings.secrets.empty": "Ainda não há segredos criados.",
+  "settings.secrets.name": "Nome",
+  "settings.secrets.value": "Valor",
+  "settings.secrets.updatedAt": "Alterado",
+  "settings.secrets.nameHint": "Apenas A–Z, 0–9 e sublinhado — a entrada é convertida automaticamente para maiúsculas.",
+  "settings.secrets.valueHintNew": "Nunca mais será mostrado após guardar.",
+  "settings.secrets.valueHintEdit": "Deixa vazio para manter o valor atual — um novo valor substitui-o.",
+  "settings.secrets.deleteTitle": "Eliminar segredo",
+  "settings.secrets.deleteMessage": "O segredo «{name}» será eliminado definitivamente. As referências a ele em fluxos e notificações ficarão por resolver.",
+  "errors.secretsLoad": "Não foi possível carregar os segredos: {error}",
+  "errors.secretSave": "Não foi possível guardar o segredo: {error}",
+  "errors.secretDelete": "Não foi possível eliminar o segredo: {error}",
 } as const;
 
 export default messages;

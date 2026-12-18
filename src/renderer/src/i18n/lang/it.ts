@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Un clic copia il segnaposto",
   "settings.notifications.custom.copied": "✓ copiato",
   "settings.notifications.custom.runHint": "run.error è vuoto in caso di successo; run.duration è la durata in secondi; run.status è \"success\" o \"error\".",
+  "settings.secrets.title": "Segreti",
+  "settings.secrets.subtitle": "I valori sono crittografati e legati al tuo account Windows. Usali in flussi e notifiche come {{env.NAME}}. Nell’esportazione vengono condivisi solo i riferimenti, mai i valori.",
+  "settings.secrets.new": "Nuovo segreto",
+  "settings.secrets.newTitle": "Crea nuovo segreto",
+  "settings.secrets.editTitle": "Modifica segreto",
+  "settings.secrets.empty": "Nessun segreto ancora creato.",
+  "settings.secrets.name": "Nome",
+  "settings.secrets.value": "Valore",
+  "settings.secrets.updatedAt": "Modificato",
+  "settings.secrets.nameHint": "Solo A–Z, 0–9 e trattino basso — l’input viene convertito automaticamente in maiuscolo.",
+  "settings.secrets.valueHintNew": "Non verrà più mostrato dopo il salvataggio.",
+  "settings.secrets.valueHintEdit": "Lascia vuoto per mantenere il valore attuale — un nuovo valore lo sostituisce.",
+  "settings.secrets.deleteTitle": "Elimina segreto",
+  "settings.secrets.deleteMessage": "Il segreto «{name}» verrà eliminato definitivamente. I riferimenti ad esso in flussi e notifiche resteranno irrisolti.",
+  "errors.secretsLoad": "Impossibile caricare i segreti: {error}",
+  "errors.secretSave": "Impossibile salvare il segreto: {error}",
+  "errors.secretDelete": "Impossibile eliminare il segreto: {error}",
 } as const;
 
 export default messages;

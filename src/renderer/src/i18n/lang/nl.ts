@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Klik kopieert de placeholder",
   "settings.notifications.custom.copied": "✓ gekopieerd",
   "settings.notifications.custom.runHint": "run.error is leeg bij succes; run.duration is de duur in seconden; run.status is \"success\" of \"error\".",
+  "settings.secrets.title": "Geheimen",
+  "settings.secrets.subtitle": "Waarden zijn versleuteld en gebonden aan je Windows-account. Gebruik ze in flows en meldingen als {{env.NAME}}. Bij export worden alleen de verwijzingen gedeeld, nooit de waarden.",
+  "settings.secrets.new": "Nieuw geheim",
+  "settings.secrets.newTitle": "Nieuw geheim aanmaken",
+  "settings.secrets.editTitle": "Geheim bewerken",
+  "settings.secrets.empty": "Nog geen geheimen aangemaakt.",
+  "settings.secrets.name": "Naam",
+  "settings.secrets.value": "Waarde",
+  "settings.secrets.updatedAt": "Gewijzigd",
+  "settings.secrets.nameHint": "Alleen A–Z, 0–9 en underscore — invoer wordt automatisch omgezet naar hoofdletters.",
+  "settings.secrets.valueHintNew": "Wordt na het opslaan nooit meer getoond.",
+  "settings.secrets.valueHintEdit": "Leeg laten om de huidige waarde te behouden — een nieuwe waarde vervangt deze.",
+  "settings.secrets.deleteTitle": "Geheim verwijderen",
+  "settings.secrets.deleteMessage": "Het geheim „{name}” wordt definitief verwijderd. Verwijzingen ernaar in flows en meldingen blijven dan onopgelost.",
+  "errors.secretsLoad": "Geheimen konden niet worden geladen: {error}",
+  "errors.secretSave": "Geheim kon niet worden opgeslagen: {error}",
+  "errors.secretDelete": "Geheim kon niet worden verwijderd: {error}",
 } as const;
 
 export default messages;

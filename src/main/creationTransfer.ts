@@ -117,10 +117,12 @@ export function scanFlowForSensitiveContent(flow: Flow): string[] {
   flow.steps.forEach((step, index) => {
     const position = `Schritt ${index + 1} im Ablauf „${flow.name}"`;
 
-    // 1. Feste Eingabewerte in Feldern, die nach Passwort/Token aussehen
+    // 1. Feste Eingabewerte in Feldern, die nach Passwort/Token aussehen.
+    //    Platzhalter-Verweise ({{env.…}}/{{cookie.…}}) sind keine Klartext-
+    //    Zugangsdaten — sie verweisen nur auf die lokale Verwaltung.
     if (looksLikeFixedSource(step) && step.source.value.trim().length > 0) {
       const context = `${stepTargetText(step)} ${step.note ?? ''}`;
-      if (CREDENTIAL_HINT_PATTERN.test(context)) {
+      if (CREDENTIAL_HINT_PATTERN.test(context) && !containsPlaceholderReference(step.source.value)) {
         warnings.push(
           `${position}: fester Text in einem Feld, das nach Passwort/Token aussieht. ` +
           'Der Wert steht im Klartext in der Exportdatei — bitte vor dem Teilen entfernen.',
@@ -136,7 +138,8 @@ export function scanFlowForSensitiveContent(flow: Flow): string[] {
         if (typeof value === 'string' && value.trim().length >= 8) {
           warnings.push(
             `${position}: der Header „${header}" enthält einen fest eingetragenen Wert, ` +
-            'der wie echte Zugangsdaten aussieht. Besser einen {{cookie.…}}-Platzhalter verwenden.',
+            'der wie echte Zugangsdaten aussieht. Besser ein Geheimnis per {{env.…}}-Platzhalter ' +
+            '(Einstellungen → Geheimnisse) oder einen {{cookie.…}}-Platzhalter verwenden.',
           );
         }
       }

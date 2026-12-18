@@ -8,6 +8,7 @@ import type {
   TelegramNotificationSettings,
 } from '@shared/types';
 import { builtinPlaceholderValue, interpolatePlaceholders, referencesSessionPlaceholders } from './placeholders';
+import { getSecretValue, scrubSecretValues } from './secretsStore';
 
 /**
  * Push-Benachrichtigungen bei Lauf-Ereignissen über externe Dienste
@@ -321,12 +322,20 @@ async function interpolateCustomTemplate(template: string, state: CustomInterpol
       if (prefix === 'run') return state.runVars[name];
       if (prefix === 'cookie') return session?.cookies[name];
       if (prefix === 'localStorage') return session?.localStorage[name];
+      if (prefix === 'env') return getSecretValue(name);
       return undefined;
     },
     onUnresolved: (expr) => {
       const dot = expr.indexOf('.');
       const prefix = dot > 0 ? expr.slice(0, dot) : '';
       const name = dot > 0 ? expr.slice(dot + 1) : '';
+      if (prefix === 'env') {
+        addCustomWarning(
+          state,
+          `Geheimnis „${name}“ nicht in der Secrets-Verwaltung gefunden — der Platzhalter bleibt stehen. Bitte in den Einstellungen unter „Geheimnisse“ anlegen.`,
+        );
+        return;
+      }
       if ((prefix === 'cookie' || prefix === 'localStorage') && session) {
         addCustomWarning(
           state,
@@ -379,7 +388,11 @@ async function sendCustom(
 
   const url = (await interpolateCustomTemplate(cfg.url, state)).trim();
   if (!isHttpUrl(url)) {
-    throw new Error(`Die URL des eigenen HTTP-Aufrufs ist keine gültige http(s)-URL: „${url.slice(0, 120)}“`);
+    // Die URL kann ein interpoliertes Geheimnis enthalten (z. B. Webhook-Token
+    // im Pfad) — Fehlermeldungen landen im Log, also vorher vollmaskieren.
+    throw new Error(
+      `Die URL des eigenen HTTP-Aufrufs ist keine gültige http(s)-URL: „${scrubSecretValues(url.slice(0, 120))}“`,
+    );
   }
 
   const headers: Record<string, string> = {};

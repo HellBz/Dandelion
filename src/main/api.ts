@@ -25,6 +25,7 @@ import type {
   RunFlowOptions,
   SchedulerJob,
   SchedulerJobInput,
+  SecretMeta,
   ServerStatus,
   SessionKeysPreview,
   Site,
@@ -32,6 +33,7 @@ import type {
   SiteSessionStatus,
 } from '@shared/types';
 import { CREATION_EXPORT_EXTENSION } from '@shared/types';
+import * as secretsStore from './secretsStore';
 import { normalizeSchedulerSchedule, validateSchedulerSchedule, type SchedulerScheduleValidationError } from '@shared/scheduleUtils';
 import {
   buildFormExportFile,
@@ -681,6 +683,23 @@ export const apiImpl = {
     // Fehler propagieren hier bewusst bis in die Oberfläche — der Nutzer
     // soll am Test-Knopf sofort sehen, warum der Versand nicht klappt.
     await sendTestNotification(service, loadSettings(), NOTIFY_DEPS);
+  },
+
+  // ---- Geheimnisse (zentrale Secrets-Verwaltung) ----
+  // Write-only-Schnittstelle: Werte verlassen den Main-Prozess niemals in
+  // Richtung Oberfläche — listen/setzen/löschen liefern ausschließlich Metadaten.
+  async listSecrets(): Promise<SecretMeta[]> {
+    return secretsStore.listSecrets();
+  },
+
+  async setSecret(name: string, value: string): Promise<SecretMeta[]> {
+    secretsStore.setSecret(name, value);
+    return secretsStore.listSecrets();
+  },
+
+  async deleteSecret(name: string): Promise<SecretMeta[]> {
+    secretsStore.deleteSecret(name);
+    return secretsStore.listSecrets();
   },
 
   async previewSessionKeys(siteId: string, loginId?: string): Promise<SessionKeysPreview> {

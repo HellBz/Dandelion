@@ -1,6 +1,7 @@
 import type { Dataset, Step } from '@shared/types';
 import type { Page } from 'playwright-core';
 import { builtinPlaceholderValue, interpolatePlaceholders, referencesSessionPlaceholders } from '../placeholders';
+import { getSecretValue, scrubSecretValues, SECRET_VALUE_MASK } from '../secretsStore';
 import { sessionManager } from './sessionManager';
 
 /**
@@ -10,9 +11,15 @@ import { sessionManager } from './sessionManager';
  *
  * Platzhalter in url/headers/bodyTemplate/expect.equals:
  *   {{cookie.NAME}} / {{localStorage.KEY}} — aus dem Browser-Profil
+ *   {{env.NAME}}       — Geheimnis aus der zentralen Secrets-Verwaltung
  *   {{field.X}}        — Eintragsfeld (wie bei type-Schritten)
  *   {{var.key}}        — zuvor per extract gelegter Wert
  *   {{uuid}} / {{unixtime}} / {{unixtimeMinus90d}} / {{unixtimeTodayUtc}}
+ *
+ * Geheimnisschutz: Aufgelöste env-/cookie-/localStorage-Werte werden über
+ * den Accessor in sensitiveValues gesammelt und zusammen mit allen im
+ * Secrets-Store bekannten Werten aus jedem Log-Text (Zusammenfassungen UND
+ * Fehlermeldungen) vollmaskiert — Secrets landen niemals im Run-Log.
  */
 
 export interface SessionDataAccessor {
@@ -24,6 +31,13 @@ export interface SessionDataAccessor {
   dataset: Dataset | null;
   /** Liefert eine Browser-Page für den Fallback-Modus (lazy) */
   getFallbackPage(): Promise<Page>;
+  /**
+   * Sammelbecken für während der Interpolation aufgelöste sensitive Werte
+   * (Cookies, localStorage, Secrets). Optional — der flowRunner legt es an,
+   * direkte Test-Aufrufer dürfen es weglassen (dann schützt nur noch der
+   * Secrets-Store selbst vor Wert-Leaks im Log).
+   */
+  sensitiveValues?: Set<string>;
 }
 
 export interface ApiRequestOutcome {
@@ -101,11 +115,23 @@ export async function interpolateTemplate(template: string, accessor: SessionDat
       if (prefix === 'cookie') {
         const value = session?.cookies[name];
         if (value === undefined) throw new Error(`Cookie „${name}“ nicht im Browser-Profil gefunden`);
+        if (value) accessor.sensitiveValues?.add(value);
         return value;
       }
       if (prefix === 'localStorage') {
         const value = session?.localStorage[name];
         if (value === undefined) throw new Error(`localStorage-Schlüssel „${name}“ nicht im Browser-Profil gefunden`);
+        if (value) accessor.sensitiveValues?.add(value);
+        return value;
+      }
+      if (prefix === 'env') {
+        const value = getSecretValue(name);
+        if (value === undefined) {
+          throw new Error(
+            `Geheimnis „${name}“ nicht gefunden — bitte in den Einstellungen unter „Geheimnisse“ anlegen.`,
+          );
+        }
+        accessor.sensitiveValues?.add(value);
         return value;
       }
       if (prefix === 'field') {
@@ -216,13 +242,48 @@ function headerEntries(interpolated: Record<string, string>): [string, string][]
 }
 
 /**
+ * Maskiert sensitive Werte in Log-Texten: alle Secrets aus dem Store plus
+ * die im Lauf gesammelten cookie./localStorage./env-Werte des Accessors.
+ * Greift bei Zusammenfassungen wie bei Fehlermeldungen — niemals Secrets im Run-Log.
+ */
+function scrubForLog(text: string, accessor: SessionDataAccessor): string {
+  return scrubSecretValues(text, accessor.sensitiveValues);
+}
+
+/**
  * Führt einen apiRequest-Schritt aus:
  *  1. Platzhalter in URL/Headers/Body interpolieren
  *  2. direkter fetch aus dem Main-Prozess
  *  3. bei Cloudflare-typischer Blockade: Fallback im Browser-Kontext
  *  4. JSON parsen, expect prüfen, extract in den Lauf-Kontext legen
+ *
+ * Der Wrapper maskiert in jedem Fall (Erfolg wie Fehler) sensitive Werte
+ * in den Log-Texten — Netzwerkfehler können z. B. die URL mit einem
+ * interpolierten Secret in der Query enthalten.
  */
 export async function executeApiRequestStep(
+  step: ApiStep,
+  accessor: SessionDataAccessor,
+  siteId: string,
+  loginId: string | undefined,
+): Promise<ApiRequestOutcome> {
+  try {
+    const outcome = await executeApiRequestStepUnchecked(step, accessor, siteId, loginId);
+    return {
+      ...outcome,
+      expectSummary: outcome.expectSummary ? scrubForLog(outcome.expectSummary, accessor) : undefined,
+      extractedSummary: outcome.extractedSummary ? scrubForLog(outcome.extractedSummary, accessor) : undefined,
+    };
+  } catch (err) {
+    if (err instanceof Error) {
+      const scrubbed = scrubForLog(err.message, accessor);
+      if (scrubbed !== err.message) throw new Error(scrubbed);
+    }
+    throw err;
+  }
+}
+
+async function executeApiRequestStepUnchecked(
   step: ApiStep,
   accessor: SessionDataAccessor,
   siteId: string,
@@ -329,7 +390,7 @@ export async function executeApiRequestStep(
       throw new Error(`extract „${rule.key}“: Pfad „${rule.jsonPath}“ nicht in der Antwort gefunden (HTTP ${raw.status})`);
     }
     accessor.vars[rule.key] = typeof value === 'object' ? JSON.stringify(value) : String(value);
-    extracted.push(`${rule.key}=${maskForLog(accessor.vars[rule.key])}`);
+    extracted.push(`${rule.key}=${maskExtractedForLog(accessor.vars[rule.key], accessor)}`);
   }
 
   return {
@@ -362,4 +423,15 @@ export function invalidateLoginSessionData(siteId: string, loginId?: string): vo
 function maskForLog(value: string): string {
   if (value.length <= 24) return value;
   return `${value.slice(0, 4)}…${value.slice(-2)}`;
+}
+
+/**
+ * Extrahierte Server-Werte fürs Log: Enthält der Wert ein bekanntes Secret
+ * (Store oder Lauf-Kontext, z. B. weil die API es zurückspiegelt), wird er
+ * vollständig maskiert — sonst würde maskForLog trotzdem die ersten/letzten
+ * Zeichen des Secrets zeigen. Andere Werte bekommen die übliche Teilmaskierung.
+ */
+function maskExtractedForLog(value: string, accessor: SessionDataAccessor): string {
+  if (scrubSecretValues(value, accessor.sensitiveValues) !== value) return SECRET_VALUE_MASK;
+  return maskForLog(value);
 }

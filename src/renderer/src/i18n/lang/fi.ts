@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Napsautus kopioi paikkamerkin",
   "settings.notifications.custom.copied": "✓ kopioitu",
   "settings.notifications.custom.runHint": "run.error on tyhjä onnistuessa; run.duration on kesto sekunteina; run.status on \"success\" tai \"error\".",
+  "settings.secrets.title": "Salaisuudet",
+  "settings.secrets.subtitle": "Arvot on salattu ja sidottu Windows-tiliisi. Käytä niitä työnkuluissa ja ilmoituksissa muodossa {{env.NAME}}. Viennissä jaetaan vain viittaukset, ei koskaan arvoja.",
+  "settings.secrets.new": "Uusi salaisuus",
+  "settings.secrets.newTitle": "Luo uusi salaisuus",
+  "settings.secrets.editTitle": "Muokkaa salaisuutta",
+  "settings.secrets.empty": "Salaisuuksia ei ole vielä luotu.",
+  "settings.secrets.name": "Nimi",
+  "settings.secrets.value": "Arvo",
+  "settings.secrets.updatedAt": "Muutettu",
+  "settings.secrets.nameHint": "Vain A–Z, 0–9 ja alaviiva — syöte muunnetaan automaattisesti isoiksi kirjaimiksi.",
+  "settings.secrets.valueHintNew": "Ei näy enää koskaan tallentamisen jälkeen.",
+  "settings.secrets.valueHintEdit": "Jätä tyhjäksi säilyttääksesi nykyisen arvon — uusi arvo korvaa sen.",
+  "settings.secrets.deleteTitle": "Poista salaisuus",
+  "settings.secrets.deleteMessage": "Salaisuus \"{name}\" poistetaan pysyvästi. Viittaukset siihen työnkuluissa ja ilmoituksissa jäävät ratkaisematta.",
+  "errors.secretsLoad": "Salaisuuksia ei voitu ladata: {error}",
+  "errors.secretSave": "Salaisuutta ei voitu tallentaa: {error}",
+  "errors.secretDelete": "Salaisuutta ei voitu poistaa: {error}",
 } as const;
 
 export default messages;

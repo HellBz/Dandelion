@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Kliknięcie kopiuje symbol",
   "settings.notifications.custom.copied": "✓ skopiowano",
   "settings.notifications.custom.runHint": "run.error jest puste przy sukcesie; run.duration to czas w sekundach; run.status to \"success\" lub \"error\".",
+  "settings.secrets.title": "Sekrety",
+  "settings.secrets.subtitle": "Wartości są szyfrowane i powiązane z Twoim kontem Windows. Używaj ich w przepływach i powiadomieniach jako {{env.NAME}}. Podczas eksportu udostępniane są tylko odwołania, nigdy wartości.",
+  "settings.secrets.new": "Nowy sekret",
+  "settings.secrets.newTitle": "Utwórz nowy sekret",
+  "settings.secrets.editTitle": "Edytuj sekret",
+  "settings.secrets.empty": "Nie utworzono jeszcze żadnych sekretów.",
+  "settings.secrets.name": "Nazwa",
+  "settings.secrets.value": "Wartość",
+  "settings.secrets.updatedAt": "Zmieniono",
+  "settings.secrets.nameHint": "Tylko A–Z, 0–9 i podkreślenie — wpis jest automatycznie zamieniany na wielkie litery.",
+  "settings.secrets.valueHintNew": "Po zapisaniu nigdy nie zostanie ponownie wyświetlona.",
+  "settings.secrets.valueHintEdit": "Pozostaw puste, aby zachować bieżącą wartość — nowa wartość ją zastąpi.",
+  "settings.secrets.deleteTitle": "Usuń sekret",
+  "settings.secrets.deleteMessage": "Sekret „{name}” zostanie trwale usunięty. Odwołania do niego w przepływach i powiadomieniach pozostaną nierozwiązane.",
+  "errors.secretsLoad": "Nie udało się wczytać sekretów: {error}",
+  "errors.secretSave": "Nie udało się zapisać sekretu: {error}",
+  "errors.secretDelete": "Nie udało się usunąć sekretu: {error}",
 } as const;
 
 export default messages;

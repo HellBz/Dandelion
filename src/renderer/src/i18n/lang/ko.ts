@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "클릭하면 플레이스홀더 복사",
   "settings.notifications.custom.copied": "✓ 복사됨",
   "settings.notifications.custom.runHint": "run.error는 성공 시 비어 있고, run.duration은 초 단위 시간이며, run.status는 \"success\" 또는 \"error\"입니다.",
+  "settings.secrets.title": "비밀",
+  "settings.secrets.subtitle": "값은 암호화되어 Windows 계정에 연결됩니다. 플로우와 알림에서 {{env.NAME}}으로 사용하세요. 내보내기 시 참조만 공유되고 값은 절대 공유되지 않습니다.",
+  "settings.secrets.new": "새 비밀",
+  "settings.secrets.newTitle": "새 비밀 만들기",
+  "settings.secrets.editTitle": "비밀 편집",
+  "settings.secrets.empty": "아직 생성된 비밀이 없습니다.",
+  "settings.secrets.name": "이름",
+  "settings.secrets.value": "값",
+  "settings.secrets.updatedAt": "변경됨",
+  "settings.secrets.nameHint": "A–Z, 0–9 및 밑줄만 사용 가능 — 입력이 자동으로 대문자로 변환됩니다.",
+  "settings.secrets.valueHintNew": "저장 후에는 다시 표시되지 않습니다.",
+  "settings.secrets.valueHintEdit": "현재 값을 유지하려면 비워 두세요 — 새 값을 입력하면 교체됩니다.",
+  "settings.secrets.deleteTitle": "비밀 삭제",
+  "settings.secrets.deleteMessage": "비밀 \"{name}\"이(가) 영구적으로 삭제됩니다. 플로우와 알림에서 이를 참조하는 부분은 해석되지 않은 상태로 남습니다.",
+  "errors.secretsLoad": "비밀을 불러올 수 없습니다: {error}",
+  "errors.secretSave": "비밀을 저장할 수 없습니다: {error}",
+  "errors.secretDelete": "비밀을 삭제할 수 없습니다: {error}",
 } as const;
 
 export default messages;

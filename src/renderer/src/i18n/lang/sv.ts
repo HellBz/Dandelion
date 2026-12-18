@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Klick kopierar platshållaren",
   "settings.notifications.custom.copied": "✓ kopierad",
   "settings.notifications.custom.runHint": "run.error är tom vid framgång; run.duration är längden i sekunder; run.status är \"success\" eller \"error\".",
+  "settings.secrets.title": "Hemligheter",
+  "settings.secrets.subtitle": "Värden är krypterade och bundna till ditt Windows-konto. Använd dem i flöden och aviseringar som {{env.NAME}}. Vid export delas bara referenserna, aldrig värdena.",
+  "settings.secrets.new": "Ny hemlighet",
+  "settings.secrets.newTitle": "Skapa ny hemlighet",
+  "settings.secrets.editTitle": "Redigera hemlighet",
+  "settings.secrets.empty": "Inga hemligheter skapade ännu.",
+  "settings.secrets.name": "Namn",
+  "settings.secrets.value": "Värde",
+  "settings.secrets.updatedAt": "Ändrad",
+  "settings.secrets.nameHint": "Endast A–Z, 0–9 och understreck — inmatningen konverteras automatiskt till versaler.",
+  "settings.secrets.valueHintNew": "Visas aldrig igen efter sparandet.",
+  "settings.secrets.valueHintEdit": "Lämna tomt för att behålla nuvarande värde — ett nytt värde ersätter det.",
+  "settings.secrets.deleteTitle": "Ta bort hemlighet",
+  "settings.secrets.deleteMessage": "Hemligheten \"{name}\" tas bort permanent. Referenser till den i flöden och aviseringar förblir olösta.",
+  "errors.secretsLoad": "Hemligheter kunde inte läsas in: {error}",
+  "errors.secretSave": "Hemligheten kunde inte sparas: {error}",
+  "errors.secretDelete": "Hemligheten kunde inte tas bort: {error}",
 } as const;
 
 export default messages;

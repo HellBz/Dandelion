@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Tıklama yer tutucuyu kopyalar",
   "settings.notifications.custom.copied": "✓ kopyalandı",
   "settings.notifications.custom.runHint": "run.error başarıda boştur; run.duration saniye cinsinden süredir; run.status \"success\" veya \"error\"dır.",
+  "settings.secrets.title": "Sırlar",
+  "settings.secrets.subtitle": "Değerler şifrelenir ve Windows hesabınıza bağlıdır. Akışlarda ve bildirimlerde {{env.NAME}} olarak kullanın. Dışa aktarımda yalnızca referanslar paylaşılır, değerler asla paylaşılmaz.",
+  "settings.secrets.new": "Yeni sır",
+  "settings.secrets.newTitle": "Yeni sır oluştur",
+  "settings.secrets.editTitle": "Sırı düzenle",
+  "settings.secrets.empty": "Henüz sır oluşturulmadı.",
+  "settings.secrets.name": "Ad",
+  "settings.secrets.value": "Değer",
+  "settings.secrets.updatedAt": "Değiştirildi",
+  "settings.secrets.nameHint": "Yalnızca A–Z, 0–9 ve alt çizgi — giriş otomatik olarak büyük harfe dönüştürülür.",
+  "settings.secrets.valueHintNew": "Kaydedildikten sonra bir daha asla gösterilmez.",
+  "settings.secrets.valueHintEdit": "Mevcut değeri korumak için boş bırakın — yeni bir değer onun yerini alır.",
+  "settings.secrets.deleteTitle": "Sırı sil",
+  "settings.secrets.deleteMessage": "„{name}” sırrı kalıcı olarak silinecek. Akışlardaki ve bildirimlerdeki referanslar çözümsüz kalacak.",
+  "errors.secretsLoad": "Sırlar yüklenemedi: {error}",
+  "errors.secretSave": "Sır kaydedilemedi: {error}",
+  "errors.secretDelete": "Sır silinemedi: {error}",
 } as const;
 
 export default messages;

@@ -10,6 +10,10 @@ import { randomUUID } from 'crypto';
  *
  * Syntax: {{name}} bzw. {{prefix.name}} — Leerzeichen direkt innerhalb der
  * Klammern sind erlaubt ({{ cookie.x }}), nicht aber im Ausdruck selbst.
+ *
+ * Bekannte Präfixe (Auflösung liegt beim Aufrufer): cookie./localStorage.
+ * (Browser-Profil), env. (zentrale Secrets-Verwaltung, secretsStore),
+ * run./field./var. (Kontextdaten). Dieses Modul kennt nur die Mechanik.
  */
 
 /**

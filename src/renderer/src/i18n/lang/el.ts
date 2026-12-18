@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Κλικ αντιγράφει το placeholder",
   "settings.notifications.custom.copied": "✓ αντιγράφηκε",
   "settings.notifications.custom.runHint": "run.error είναι κενό στην επιτυχία· run.duration είναι η διάρκεια σε δευτερόλεπτα· run.status είναι \"success\" ή \"error\".",
+  "settings.secrets.title": "Μυστικά",
+  "settings.secrets.subtitle": "Οι τιμές είναι κρυπτογραφημένες και συνδεδεμένες με τον λογαριασμό σας Windows. Χρησιμοποιήστε τες σε ροές και ειδοποιήσεις ως {{env.NAME}}. Κατά την εξαγωγή κοινοποιούνται μόνο οι αναφορές, ποτέ οι τιμές.",
+  "settings.secrets.new": "Νέο μυστικό",
+  "settings.secrets.newTitle": "Δημιουργία νέου μυστικού",
+  "settings.secrets.editTitle": "Επεξεργασία μυστικού",
+  "settings.secrets.empty": "Δεν έχουν δημιουργηθεί μυστικά ακόμη.",
+  "settings.secrets.name": "Όνομα",
+  "settings.secrets.value": "Τιμή",
+  "settings.secrets.updatedAt": "Τροποποιήθηκε",
+  "settings.secrets.nameHint": "Μόνο A–Z, 0–9 και κάτω παύλα — η είσοδος μετατρέπεται αυτόματα σε κεφαλαία.",
+  "settings.secrets.valueHintNew": "Δεν θα εμφανιστεί ξανά μετά την αποθήκευση.",
+  "settings.secrets.valueHintEdit": "Αφήστε κενό για να διατηρήσετε την τρέχουσα τιμή — μια νέα τιμή την αντικαθιστά.",
+  "settings.secrets.deleteTitle": "Διαγραφή μυστικού",
+  "settings.secrets.deleteMessage": "Το μυστικό «{name}» θα διαγραφεί οριστικά. Οι αναφορές σε αυτό σε ροές και ειδοποιήσεις θα παραμείνουν άλυτες.",
+  "errors.secretsLoad": "Δεν ήταν δυνατή η φόρτωση των μυστικών: {error}",
+  "errors.secretSave": "Δεν ήταν δυνατή η αποθήκευση του μυστικού: {error}",
+  "errors.secretDelete": "Δεν ήταν δυνατή η διαγραφή του μυστικού: {error}",
 } as const;
 
 export default messages;

@@ -1046,6 +1046,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Click copies the placeholder",
   "settings.notifications.custom.copied": "✓ copied",
   "settings.notifications.custom.runHint": "run.error is empty on success; run.duration is the duration in seconds; run.status is \"success\" or \"error\".",
+  "settings.secrets.title": "Secrets",
+  "settings.secrets.subtitle": "Values are encrypted and bound to your Windows account. Use them in flows and notifications as {{env.NAME}}. Exports only share the references, never the values.",
+  "settings.secrets.new": "New secret",
+  "settings.secrets.newTitle": "Create new secret",
+  "settings.secrets.editTitle": "Edit secret",
+  "settings.secrets.empty": "No secrets created yet.",
+  "settings.secrets.name": "Name",
+  "settings.secrets.value": "Value",
+  "settings.secrets.updatedAt": "Updated",
+  "settings.secrets.nameHint": "Only A–Z, 0–9 and underscore — input is automatically converted to uppercase.",
+  "settings.secrets.valueHintNew": "Will never be shown again after saving.",
+  "settings.secrets.valueHintEdit": "Leave empty to keep the current value — entering a new value replaces it.",
+  "settings.secrets.deleteTitle": "Delete secret",
+  "settings.secrets.deleteMessage": "The secret \"{name}\" will be permanently deleted. References to it in flows and notifications will then remain unresolved.",
+  "errors.secretsLoad": "Secrets could not be loaded: {error}",
+  "errors.secretSave": "Secret could not be saved: {error}",
+  "errors.secretDelete": "Secret could not be deleted: {error}",
 } as const;
 
 export default messages;

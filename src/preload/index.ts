@@ -65,6 +65,10 @@ const api: MultiFileApi = {
   getServerStatus: () => invoke('getServerStatus'),
   sendTestNotification: (service) => invoke('sendTestNotification', service),
 
+  listSecrets: () => invoke('listSecrets'),
+  setSecret: (name, value) => invoke('setSecret', name, value),
+  deleteSecret: (name) => invoke('deleteSecret', name),
+
   getAutostartStatus: () => invoke('getAutostartStatus'),
   setAutostartEnabled: (enabled) => invoke('setAutostartEnabled', enabled),
 

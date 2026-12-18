@@ -968,6 +968,23 @@ const messages = {
   "settings.notifications.custom.previewCopyHint": "Un clic copie l’espace réservé",
   "settings.notifications.custom.copied": "✓ copié",
   "settings.notifications.custom.runHint": "run.error est vide en cas de succès ; run.duration est la durée en secondes ; run.status vaut \"success\" ou \"error\".",
+  "settings.secrets.title": "Secrets",
+  "settings.secrets.subtitle": "Les valeurs sont chiffrées et liées à votre compte Windows. Utilisez-les dans les flux et les notifications comme {{env.NAME}}. Lors de l’export, seules les références sont partagées, jamais les valeurs.",
+  "settings.secrets.new": "Nouveau secret",
+  "settings.secrets.newTitle": "Créer un nouveau secret",
+  "settings.secrets.editTitle": "Modifier le secret",
+  "settings.secrets.empty": "Aucun secret créé pour le moment.",
+  "settings.secrets.name": "Nom",
+  "settings.secrets.value": "Valeur",
+  "settings.secrets.updatedAt": "Modifié",
+  "settings.secrets.nameHint": "Uniquement A–Z, 0–9 et tiret bas — la saisie est automatiquement convertie en majuscules.",
+  "settings.secrets.valueHintNew": "Ne sera plus jamais affichée après l’enregistrement.",
+  "settings.secrets.valueHintEdit": "Laisser vide pour conserver la valeur actuelle — une nouvelle valeur la remplace.",
+  "settings.secrets.deleteTitle": "Supprimer le secret",
+  "settings.secrets.deleteMessage": "Le secret « {name} » sera définitivement supprimé. Les références à celui-ci dans les flux et les notifications resteront alors irrésolues.",
+  "errors.secretsLoad": "Les secrets n’ont pas pu être chargés : {error}",
+  "errors.secretSave": "Le secret n’a pas pu être enregistré : {error}",
+  "errors.secretDelete": "Le secret n’a pas pu être supprimé : {error}",
 } as const;
 
 export default messages;

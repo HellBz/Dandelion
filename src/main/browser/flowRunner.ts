@@ -371,10 +371,14 @@ export async function runFlow(
 
   // ---- apiRequest-Lauf-Kontext ---------------------------------------------
   const runVars: Record<string, string> = {};
+  // Sammelbecken für während des Laufs aufgelöste sensitive Werte — die
+  // apiRequest-Ausführung maskiert sie in allen Log-Texten (Secret-Schutz).
+  const sensitiveValues = new Set<string>();
   let sessionDataPromise: Promise<{ cookies: Record<string, string>; localStorage: Record<string, string> }> | null = null;
   const apiAccessor: SessionDataAccessor = {
     vars: runVars,
     dataset,
+    sensitiveValues,
     getSessionData: () => {
       if (!sessionDataPromise) {
         sessionDataPromise = (async () => {

@@ -42,10 +42,10 @@ var require_electron_stub = __commonJS({
     module2.exports = {
       app: {
         getPath: (name) => {
-          const path6 = require("path");
+          const path7 = require("path");
           const os2 = require("os");
-          if (name === "userData") return process.env.MF_TEST_USERDATA || path6.join(os2.tmpdir(), "mf-test-userdata");
-          if (name === "appData") return process.env.MF_TEST_APPDATA || path6.join(os2.tmpdir(), "mf-test-appdata");
+          if (name === "userData") return process.env.MF_TEST_USERDATA || path7.join(os2.tmpdir(), "mf-test-userdata");
+          if (name === "appData") return process.env.MF_TEST_APPDATA || path7.join(os2.tmpdir(), "mf-test-appdata");
           return os2.tmpdir();
         },
         getLoginItemSettings: () => ({ ...loginItemState }),
@@ -991,13 +991,13 @@ function siteIdFromKey(key) {
 }
 function clearProfileLocks(profileDir) {
   try {
-    const fs6 = require("fs");
-    const path6 = require("path");
+    const fs7 = require("fs");
+    const path7 = require("path");
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
-      for (const base of [profileDir, path6.join(profileDir, "Default")]) {
-        const p = path6.join(base, name);
+      for (const base of [profileDir, path7.join(profileDir, "Default")]) {
+        const p = path7.join(base, name);
         try {
-          if (fs6.existsSync(p)) fs6.rmSync(p, { force: true });
+          if (fs7.existsSync(p)) fs7.rmSync(p, { force: true });
         } catch {
         }
       }
@@ -1308,15 +1308,15 @@ var init_sessionManager = __esm({
             const cookies = await session.context.cookies(baseUrl);
             return cookies.length > 0;
           }
-          const fs6 = await import("fs");
-          const path6 = await import("path");
+          const fs7 = await import("fs");
+          const path7 = await import("path");
           const candidates = [
-            path6.join(profile.profileDir, "Default", "Network", "Cookies"),
-            path6.join(profile.profileDir, "Default", "Cookies")
+            path7.join(profile.profileDir, "Default", "Network", "Cookies"),
+            path7.join(profile.profileDir, "Default", "Cookies")
           ];
           return candidates.some((p) => {
             try {
-              return fs6.existsSync(p) && fs6.statSync(p).size > 4096;
+              return fs7.existsSync(p) && fs7.statSync(p).size > 4096;
             } catch {
               return false;
             }
@@ -1548,10 +1548,197 @@ var init_placeholders = __esm({
   }
 });
 
+// src/main/secretsStore.ts
+function warnPlaintextOnce() {
+  if (plaintextWarningShown) return;
+  plaintextWarningShown = true;
+  console.warn(
+    "[secrets] Keine Verschl\xFCsselung verf\xFCgbar (safeStorage.isEncryptionAvailable()=false) \u2014 Geheimnisse werden im Klartext in secrets.json gespeichert."
+  );
+}
+function safeStorageCrypto() {
+  if (!import_electron2.safeStorage || typeof import_electron2.safeStorage.encryptString !== "function") return null;
+  return {
+    encrypt: (plain) => import_electron2.safeStorage.encryptString(plain).toString("base64"),
+    decrypt: (blob) => import_electron2.safeStorage.decryptString(Buffer.from(blob, "base64"))
+  };
+}
+function activeCrypto() {
+  if (injectedCrypto) return { crypto: injectedCrypto, encrypted: true };
+  const candidate = safeStorageCrypto();
+  if (!candidate) return { crypto: null, encrypted: false };
+  try {
+    if (!import_electron2.safeStorage.isEncryptionAvailable()) return { crypto: null, encrypted: false };
+  } catch {
+    return { crypto: null, encrypted: false };
+  }
+  return { crypto: candidate, encrypted: true };
+}
+function secretsFilePath() {
+  return path3.join(import_electron2.app.getPath("userData"), "data", "secrets.json");
+}
+function readSecretsFile() {
+  const file = secretsFilePath();
+  try {
+    if (!fs3.existsSync(file)) return {};
+    const parsed = JSON.parse(fs3.readFileSync(file, "utf-8"));
+    if (!parsed || typeof parsed !== "object" || !parsed.secrets || typeof parsed.secrets !== "object") {
+      return {};
+    }
+    const result = {};
+    for (const [name, entry] of Object.entries(parsed.secrets)) {
+      if (entry && typeof entry === "object" && typeof entry.value === "string" && typeof entry.createdAt === "string" && typeof entry.updatedAt === "string") {
+        result[name] = entry;
+      }
+    }
+    return result;
+  } catch (err) {
+    const backup = file + ".broken-" + Date.now();
+    try {
+      fs3.copyFileSync(file, backup);
+    } catch {
+    }
+    console.error("[secrets] Korrupte secrets.json, Backup nach", backup, err);
+    return {};
+  }
+}
+function writeSecretsFile(secrets) {
+  const file = secretsFilePath();
+  fs3.mkdirSync(path3.dirname(file), { recursive: true });
+  const tmp = file + ".tmp";
+  const payload = { version: 1, secrets };
+  fs3.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf-8");
+  fs3.renameSync(tmp, file);
+}
+function encodeValue(plain) {
+  const { crypto, encrypted } = activeCrypto();
+  if (!encrypted || !crypto) {
+    warnPlaintextOnce();
+    return PLAIN_PREFIX + plain;
+  }
+  try {
+    return ENC_PREFIX + crypto.encrypt(plain);
+  } catch (err) {
+    console.warn("[secrets] Verschl\xFCsselung fehlgeschlagen, Klartext-Fallback:", err instanceof Error ? err.message : err);
+    warnPlaintextOnce();
+    return PLAIN_PREFIX + plain;
+  }
+}
+function decodeValue(stored) {
+  if (stored.startsWith(PLAIN_PREFIX)) return stored.slice(PLAIN_PREFIX.length);
+  if (!stored.startsWith(ENC_PREFIX)) {
+    return stored;
+  }
+  const blob = stored.slice(ENC_PREFIX.length);
+  const { crypto } = activeCrypto();
+  if (!crypto) {
+    if (!decryptWarningShown) {
+      decryptWarningShown = true;
+      console.warn("[secrets] Verschl\xFCsselter Wert kann nicht gelesen werden \u2014 keine Crypto verf\xFCgbar.");
+    }
+    return void 0;
+  }
+  try {
+    return crypto.decrypt(blob);
+  } catch {
+    if (!decryptWarningShown) {
+      decryptWarningShown = true;
+      console.warn("[secrets] Mindestens ein Geheimnis konnte nicht entschl\xFCsselt werden (anderes Konto/anderer Rechner?).");
+    }
+    return void 0;
+  }
+}
+function normalizeSecretName(name) {
+  return name.trim().toUpperCase();
+}
+function assertValidSecretName(name) {
+  const normalized = normalizeSecretName(name);
+  if (!SECRET_NAME_PATTERN.test(normalized)) {
+    throw new Error(
+      "Ung\xFCltiger Geheimnis-Name: erlaubt sind nur Gro\xDFbuchstaben A\u2013Z, Ziffern 0\u20139 und Unterstrich (maximal 64 Zeichen)."
+    );
+  }
+  return normalized;
+}
+function listSecrets() {
+  const all = readSecretsFile();
+  return Object.entries(all).map(([name, entry]) => ({ name, createdAt: entry.createdAt, updatedAt: entry.updatedAt })).sort((a, b) => a.name.localeCompare(b.name));
+}
+function setSecret(name, value) {
+  const normalized = assertValidSecretName(name);
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error("Der Wert darf nicht leer sein \u2014 zum Entfernen bitte das Geheimnis l\xF6schen.");
+  }
+  if (value.length > MAX_SECRET_VALUE_LENGTH) {
+    throw new Error(`Der Wert ist zu lang (maximal ${MAX_SECRET_VALUE_LENGTH} Zeichen).`);
+  }
+  const all = readSecretsFile();
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const existing = all[normalized];
+  const entry = {
+    value: encodeValue(value),
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now
+  };
+  all[normalized] = entry;
+  writeSecretsFile(all);
+  return { name: normalized, createdAt: entry.createdAt, updatedAt: entry.updatedAt };
+}
+function deleteSecret(name) {
+  const normalized = normalizeSecretName(name);
+  const all = readSecretsFile();
+  if (!(normalized in all)) return;
+  delete all[normalized];
+  writeSecretsFile(all);
+}
+function getSecretValue(name) {
+  const normalized = normalizeSecretName(name);
+  const entry = readSecretsFile()[normalized];
+  if (!entry) return void 0;
+  return decodeValue(entry.value);
+}
+function scrubSecretValues(text, extraValues) {
+  let result = text;
+  const values = [];
+  for (const entry of Object.values(readSecretsFile())) {
+    const plain = decodeValue(entry.value);
+    if (plain !== void 0) values.push(plain);
+  }
+  if (extraValues) {
+    for (const value of extraValues) values.push(value);
+  }
+  values.sort((a, b) => b.length - a.length);
+  for (const value of values) {
+    if (value.length < MIN_SCRUB_LENGTH) continue;
+    if (result.includes(value)) {
+      result = result.split(value).join(SECRET_VALUE_MASK);
+    }
+  }
+  return result;
+}
+var import_electron2, fs3, path3, injectedCrypto, plaintextWarningShown, decryptWarningShown, ENC_PREFIX, PLAIN_PREFIX, SECRET_NAME_PATTERN, MAX_SECRET_VALUE_LENGTH, SECRET_VALUE_MASK, MIN_SCRUB_LENGTH;
+var init_secretsStore = __esm({
+  "src/main/secretsStore.ts"() {
+    "use strict";
+    import_electron2 = __toESM(require_electron_stub());
+    fs3 = __toESM(require("fs"));
+    path3 = __toESM(require("path"));
+    injectedCrypto = null;
+    plaintextWarningShown = false;
+    decryptWarningShown = false;
+    ENC_PREFIX = "enc:";
+    PLAIN_PREFIX = "plain:";
+    SECRET_NAME_PATTERN = /^[A-Z0-9_]{1,64}$/;
+    MAX_SECRET_VALUE_LENGTH = 8192;
+    SECRET_VALUE_MASK = "\u2022\u2022\u2022\u2022\u2022\u2022";
+    MIN_SCRUB_LENGTH = 4;
+  }
+});
+
 // src/main/browser/apiRequestStep.ts
-function getByJsonPath(data, path6) {
+function getByJsonPath(data, path7) {
   let current = data;
-  const segments = path6.split(".").filter((segment) => segment.length > 0);
+  const segments = path7.split(".").filter((segment) => segment.length > 0);
   for (const segment of segments) {
     if (current === null || current === void 0) return void 0;
     const match = /^([^[\]]+)((?:\[\d+\])*)$/.exec(segment);
@@ -1587,11 +1774,23 @@ async function interpolateTemplate(template, accessor) {
       if (prefix === "cookie") {
         const value = session?.cookies[name];
         if (value === void 0) throw new Error(`Cookie \u201E${name}\u201C nicht im Browser-Profil gefunden`);
+        if (value) accessor.sensitiveValues?.add(value);
         return value;
       }
       if (prefix === "localStorage") {
         const value = session?.localStorage[name];
         if (value === void 0) throw new Error(`localStorage-Schl\xFCssel \u201E${name}\u201C nicht im Browser-Profil gefunden`);
+        if (value) accessor.sensitiveValues?.add(value);
+        return value;
+      }
+      if (prefix === "env") {
+        const value = getSecretValue(name);
+        if (value === void 0) {
+          throw new Error(
+            `Geheimnis \u201E${name}\u201C nicht gefunden \u2014 bitte in den Einstellungen unter \u201EGeheimnisse\u201C anlegen.`
+          );
+        }
+        accessor.sensitiveValues?.add(value);
         return value;
       }
       if (prefix === "field") {
@@ -1657,7 +1856,26 @@ async function browserFetch(page, url, method, headers, body) {
     { url, method, headers, body: body ?? "" }
   );
 }
+function scrubForLog(text, accessor) {
+  return scrubSecretValues(text, accessor.sensitiveValues);
+}
 async function executeApiRequestStep(step, accessor, siteId, loginId) {
+  try {
+    const outcome = await executeApiRequestStepUnchecked(step, accessor, siteId, loginId);
+    return {
+      ...outcome,
+      expectSummary: outcome.expectSummary ? scrubForLog(outcome.expectSummary, accessor) : void 0,
+      extractedSummary: outcome.extractedSummary ? scrubForLog(outcome.extractedSummary, accessor) : void 0
+    };
+  } catch (err) {
+    if (err instanceof Error) {
+      const scrubbed = scrubForLog(err.message, accessor);
+      if (scrubbed !== err.message) throw new Error(scrubbed);
+    }
+    throw err;
+  }
+}
+async function executeApiRequestStepUnchecked(step, accessor, siteId, loginId) {
   const url = await interpolateTemplate(step.url, accessor);
   const headers = {};
   for (const [key, value] of Object.entries(step.headers ?? {})) {
@@ -1736,7 +1954,7 @@ async function executeApiRequestStep(step, accessor, siteId, loginId) {
       throw new Error(`extract \u201E${rule.key}\u201C: Pfad \u201E${rule.jsonPath}\u201C nicht in der Antwort gefunden (HTTP ${raw.status})`);
     }
     accessor.vars[rule.key] = typeof value === "object" ? JSON.stringify(value) : String(value);
-    extracted.push(`${rule.key}=${maskForLog(accessor.vars[rule.key])}`);
+    extracted.push(`${rule.key}=${maskExtractedForLog(accessor.vars[rule.key], accessor)}`);
   }
   return {
     status: raw.status,
@@ -1749,11 +1967,16 @@ function maskForLog(value) {
   if (value.length <= 24) return value;
   return `${value.slice(0, 4)}\u2026${value.slice(-2)}`;
 }
+function maskExtractedForLog(value, accessor) {
+  if (scrubSecretValues(value, accessor.sensitiveValues) !== value) return SECRET_VALUE_MASK;
+  return maskForLog(value);
+}
 var DATASET_REQUIRED, BROWSER_LIKE_UA;
 var init_apiRequestStep = __esm({
   "src/main/browser/apiRequestStep.ts"() {
     "use strict";
     init_placeholders();
+    init_secretsStore();
     init_sessionManager();
     DATASET_REQUIRED = "Dieser Schritt braucht einen Eintrag \u2014 die Vorlage verwendet {{field.\u2026}}, der Lauf hat aber keinen Eintrag.";
     BROWSER_LIKE_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
@@ -1987,10 +2210,12 @@ async function runFlow(dataset, siteId, flow, opts, cb) {
   let page = null;
   const needsBrowser = flow.steps.some((step) => !step.disabled && step.type !== "apiRequest");
   const runVars = {};
+  const sensitiveValues = /* @__PURE__ */ new Set();
   let sessionDataPromise = null;
   const apiAccessor = {
     vars: runVars,
     dataset,
+    sensitiveValues,
     getSessionData: () => {
       if (!sessionDataPromise) {
         sessionDataPromise = (async () => {
@@ -2495,7 +2720,7 @@ function scanFlowForSensitiveContent(flow) {
     const position = `Schritt ${index + 1} im Ablauf \u201E${flow.name}"`;
     if (looksLikeFixedSource(step) && step.source.value.trim().length > 0) {
       const context = `${stepTargetText(step)} ${step.note ?? ""}`;
-      if (CREDENTIAL_HINT_PATTERN.test(context)) {
+      if (CREDENTIAL_HINT_PATTERN.test(context) && !containsPlaceholderReference(step.source.value)) {
         warnings.push(
           `${position}: fester Text in einem Feld, das nach Passwort/Token aussieht. Der Wert steht im Klartext in der Exportdatei \u2014 bitte vor dem Teilen entfernen.`
         );
@@ -2507,7 +2732,7 @@ function scanFlowForSensitiveContent(flow) {
         if (containsPlaceholderReference(value)) continue;
         if (typeof value === "string" && value.trim().length >= 8) {
           warnings.push(
-            `${position}: der Header \u201E${header}" enth\xE4lt einen fest eingetragenen Wert, der wie echte Zugangsdaten aussieht. Besser einen {{cookie.\u2026}}-Platzhalter verwenden.`
+            `${position}: der Header \u201E${header}" enth\xE4lt einen fest eingetragenen Wert, der wie echte Zugangsdaten aussieht. Besser ein Geheimnis per {{env.\u2026}}-Platzhalter (Einstellungen \u2192 Geheimnisse) oder einen {{cookie.\u2026}}-Platzhalter verwenden.`
           );
         }
       }
@@ -3327,12 +3552,20 @@ async function interpolateCustomTemplate(template, state) {
       if (prefix === "run") return state.runVars[name];
       if (prefix === "cookie") return session?.cookies[name];
       if (prefix === "localStorage") return session?.localStorage[name];
+      if (prefix === "env") return getSecretValue(name);
       return void 0;
     },
     onUnresolved: (expr) => {
       const dot = expr.indexOf(".");
       const prefix = dot > 0 ? expr.slice(0, dot) : "";
       const name = dot > 0 ? expr.slice(dot + 1) : "";
+      if (prefix === "env") {
+        addCustomWarning(
+          state,
+          `Geheimnis \u201E${name}\u201C nicht in der Secrets-Verwaltung gefunden \u2014 der Platzhalter bleibt stehen. Bitte in den Einstellungen unter \u201EGeheimnisse\u201C anlegen.`
+        );
+        return;
+      }
       if ((prefix === "cookie" || prefix === "localStorage") && session) {
         addCustomWarning(
           state,
@@ -3368,7 +3601,9 @@ async function sendCustom(cfg, text, title, event, deps) {
   };
   const url = (await interpolateCustomTemplate(cfg.url, state)).trim();
   if (!isHttpUrl(url)) {
-    throw new Error(`Die URL des eigenen HTTP-Aufrufs ist keine g\xFCltige http(s)-URL: \u201E${url.slice(0, 120)}\u201C`);
+    throw new Error(
+      `Die URL des eigenen HTTP-Aufrufs ist keine g\xFCltige http(s)-URL: \u201E${scrubSecretValues(url.slice(0, 120))}\u201C`
+    );
   }
   const headers = {};
   for (const [key, value] of Object.entries(cfg.headers ?? {})) {
@@ -3477,6 +3712,7 @@ var init_notifier = __esm({
   "src/main/notifier.ts"() {
     "use strict";
     init_placeholders();
+    init_secretsStore();
     NOTIFY_REQUEST_TIMEOUT_MS = 1e4;
     DISCORD_CONTENT_LIMIT = 1900;
     ERROR_TEXT_LIMIT = 600;
@@ -3744,10 +3980,10 @@ var init_apiServer = __esm({
           return;
         }
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
-        const path6 = url.pathname.replace(/\/+$/, "") || "/";
+        const path7 = url.pathname.replace(/\/+$/, "") || "/";
         const method = req.method ?? "GET";
         try {
-          if (method === "GET" && path6 === "/api/status") {
+          if (method === "GET" && path7 === "/api/status") {
             sendJson(res, 200, {
               name: "MultiPublish API",
               server: "multifile-api",
@@ -3769,25 +4005,25 @@ var init_apiServer = __esm({
             });
             return;
           }
-          if (method === "GET" && path6 === "/api/sites") {
+          if (method === "GET" && path7 === "/api/sites") {
             sendJson(res, 200, storage.listSites());
             return;
           }
-          if (method === "GET" && path6 === "/api/datasets") {
+          if (method === "GET" && path7 === "/api/datasets") {
             sendJson(res, 200, storage.listDatasets());
             return;
           }
-          if (method === "GET" && path6 === "/api/forms") {
+          if (method === "GET" && path7 === "/api/forms") {
             sendJson(res, 200, storage.listForms());
             return;
           }
-          if (method === "GET" && path6 === "/api/logins") {
+          if (method === "GET" && path7 === "/api/logins") {
             const siteId = url.searchParams.get("siteId") ?? void 0;
             const logins = storage.listLogins().filter((login) => !siteId || login.siteId === siteId);
             sendJson(res, 200, logins);
             return;
           }
-          if (method === "POST" && path6 === "/api/publish") {
+          if (method === "POST" && path7 === "/api/publish") {
             const body = await readJsonBody(req);
             if (typeof body.datasetId !== "string" || !body.datasetId) {
               sendJson(res, 400, { error: "datasetId fehlt oder ist ung\xFCltig" });
@@ -3824,12 +4060,12 @@ var init_apiServer = __esm({
             sendJson(res, 202, result);
             return;
           }
-          if (method === "GET" && path6 === "/api/runs") {
+          if (method === "GET" && path7 === "/api/runs") {
             const limit = Number(url.searchParams.get("limit")) || void 0;
             sendJson(res, 200, listRunsForApi(limit));
             return;
           }
-          const runMatch = /^\/api\/runs\/([a-zA-Z0-9_-]+)$/.exec(path6);
+          const runMatch = /^\/api\/runs\/([a-zA-Z0-9_-]+)$/.exec(path7);
           if (method === "GET" && runMatch) {
             const run = getRunForApi(runMatch[1]);
             if (!run) {
@@ -3839,7 +4075,7 @@ var init_apiServer = __esm({
             sendJson(res, 200, run);
             return;
           }
-          const sessionsMatch = /^\/api\/sites\/([a-zA-Z0-9_-]+)\/sessions$/.exec(path6);
+          const sessionsMatch = /^\/api\/sites\/([a-zA-Z0-9_-]+)\/sessions$/.exec(path7);
           if (method === "GET" && sessionsMatch) {
             const siteId = sessionsMatch[1];
             const site = storage.getSite(siteId);
@@ -3888,7 +4124,7 @@ var init_apiServer = __esm({
             sendJson(res, 200, loginId ? sessions[0] : sessions);
             return;
           }
-          sendJson(res, 404, { error: `Unbekannter Endpunkt: ${method} ${path6}` });
+          sendJson(res, 404, { error: `Unbekannter Endpunkt: ${method} ${path7}` });
         } catch (err) {
           if (err instanceof PublishValidationError) {
             sendJson(res, err.statusCode, { error: err.message });
@@ -4206,10 +4442,10 @@ var init_mcpServer = __esm({
       async handleRequest(req, res) {
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
-        const path6 = url.pathname.replace(/\/+$/, "") || "/";
-        if (path6 !== "/mcp") {
+        const path7 = url.pathname.replace(/\/+$/, "") || "/";
+        if (path7 !== "/mcp") {
           res.statusCode = 404;
-          res.end(JSON.stringify({ error: `Unbekannter Pfad: ${path6} \u2014 der MCP-Endpunkt lautet /mcp` }));
+          res.end(JSON.stringify({ error: `Unbekannter Pfad: ${path7} \u2014 der MCP-Endpunkt lautet /mcp` }));
           return;
         }
         if (!this.checkAuth(req)) {
@@ -4313,7 +4549,7 @@ __export(autostart_exports, {
 function unavailable() {
   return { available: false, openAtLogin: false };
 }
-function getAutostartStatus(provider = import_electron2.app, platform = process.platform) {
+function getAutostartStatus(provider = import_electron3.app, platform = process.platform) {
   if (platform !== "win32") return unavailable();
   try {
     return { available: true, openAtLogin: provider.getLoginItemSettings().openAtLogin === true };
@@ -4325,7 +4561,7 @@ function getAutostartStatus(provider = import_electron2.app, platform = process.
     };
   }
 }
-function setAutostartEnabled(enabled, provider = import_electron2.app, platform = process.platform) {
+function setAutostartEnabled(enabled, provider = import_electron3.app, platform = process.platform) {
   if (platform !== "win32") return unavailable();
   try {
     provider.setLoginItemSettings({ openAtLogin: enabled });
@@ -4338,17 +4574,17 @@ function setAutostartEnabled(enabled, provider = import_electron2.app, platform 
     };
   }
 }
-var import_electron2;
+var import_electron3;
 var init_autostart = __esm({
   "src/main/autostart.ts"() {
     "use strict";
-    import_electron2 = __toESM(require_electron_stub());
+    import_electron3 = __toESM(require_electron_stub());
   }
 });
 
 // src/main/schedulerStore.ts
 function schedulerFile() {
-  return path3.join(storage.dataDir, "scheduler.json");
+  return path4.join(storage.dataDir, "scheduler.json");
 }
 function cleanString(value) {
   return typeof value === "string" && value.trim() ? value.trim() : void 0;
@@ -4390,20 +4626,20 @@ function normalizeJob(raw) {
 function writeJobs(jobs) {
   const file = schedulerFile();
   const tmp = `${file}.tmp`;
-  fs3.writeFileSync(tmp, JSON.stringify(jobs, null, 2), "utf-8");
-  fs3.renameSync(tmp, file);
+  fs4.writeFileSync(tmp, JSON.stringify(jobs, null, 2), "utf-8");
+  fs4.renameSync(tmp, file);
 }
 function listSchedulerJobs() {
   const file = schedulerFile();
-  if (!fs3.existsSync(file)) return [];
+  if (!fs4.existsSync(file)) return [];
   try {
-    const raw = JSON.parse(fs3.readFileSync(file, "utf-8"));
+    const raw = JSON.parse(fs4.readFileSync(file, "utf-8"));
     if (!Array.isArray(raw)) return [];
     return raw.map(normalizeJob).filter((job) => job !== null);
   } catch (err) {
     const backup = `${file}.broken-${Date.now()}`;
     try {
-      fs3.copyFileSync(file, backup);
+      fs4.copyFileSync(file, backup);
     } catch {
     }
     console.error("scheduler.json konnte nicht gelesen werden, Backup nach", backup, err);
@@ -4462,12 +4698,12 @@ function markSchedulerJobTriggered(jobId, triggeredAt = (/* @__PURE__ */ new Dat
 function deleteSchedulerJobRecord(jobId) {
   writeJobs(listSchedulerJobs().filter((job) => job.id !== jobId));
 }
-var fs3, path3, import_crypto5;
+var fs4, path4, import_crypto5;
 var init_schedulerStore = __esm({
   "src/main/schedulerStore.ts"() {
     "use strict";
-    fs3 = __toESM(require("fs"));
-    path3 = __toESM(require("path"));
+    fs4 = __toESM(require("fs"));
+    path4 = __toESM(require("path"));
     import_crypto5 = require("crypto");
     init_scheduleUtils();
     init_storage();
@@ -4718,7 +4954,7 @@ __export(api_exports, {
   registerIpc: () => registerIpc
 });
 function broadcast(channel, ...args) {
-  for (const win of import_electron3.BrowserWindow.getAllWindows()) {
+  for (const win of import_electron4.BrowserWindow.getAllWindows()) {
     win.webContents.send(channel, ...args);
   }
 }
@@ -4877,21 +5113,21 @@ async function writeCreationExportWithDialog(file, warnings, name) {
   if (Buffer.byteLength(content, "utf-8") > MAX_CREATION_EXPORT_BYTES) {
     throw new Error("Der Export ist zu gro\xDF \u2014 das deutet auf fehlerhafte Daten hin und wird abgebrochen.");
   }
-  const win = import_electron3.BrowserWindow.getAllWindows()[0];
-  const result = await import_electron3.dialog.showSaveDialog(win, {
+  const win = import_electron4.BrowserWindow.getAllWindows()[0];
+  const result = await import_electron4.dialog.showSaveDialog(win, {
     title: "Creation exportieren",
     defaultPath: `${sanitizeExportFileName(name)}${CREATION_EXPORT_EXTENSION}`,
     filters: [{ name: "MultiPublish-Export", extensions: ["json"] }]
   });
   if (result.canceled || !result.filePath) return null;
   const filePath = ensureCreationExportExtension(result.filePath);
-  fs4.writeFileSync(filePath, content, "utf-8");
+  fs5.writeFileSync(filePath, content, "utf-8");
   return { filePath, warnings };
 }
 function registerIpc() {
   setContextInitHook(registerBindings);
   for (const [name, fn] of Object.entries(apiImpl)) {
-    import_electron3.ipcMain.handle(`api:${name}`, async (_event, ...args) => {
+    import_electron4.ipcMain.handle(`api:${name}`, async (_event, ...args) => {
       try {
         return { ok: true, data: await fn(...args) };
       } catch (err) {
@@ -4899,23 +5135,24 @@ function registerIpc() {
       }
     });
   }
-  import_electron3.ipcMain.handle("run:provideInput", (_e, runId, value) => {
+  import_electron4.ipcMain.handle("run:provideInput", (_e, runId, value) => {
     pendingInputs.get(runId)?.(value);
     pendingInputs.delete(runId);
   });
-  import_electron3.ipcMain.handle("run:confirm", (_e, runId, mode = "click") => {
+  import_electron4.ipcMain.handle("run:confirm", (_e, runId, mode = "click") => {
     pendingConfirms.get(runId)?.(mode);
     pendingConfirms.delete(runId);
   });
 }
-var import_electron3, fs4, path4, pendingInputs, pendingConfirms, NOTIFY_DEPS, MAX_CREATION_EXPORT_BYTES, apiImpl;
+var import_electron4, fs5, path5, pendingInputs, pendingConfirms, NOTIFY_DEPS, MAX_CREATION_EXPORT_BYTES, apiImpl;
 var init_api = __esm({
   "src/main/api.ts"() {
     "use strict";
-    import_electron3 = __toESM(require_electron_stub());
-    fs4 = __toESM(require("fs"));
-    path4 = __toESM(require("path"));
+    import_electron4 = __toESM(require_electron_stub());
+    fs5 = __toESM(require("fs"));
+    path5 = __toESM(require("path"));
     init_types();
+    init_secretsStore();
     init_scheduleUtils();
     init_creationTransfer();
     init_storage();
@@ -5069,10 +5306,10 @@ var init_api = __esm({
       },
       async getFileDataUrl(datasetId, file) {
         const filePath = storage.datasetFilePath(datasetId, file);
-        if (!fs4.existsSync(filePath)) throw new Error("Datei nicht gefunden");
+        if (!fs5.existsSync(filePath)) throw new Error("Datei nicht gefunden");
         const ext = file.toLowerCase().split(".").pop() ?? "";
         const mime = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : ext === "webp" ? "image/webp" : ext === "bmp" ? "image/bmp" : "image/jpeg";
-        const buf = fs4.readFileSync(filePath);
+        const buf = fs5.readFileSync(filePath);
         if (buf.length > 20 * 1024 * 1024) throw new Error("Datei zu gross fuer Vorschau");
         return "data:" + mime + ";base64," + buf.toString("base64");
       },
@@ -5081,9 +5318,9 @@ var init_api = __esm({
       },
       async importFiles(datasetId, kind) {
         const ds = requireDataset(datasetId);
-        const win = import_electron3.BrowserWindow.getAllWindows()[0];
+        const win = import_electron4.BrowserWindow.getAllWindows()[0];
         const filters = kind === "image" ? [{ name: "Bilder", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }] : kind === "model" ? [{ name: "3D-Modelle", extensions: ["stl", "3mf", "obj", "step", "stp", "amf", "ply"] }] : kind === "gcode" ? [{ name: "Druckdateien", extensions: ["gcode", "gco", "bgcode"] }] : [{ name: "Alle Dateien", extensions: ["*"] }];
-        const result = await import_electron3.dialog.showOpenDialog(win, {
+        const result = await import_electron4.dialog.showOpenDialog(win, {
           title: kind === "image" ? "Bilder ausw\xE4hlen" : "Dateien ausw\xE4hlen",
           properties: ["openFile", "multiSelections"],
           filters
@@ -5108,7 +5345,7 @@ var init_api = __esm({
         return storage.saveDataset(ds);
       },
       async openDatasetFolder(datasetId) {
-        await import_electron3.shell.openPath(storage.datasetDir(datasetId));
+        await import_electron4.shell.openPath(storage.datasetDir(datasetId));
       },
       // ---- Browser / Sessions ----
       async openLogin(siteId, loginId) {
@@ -5215,6 +5452,20 @@ var init_api = __esm({
         }
         await sendTestNotification(service, loadSettings(), NOTIFY_DEPS);
       },
+      // ---- Geheimnisse (zentrale Secrets-Verwaltung) ----
+      // Write-only-Schnittstelle: Werte verlassen den Main-Prozess niemals in
+      // Richtung Oberfläche — listen/setzen/löschen liefern ausschließlich Metadaten.
+      async listSecrets() {
+        return listSecrets();
+      },
+      async setSecret(name, value) {
+        setSecret(name, value);
+        return listSecrets();
+      },
+      async deleteSecret(name) {
+        deleteSecret(name);
+        return listSecrets();
+      },
       async previewSessionKeys(siteId, loginId) {
         const site = requireSite(siteId);
         const login = requireLogin(siteId, loginId);
@@ -5274,11 +5525,11 @@ var init_api = __esm({
         if (Buffer.byteLength(input.content, "utf-8") > 2 * 1024 * 1024) {
           throw new Error("Sprachpaket ist zu gro\xDF");
         }
-        const win = import_electron3.BrowserWindow.getAllWindows()[0];
-        const requestedName = path4.basename(input.suggestedFileName || "sprachpaket.json");
+        const win = import_electron4.BrowserWindow.getAllWindows()[0];
+        const requestedName = path5.basename(input.suggestedFileName || "sprachpaket.json");
         const safeName = requestedName.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-");
         const withExtension = safeName.toLowerCase().endsWith(".json") ? safeName : `${safeName}.json`;
-        const result = await import_electron3.dialog.showSaveDialog(win, {
+        const result = await import_electron4.dialog.showSaveDialog(win, {
           title: typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 120) : "Sprache exportieren",
           defaultPath: withExtension,
           filters: [{ name: "JSON", extensions: ["json"] }]
@@ -5286,21 +5537,21 @@ var init_api = __esm({
         if (result.canceled || !result.filePath) return { canceled: true };
         let filePath = result.filePath;
         if (!filePath.toLowerCase().endsWith(".json")) filePath += ".json";
-        fs4.writeFileSync(filePath, input.content, "utf-8");
+        fs5.writeFileSync(filePath, input.content, "utf-8");
         return { canceled: false, filePath };
       },
       async pickLanguagePackageFile(title) {
-        const win = import_electron3.BrowserWindow.getAllWindows()[0];
-        const result = await import_electron3.dialog.showOpenDialog(win, {
+        const win = import_electron4.BrowserWindow.getAllWindows()[0];
+        const result = await import_electron4.dialog.showOpenDialog(win, {
           title: typeof title === "string" && title.trim() ? title.trim().slice(0, 120) : "Sprachpaket importieren",
           properties: ["openFile"],
           filters: [{ name: "JSON", extensions: ["json"] }]
         });
         const filePath = result.filePaths[0];
         if (result.canceled || !filePath) return { canceled: true };
-        const stat = fs4.statSync(filePath);
+        const stat = fs5.statSync(filePath);
         if (stat.size > 2 * 1024 * 1024) throw new Error("Sprachpaket ist zu gro\xDF");
-        return { canceled: false, filePath, content: fs4.readFileSync(filePath, "utf-8") };
+        return { canceled: false, filePath, content: fs5.readFileSync(filePath, "utf-8") };
       },
       // ---- Creations teilen (Export/Import portabler Dateien) ----
       async exportSite(siteId) {
@@ -5315,8 +5566,8 @@ var init_api = __esm({
         return writeCreationExportWithDialog(file, warnings, form.name);
       },
       async importCreation() {
-        const win = import_electron3.BrowserWindow.getAllWindows()[0];
-        const result = await import_electron3.dialog.showOpenDialog(win, {
+        const win = import_electron4.BrowserWindow.getAllWindows()[0];
+        const result = await import_electron4.dialog.showOpenDialog(win, {
           title: "Creation importieren",
           properties: ["openFile"],
           filters: [
@@ -5328,11 +5579,11 @@ var init_api = __esm({
         if (result.canceled || !filePath) return null;
         let content;
         try {
-          const stat = fs4.statSync(filePath);
+          const stat = fs5.statSync(filePath);
           if (stat.size > MAX_CREATION_EXPORT_BYTES) {
             throw new Error("too-big");
           }
-          content = fs4.readFileSync(filePath, "utf-8");
+          content = fs5.readFileSync(filePath, "utf-8");
         } catch (err) {
           if (err instanceof Error && err.message === "too-big") {
             throw new Error("Die Exportdatei ist zu gro\xDF f\xFCr einen MultiPublish-Export (maximal 5 MB).");
@@ -5345,7 +5596,7 @@ var init_api = __esm({
       // ---- Sonstiges ----
       async openExternal(url) {
         if (!/^https?:\/\//i.test(url)) throw new Error("Nur http(s)-URLs erlaubt");
-        await import_electron3.shell.openExternal(url);
+        await import_electron4.shell.openExternal(url);
       }
     };
     setRunExecutor((datasetId, siteId, flowId, opts) => apiImpl.runFlow(datasetId, siteId, flowId, opts));
@@ -5354,9 +5605,9 @@ var init_api = __esm({
 });
 
 // scripts/test-scheduler.ts
-var fs5 = __toESM(require("fs"));
+var fs6 = __toESM(require("fs"));
 var os = __toESM(require("os"));
-var path5 = __toESM(require("path"));
+var path6 = __toESM(require("path"));
 
 // scripts/replica/server.ts
 var http = __toESM(require("http"));
@@ -6013,13 +6264,13 @@ function publishedPage(user, title) {
 function startReplicaServer(requestedPort = 0) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    const path6 = url.pathname;
-    if (path6 === "/" || path6 === "/de" || path6 === "/de/") {
+    const path7 = url.pathname;
+    if (path7 === "/" || path7 === "/de" || path7 === "/de/") {
       res.writeHead(302, { location: "/de/create-model" });
       res.end();
       return;
     }
-    if (path6 === "/api/login") {
+    if (path7 === "/api/login") {
       const user = (url.searchParams.get("user") ?? "").trim();
       if (!/^[a-z0-9_-]{2,40}$/i.test(user)) {
         sendHtml(res, 400, simplePage("Login-Fehler", "<h1>Ung\xFCltiger Testnutzer</h1>"));
@@ -6032,7 +6283,7 @@ function startReplicaServer(requestedPort = 0) {
       res.end();
       return;
     }
-    if (path6 === "/api/logout") {
+    if (path7 === "/api/logout") {
       res.writeHead(302, {
         location: "/whoami",
         "set-cookie": "replica_user=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
@@ -6040,27 +6291,27 @@ function startReplicaServer(requestedPort = 0) {
       res.end();
       return;
     }
-    if (path6 === "/whoami") {
+    if (path7 === "/whoami") {
       sendHtml(res, 200, whoamiPage(cookieUser(req)));
       return;
     }
-    if (path6 === "/multi-login-test") {
+    if (path7 === "/multi-login-test") {
       sendHtml(res, 200, multiLoginTestPage(cookieUser(req)));
       return;
     }
-    if (path6.startsWith("/published/")) {
-      const parts = path6.split("/").filter(Boolean);
+    if (path7.startsWith("/published/")) {
+      const parts = path7.split("/").filter(Boolean);
       const user = decodeURIComponent(parts[1] ?? "anonymous");
       const title = decodeURIComponent(parts.slice(2).join("/") ?? "");
       sendHtml(res, 200, publishedPage(user, title));
       return;
     }
-    if (path6 === "/de/create-model" || path6 === "/create-model") {
+    if (path7 === "/de/create-model" || path7 === "/create-model") {
       sendHtml(res, 200, CREATE_MODEL_PAGE);
       return;
     }
-    if (path6.startsWith("/model-detail/")) {
-      const id = path6.slice("/model-detail/".length);
+    if (path7.startsWith("/model-detail/")) {
+      const id = path7.slice("/model-detail/".length);
       sendHtml(res, 200, successPage(id));
       return;
     }
@@ -6132,8 +6383,8 @@ function promptFlow(id, startUrl) {
 }
 async function main() {
   console.log("=== MultiPublish Startup-Scheduler-Test ===\n");
-  const root = fs5.mkdtempSync(path5.join(os.tmpdir(), "mf-scheduler-test-"));
-  process.env.MF_TEST_USERDATA = path5.join(root, "userdata");
+  const root = fs6.mkdtempSync(path6.join(os.tmpdir(), "mf-scheduler-test-"));
+  process.env.MF_TEST_USERDATA = path6.join(root, "userdata");
   process.env.MF_TEST_STARTUP_DELAY_MS = "300";
   process.env.MF_TEST_INTERACTION_TIMEOUT_MS = "300";
   const { storage: storage2, newId: newId2 } = (init_storage(), __toCommonJS(storage_exports));
@@ -6171,9 +6422,9 @@ async function main() {
     const renamed = await apiImpl2.updateSchedulerJob({ ...job, enabled: true });
     expect(renamed.enabled, "Job kann aktiviert werden");
     expect((await apiImpl2.listSchedulerJobs()).length === 1, "Job ist \xFCber die API sichtbar");
-    const schedulerFile2 = path5.join(storage2.root, "data", "scheduler.json");
-    expect(fs5.existsSync(schedulerFile2), "scheduler.json wurde persistiert");
-    expect(JSON.parse(fs5.readFileSync(schedulerFile2, "utf-8"))[0].id === job.id, "persistierte Job-ID stimmt");
+    const schedulerFile2 = path6.join(storage2.root, "data", "scheduler.json");
+    expect(fs6.existsSync(schedulerFile2), "scheduler.json wurde persistiert");
+    expect(JSON.parse(fs6.readFileSync(schedulerFile2, "utf-8"))[0].id === job.id, "persistierte Job-ID stimmt");
     console.log("\n--- Autostart im Electron-Stub ---");
     const unsupported = getAutostartStatus2({ getLoginItemSettings: () => ({ openAtLogin: false }), setLoginItemSettings: () => void 0 }, "linux");
     expect(unsupported.available === false && unsupported.openAtLogin === false, "Nicht-Windows-Autostart wird sauber als nicht verf\xFCgbar gemeldet");
@@ -6255,7 +6506,7 @@ async function main() {
   } finally {
     await sessionManager2.closeAll().catch(() => void 0);
     await replica.close();
-    fs5.rmSync(root, { recursive: true, force: true });
+    fs6.rmSync(root, { recursive: true, force: true });
   }
   console.log(`
 === Ergebnis: ${passed} bestanden, ${failed} fehlgeschlagen ===`);
