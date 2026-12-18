@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Site, SiteSessionStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
+import { CreationImportButton } from './creationImport';
 import { staticT as t, staticTp, useI18n } from '../i18n';
 
 function errorMessage(error: unknown): string {
@@ -202,6 +203,7 @@ export function SitesView({ nav }: ViewProps) {
           <div className="page-subtitle">{t('sites.subtitle')}</div>
         </div>
         <div className="actions">
+          <CreationImportButton nav={nav} onError={setError} onImported={() => void loadSites()} />
           <button className="btn primary" onClick={openCreateModal}>
             {t('sites.new')}</button>
         </div>

@@ -4,6 +4,9 @@ import * as path from 'path';
 import type {
   AppSettings,
   AutostartStatus,
+  CreationExportFile,
+  CreationExportResult,
+  CreationImportResult,
   CustomLanguagePackage,
   Dataset,
   DatasetFile,
@@ -26,7 +29,15 @@ import type {
   SiteLogin,
   SiteSessionStatus,
 } from '@shared/types';
+import { CREATION_EXPORT_EXTENSION } from '@shared/types';
 import { normalizeSchedulerSchedule, validateSchedulerSchedule, type SchedulerScheduleValidationError } from '@shared/scheduleUtils';
+import {
+  buildFormExportFile,
+  buildSiteExportFile,
+  importCreationPayload,
+  parseCreationExport,
+  serializeCreationExport,
+} from './creationTransfer';
 import { storage, newId } from './storage';
 import { sessionManager, setContextInitHook } from './browser/sessionManager';
 import { registerBindings, startRecording, stopRecording, pickElement } from './browser/browserController';
@@ -197,6 +208,58 @@ function validateSchedulerJobInput(input: SchedulerJobInput): SchedulerJobInput 
     schedule,
     enabled: input.enabled !== false,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Creations-Export: Dateiname und nativer Speicherdialog
+// ---------------------------------------------------------------------------
+
+/** Exporte bleiben kleine JSON-Dateien; der Wert deckt auch sehr lange Abläufe großzügig ab. */
+const MAX_CREATION_EXPORT_BYTES = 5 * 1024 * 1024;
+
+function sanitizeExportFileName(name: string): string {
+  const cleaned = name
+    .trim()
+    .toLowerCase()
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '');
+  return cleaned || 'creation';
+}
+
+/**
+ * Erzwingt die Doppelendung `.multipublish.json`, ohne eine bereits korrekte
+ * oder eine schlichte `.json`-Eingabe des Nutzers zu verstümmeln.
+ */
+function ensureCreationExportExtension(filePath: string): string {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(CREATION_EXPORT_EXTENSION)) return filePath;
+  if (lower.endsWith('.json')) {
+    return filePath.slice(0, filePath.length - '.json'.length) + CREATION_EXPORT_EXTENSION;
+  }
+  return filePath + CREATION_EXPORT_EXTENSION;
+}
+
+async function writeCreationExportWithDialog(
+  file: CreationExportFile,
+  warnings: string[],
+  name: string,
+): Promise<CreationExportResult | null> {
+  const content = serializeCreationExport(file);
+  if (Buffer.byteLength(content, 'utf-8') > MAX_CREATION_EXPORT_BYTES) {
+    throw new Error('Der Export ist zu groß — das deutet auf fehlerhafte Daten hin und wird abgebrochen.');
+  }
+  const win = BrowserWindow.getAllWindows()[0];
+  const result = await dialog.showSaveDialog(win, {
+    title: 'Creation exportieren',
+    defaultPath: `${sanitizeExportFileName(name)}${CREATION_EXPORT_EXTENSION}`,
+    filters: [{ name: 'MultiPublish-Export', extensions: ['json'] }],
+  });
+  if (result.canceled || !result.filePath) return null;
+  const filePath = ensureCreationExportExtension(result.filePath);
+  fs.writeFileSync(filePath, content, 'utf-8');
+  return { filePath, warnings };
 }
 
 // ---------------------------------------------------------------------------
@@ -628,6 +691,50 @@ export const apiImpl = {
     const stat = fs.statSync(filePath);
     if (stat.size > 2 * 1024 * 1024) throw new Error('Sprachpaket ist zu groß');
     return { canceled: false, filePath, content: fs.readFileSync(filePath, 'utf-8') };
+  },
+
+  // ---- Creations teilen (Export/Import portabler Dateien) ----
+  async exportSite(siteId: string): Promise<CreationExportResult | null> {
+    const site = requireSite(siteId);
+    const { file, warnings } = buildSiteExportFile(site);
+    return writeCreationExportWithDialog(file, warnings, site.name);
+  },
+
+  async exportForm(formId: string): Promise<CreationExportResult | null> {
+    const form = storage.getForm(formId);
+    if (!form) throw new Error(`Formular nicht gefunden: ${formId}`);
+    const { file, warnings } = buildFormExportFile(form);
+    return writeCreationExportWithDialog(file, warnings, form.name);
+  },
+
+  async importCreation(): Promise<CreationImportResult | null> {
+    const win = BrowserWindow.getAllWindows()[0];
+    const result = await dialog.showOpenDialog(win, {
+      title: 'Creation importieren',
+      properties: ['openFile'],
+      filters: [
+        { name: 'MultiPublish-Export', extensions: ['json'] },
+        { name: 'Alle Dateien', extensions: ['*'] },
+      ],
+    });
+    const filePath = result.filePaths[0];
+    if (result.canceled || !filePath) return null;
+
+    let content: string;
+    try {
+      const stat = fs.statSync(filePath);
+      if (stat.size > MAX_CREATION_EXPORT_BYTES) {
+        throw new Error('too-big');
+      }
+      content = fs.readFileSync(filePath, 'utf-8');
+    } catch (err) {
+      if (err instanceof Error && err.message === 'too-big') {
+        throw new Error('Die Exportdatei ist zu groß für einen MultiPublish-Export (maximal 5 MB).');
+      }
+      throw new Error('Die Datei konnte nicht gelesen werden. Bitte prüfe, ob sie existiert und zugänglich ist.');
+    }
+    const parsed = parseCreationExport(content);
+    return importCreationPayload(parsed, storage);
   },
 
   // ---- Sonstiges ----

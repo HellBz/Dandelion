@@ -3,6 +3,7 @@ import type { Dataset, FormTemplate } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
 import { createDefaultFormFields, FormFieldsEditor, validateFormFields } from './FormDetail';
+import { CreationImportButton } from './creationImport';
 import { staticT as t, staticTp, useI18n, currentLocale } from '../i18n';
 
 function errorMessage(error: unknown): string {
@@ -141,6 +142,7 @@ export function FormsView({ nav }: ViewProps) {
             {t('forms.subtitle')}</div>
         </div>
         <div className="actions">
+          <CreationImportButton nav={nav} onError={setError} onImported={() => void load()} />
           <button type="button" className="btn primary" onClick={openCreateModal}>
             {t('forms.new')}</button>
         </div>

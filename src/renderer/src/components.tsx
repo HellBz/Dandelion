@@ -152,6 +152,27 @@ export function ErrorBox(props: { message: string; onClose?: () => void }) {
 }
 
 /**
+ * Farbiger Hinweiskasten für Erfolgs- und Warnmeldungen (z. B. nach
+ * Export/Import). Nicht für Fehler gedacht — dafür gibt es ErrorBox.
+ */
+export function Notice(props: {
+  kind: 'success' | 'warning' | 'info';
+  onClose?: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`notice-box ${props.kind} mb-16`} role="status">
+      {props.onClose && (
+        <button type="button" className="notice-close" onClick={props.onClose} aria-label="×">
+          ×
+        </button>
+      )}
+      {props.children}
+    </div>
+  );
+}
+
+/**
  * Auswahl der Browser-Sichtbarkeit für einen einzelnen Lauf.
  * 'default' folgt der globalen Einstellung, sonst explizit sichtbar/unsichtbar.
  */

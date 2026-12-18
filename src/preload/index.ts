@@ -78,6 +78,10 @@ const api: MultiFileApi = {
   exportLanguagePackage: (input) => invoke('exportLanguagePackage', input),
   pickLanguagePackageFile: (title) => invoke('pickLanguagePackageFile', title),
 
+  exportSite: (siteId) => invoke('exportSite', siteId),
+  exportForm: (formId) => invoke('exportForm', formId),
+  importCreation: () => invoke('importCreation'),
+
   openExternal: (url) => invoke('openExternal', url),
 
   onRunUpdate: (cb) => {

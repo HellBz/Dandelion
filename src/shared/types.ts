@@ -498,6 +498,59 @@ export interface LanguagePackageFileResult {
 }
 
 // ---------------------------------------------------------------------------
+// Export/Import von „Creations" (Seiten mit Abläufen, Formularvorlagen)
+// als portable JSON-Dateien zum Teilen.
+//
+// Sicherheitsgrundsatz: NIEMALS Logins, Cookies, Browser-Profile, Einträge
+// (Datasets) oder Verlauf exportieren. Der Export enthält ausschließlich die
+// öffentlich teilbare Beschreibung: Seiten-URLs, Ablauf-Schritte, Formularfelder.
+// IDs bleiben im Export erhalten (intern konsistent); beim Import werden alle
+// IDs neu generiert, damit keine Kollisionen mit Bestandsdaten entstehen.
+// ---------------------------------------------------------------------------
+
+export const CREATION_EXPORT_FORMAT = 'multipublish-export';
+export const CREATION_EXPORT_VERSION = 1;
+/** Empfohlene Dateiendung inklusive Punkt, z. B. `meine-seite.multipublish.json` */
+export const CREATION_EXPORT_EXTENSION = '.multipublish.json';
+
+export interface CreationExportFile {
+  format: typeof CREATION_EXPORT_FORMAT;
+  version: typeof CREATION_EXPORT_VERSION;
+  /** ISO-Zeitpunkt des Exports */
+  exportedAt: string;
+  kind: 'site' | 'form';
+  /** Anzeigename des exportierten Objekts (Kopie von site.name / form.name) */
+  name: string;
+  /**
+   * Sicherheitshinweise aus der Export-Prüfung (z. B. feste Werte, die nach
+   * Passwort/Token aussehen). Reine Hinweise — der Export wird nie blockiert.
+   */
+  warnings?: string[];
+  /** Vollständige Seite inkl. aller Abläufe/Schritte (nur bei kind 'site') */
+  site?: Site;
+  /** Vollständige Formularvorlage (nur bei kind 'form') */
+  form?: FormTemplate;
+}
+
+/** Ergebnis eines erfolgreichen Exports (null im API-Vertrag = Nutzer hat abgebrochen) */
+export interface CreationExportResult {
+  filePath: string;
+  /** Sicherheitshinweise, die beim Export erkannt wurden (leer = alles sauber) */
+  warnings: string[];
+}
+
+/** Ergebnis eines erfolgreichen Imports (null im API-Vertrag = Nutzer hat abgebrochen) */
+export interface CreationImportResult {
+  kind: 'site' | 'form';
+  /** Endgültiger Name nach dem Import (bei Konflikten mit „ (importiert)"-Suffix) */
+  name: string;
+  /** Neu vergebene ID des importierten Objekts — für die Navigation in der Oberfläche */
+  id: string;
+  /** Hinweise aus der erneuten Prüfung des importierten Inhalts */
+  warnings: string[];
+}
+
+// ---------------------------------------------------------------------------
 // IPC-API-Vertrag (Preload <-> Main). Dieselbe API wird später auch
 // über MCP exponiert – deshalb bewusst prozess-/framework-neutral gehalten.
 // ---------------------------------------------------------------------------
@@ -634,6 +687,13 @@ export interface MultiFileApi {
   deleteCustomLanguage(code: string): Promise<void>;
   exportLanguagePackage(input: LanguageExportRequest): Promise<LanguageExportResult>;
   pickLanguagePackageFile(title?: string): Promise<LanguagePackageFileResult>;
+
+  // Creations teilen: Seiten/Formulare als portable Datei exportieren/importieren.
+  // Export enthält niemals Logins, Cookies, Profile, Einträge oder Verlauf.
+  // Beide geben null zurück, wenn der Nutzer den Dateidialog abbricht.
+  exportSite(siteId: string): Promise<CreationExportResult | null>;
+  exportForm(formId: string): Promise<CreationExportResult | null>;
+  importCreation(): Promise<CreationImportResult | null>;
 
   // Sonstiges
   openExternal(url: string): Promise<void>;

@@ -1,5 +1,8 @@
 /** Minimaler Electron-Stub für Node-Tests der Flow-Engine (esbuild --alias) */
 const loginItemState = { openAtLogin: false };
+// Tests koennen Dialog-Antworten ueber __setDialog vorab festlegen.
+// Standardmaessig brechen beide Dialoge ab (cancelled), wie ein weggeklickter Dialog.
+const dialogState = { saveFilePath: null, openFilePaths: null };
 module.exports = {
   app: {
     getPath: (name) => {
@@ -15,7 +18,18 @@ module.exports = {
     },
   },
   BrowserWindow: { getAllWindows: () => [] },
-  dialog: {},
+  dialog: {
+    showSaveDialog: async (_win, _opts) =>
+      dialogState.saveFilePath
+        ? { canceled: false, filePath: dialogState.saveFilePath }
+        : { canceled: true, filePath: undefined },
+    showOpenDialog: async (_win, _opts) =>
+      dialogState.openFilePaths && dialogState.openFilePaths.length > 0
+        ? { canceled: false, filePaths: [...dialogState.openFilePaths] }
+        : { canceled: true, filePaths: [] },
+  },
+  /** Test-Hilfe: Dialog-Antworten setzen (null = Nutzer bricht ab) */
+  __setDialog: (patch) => Object.assign(dialogState, patch),
   ipcMain: { handle: () => undefined },
   shell: { openPath: async () => '', openExternal: async () => undefined },
 };

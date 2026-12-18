@@ -30,6 +30,7 @@ var require_electron_stub = __commonJS({
   "scripts/electron-stub.js"(exports2, module2) {
     "use strict";
     var loginItemState = { openAtLogin: false };
+    var dialogState = { saveFilePath: null, openFilePaths: null };
     module2.exports = {
       app: {
         getPath: (name) => {
@@ -45,7 +46,12 @@ var require_electron_stub = __commonJS({
         }
       },
       BrowserWindow: { getAllWindows: () => [] },
-      dialog: {},
+      dialog: {
+        showSaveDialog: async (_win, _opts) => dialogState.saveFilePath ? { canceled: false, filePath: dialogState.saveFilePath } : { canceled: true, filePath: void 0 },
+        showOpenDialog: async (_win, _opts) => dialogState.openFilePaths && dialogState.openFilePaths.length > 0 ? { canceled: false, filePaths: [...dialogState.openFilePaths] } : { canceled: true, filePaths: [] }
+      },
+      /** Test-Hilfe: Dialog-Antworten setzen (null = Nutzer bricht ab) */
+      __setDialog: (patch) => Object.assign(dialogState, patch),
       ipcMain: { handle: () => void 0 },
       shell: { openPath: async () => "", openExternal: async () => void 0 }
     };

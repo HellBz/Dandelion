@@ -6,6 +6,7 @@
   },
   "include": [
     "scripts/test-replica.ts",
+    "scripts/test-export-import.ts",
     "scripts/replica/server.ts",
     "src/**/*"
   ]

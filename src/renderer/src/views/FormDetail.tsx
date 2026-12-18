@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Dataset, DatasetFile, FormFieldDef, FormTemplate } from '@shared/types';
+import type { CreationExportResult, Dataset, DatasetFile, FormFieldDef, FormTemplate } from '@shared/types';
 import { STANDARD_FORM_FIELDS } from '@shared/types';
 import type { ViewProps } from '../nav';
-import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Spinner } from '../components';
+import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Notice, Spinner } from '../components';
 import { clearDirtyGuard, setDirtyGuard } from '../dirtyGuard';
 import { IMAGE_ROLE_ORDER, imageRoleOf, imageRoleShortLabel } from './EntryForm';
 import type { ImageRole } from './EntryForm';
@@ -338,6 +338,8 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
   const [creatingEntry, setCreatingEntry] = useState(false);
   const [entryToDelete, setEntryToDelete] = useState<Dataset | null>(null);
   const [deletingEntry, setDeletingEntry] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportResult, setExportResult] = useState<CreationExportResult | null>(null);
 
   const savedBadgeTimer = useRef<number | null>(null);
   const draftRef = useRef<FormTemplate | null>(null);
@@ -520,6 +522,24 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
     }
   };
 
+  // Der Export liest immer den gespeicherten Stand im Backend — darum ist er
+  // bei ungespeicherten Änderungen gesperrt, genau wie das Anlegen von Einträgen.
+  const handleExport = async () => {
+    if (exporting || dirty) return;
+    setExporting(true);
+    setError(null);
+    setExportResult(null);
+    try {
+      const result = await window.multifile.exportForm(formId);
+      // null = Nutzer hat den Speicherdialog abgebrochen.
+      if (result) setExportResult(result);
+    } catch (err) {
+      setError(t('share.exportFailed', { error: errorMessage(err) }));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const backButton = (
     <button type="button" className="btn ghost mb-16" onClick={() => nav.goBack()}>
       {t('common.back')}</button>
@@ -574,6 +594,15 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
           </div>
         </div>
         <div className="actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void handleExport()}
+            disabled={exporting || dirty}
+            title={dirty ? t('formDetail.saveBeforeEntryTitle') : t('share.exportFormHint')}
+          >
+            {exporting && <Spinner />}
+            {exporting ? t('share.exporting') : t('share.export')}</button>
           <button type="button" className="btn primary" onClick={() => void saveForm()} disabled={!dirty || saving}>
             {saving && <Spinner />}
             {saving ? 'Speichere…' : t('formDetail.save')}
@@ -582,6 +611,12 @@ export function FormDetail({ nav, formId }: ViewProps & { formId: string }) {
       </div>
 
       {error && <ErrorBox message={error} onClose={() => setError(null)} />}
+
+      {exportResult && (
+        <Notice kind="success" onClose={() => setExportResult(null)}>
+          {t('share.exported', { name: savedForm?.name ?? draft.name, file: exportResult.filePath })}
+        </Notice>
+      )}
 
       <div className="card">
         <div className="card-header mb-16">

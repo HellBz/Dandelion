@@ -153,7 +153,25 @@ h3.section-title {
   background: var(--amber-dim);
   color: var(--amber);
 }
+.notice-box.success {
+  border-color: var(--green-border);
+  background: var(--green-dim);
+  color: var(--green);
+}
 .notice-box.info { border-color: var(--accent-border); background: var(--accent-dim); }
+.notice-box .notice-close {
+  float: right;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 0 0 8px;
+  opacity: 0.8;
+}
+.notice-box .notice-close:hover { opacity: 1; }
+.notice-box ul { margin: 6px 0 0; padding-left: 18px; }
+.notice-box li { margin: 2px 0; }
 
 /* ---------- Cards ---------- */
 .card {

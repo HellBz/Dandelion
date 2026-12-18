@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Flow, LoginSessionData, Site, SiteLogin, SiteSessionStatus } from '@shared/types';
+import type { CreationExportResult, Flow, LoginSessionData, Site, SiteLogin, SiteSessionStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { setDirtyGuard, clearDirtyGuard } from '../dirtyGuard';
-import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Spinner } from '../components';
+import { Badge, ConfirmDialog, EmptyState, ErrorBox, Field, Modal, Notice, Spinner } from '../components';
 import { staticT as t, staticTp, useI18n, currentLocale } from '../i18n';
 
 /** Maskierung sensibler Werte: erste 4 + … + letzte 2 Zeichen */
@@ -227,6 +227,9 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
   const [duplicatingFlowId, setDuplicatingFlowId] = useState<string | null>(null);
   const [flowToDelete, setFlowToDelete] = useState<Flow | null>(null);
   const [deletingFlow, setDeletingFlow] = useState(false);
+
+  const [exporting, setExporting] = useState(false);
+  const [exportResult, setExportResult] = useState<CreationExportResult | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -577,6 +580,22 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
     }
   }
 
+  async function handleExport() {
+    if (exporting) return;
+    setExporting(true);
+    setError(null);
+    setExportResult(null);
+    try {
+      const result = await window.multifile.exportSite(siteId);
+      // null = Nutzer hat den Speicherdialog abgebrochen — dann bleibt alles ruhig.
+      if (result) setExportResult(result);
+    } catch (err) {
+      setError(t('share.exportFailed', { error: errorMessage(err) }));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const backButton = (
     <button className="btn ghost mb-16" onClick={() => nav.goBack()}>
       {t('common.back')}</button>
@@ -628,6 +647,14 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
         <div className="actions">
           <button className="btn" onClick={openEditModal}>
             {t('common.edit')}</button>
+          <button
+            className="btn"
+            onClick={() => void handleExport()}
+            disabled={exporting}
+            title={t('share.exportSiteHint')}
+          >
+            {exporting && <Spinner />}
+            {exporting ? t('share.exporting') : t('share.export')}</button>
           <button className="btn primary" onClick={() => void handleOpenLogin()} disabled={openingLoginId !== null}>
             {openingLoginId === 'default' && <Spinner />}
             {openingLoginId === 'default' ? t('siteDetail.openingLogin') : t('siteDetail.openLogin')}
@@ -645,6 +672,24 @@ export function SiteDetail({ nav, siteId }: ViewProps & { siteId: string }) {
       </div>
 
       {error && <ErrorBox message={error} onClose={() => setError(null)} />}
+
+      {exportResult && (
+        <>
+          <Notice kind="success" onClose={() => setExportResult(null)}>
+            {t('share.exported', { name: site.name, file: exportResult.filePath })}
+          </Notice>
+          {exportResult.warnings.length > 0 && (
+            <Notice kind="warning">
+              <strong>{t('share.exportWarningsTitle')}</strong>
+              <ul>
+                {exportResult.warnings.map((warning, index) => (
+                  <li key={index}>{warning}</li>
+                ))}
+              </ul>
+            </Notice>
+          )}
+        </>
+      )}
 
       <div className="card">
         <div className="card-header">

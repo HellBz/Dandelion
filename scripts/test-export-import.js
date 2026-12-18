@@ -1,0 +1,5062 @@
+"use strict";
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __commonJS = (cb, mod) => function __require() {
+  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// scripts/electron-stub.js
+var require_electron_stub = __commonJS({
+  "scripts/electron-stub.js"(exports2, module2) {
+    "use strict";
+    var loginItemState = { openAtLogin: false };
+    var dialogState = { saveFilePath: null, openFilePaths: null };
+    module2.exports = {
+      app: {
+        getPath: (name) => {
+          const path6 = require("path");
+          const os2 = require("os");
+          if (name === "userData") return process.env.MF_TEST_USERDATA || path6.join(os2.tmpdir(), "mf-test-userdata");
+          if (name === "appData") return process.env.MF_TEST_APPDATA || path6.join(os2.tmpdir(), "mf-test-appdata");
+          return os2.tmpdir();
+        },
+        getLoginItemSettings: () => ({ ...loginItemState }),
+        setLoginItemSettings: (settings) => {
+          loginItemState.openAtLogin = settings.openAtLogin === true;
+        }
+      },
+      BrowserWindow: { getAllWindows: () => [] },
+      dialog: {
+        showSaveDialog: async (_win, _opts) => dialogState.saveFilePath ? { canceled: false, filePath: dialogState.saveFilePath } : { canceled: true, filePath: void 0 },
+        showOpenDialog: async (_win, _opts) => dialogState.openFilePaths && dialogState.openFilePaths.length > 0 ? { canceled: false, filePaths: [...dialogState.openFilePaths] } : { canceled: true, filePaths: [] }
+      },
+      /** Test-Hilfe: Dialog-Antworten setzen (null = Nutzer bricht ab) */
+      __setDialog: (patch) => Object.assign(dialogState, patch),
+      ipcMain: { handle: () => void 0 },
+      shell: { openPath: async () => "", openExternal: async () => void 0 }
+    };
+  }
+});
+
+// src/shared/types.ts
+var BUILT_IN_LANGUAGE_CODES, DEFAULT_SETTINGS, CREATION_EXPORT_FORMAT, CREATION_EXPORT_VERSION, CREATION_EXPORT_EXTENSION;
+var init_types = __esm({
+  "src/shared/types.ts"() {
+    "use strict";
+    BUILT_IN_LANGUAGE_CODES = [
+      "de",
+      "en",
+      "es",
+      "fr",
+      "it",
+      "pt",
+      "nl",
+      "pl",
+      "cs",
+      "sk",
+      "tr",
+      "ru",
+      "uk",
+      "zh-CN",
+      "ja",
+      "ko",
+      "sv",
+      "da",
+      "fi",
+      "el"
+    ];
+    DEFAULT_SETTINGS = {
+      apiEnabled: false,
+      apiKey: "",
+      apiPort: 4173,
+      mcpEnabled: false,
+      mcpPort: 4174,
+      headless: false,
+      closeToTray: true
+    };
+    CREATION_EXPORT_FORMAT = "multipublish-export";
+    CREATION_EXPORT_VERSION = 1;
+    CREATION_EXPORT_EXTENSION = ".multipublish.json";
+  }
+});
+
+// src/main/storage.ts
+var storage_exports = {};
+__export(storage_exports, {
+  Storage: () => Storage,
+  newId: () => newId,
+  storage: () => storage
+});
+function newId() {
+  return (0, import_crypto.randomUUID)();
+}
+var import_electron, fs, path, import_crypto, Storage, storage;
+var init_storage = __esm({
+  "src/main/storage.ts"() {
+    "use strict";
+    import_electron = __toESM(require_electron_stub());
+    fs = __toESM(require("fs"));
+    path = __toESM(require("path"));
+    import_crypto = require("crypto");
+    init_types();
+    Storage = class {
+      root;
+      dataDir;
+      datasetsDir;
+      profilesDir;
+      languagesDir;
+      constructor() {
+        this.root = import_electron.app.getPath("userData");
+        this.dataDir = path.join(this.root, "data");
+        this.datasetsDir = path.join(this.root, "datasets");
+        this.profilesDir = path.join(this.root, "profiles");
+        this.languagesDir = path.join(this.root, "languages");
+        for (const d of [this.dataDir, this.datasetsDir, this.profilesDir, this.languagesDir]) {
+          fs.mkdirSync(d, { recursive: true });
+        }
+      }
+      readJson(file, fallback) {
+        try {
+          if (!fs.existsSync(file)) return fallback;
+          return JSON.parse(fs.readFileSync(file, "utf-8"));
+        } catch (err) {
+          const backup = file + ".broken-" + Date.now();
+          try {
+            fs.copyFileSync(file, backup);
+          } catch {
+          }
+          console.error("Korrupte JSON-Datei, Backup nach", backup, err);
+          return fallback;
+        }
+      }
+      writeJson(file, data) {
+        const tmp = file + ".tmp";
+        fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf-8");
+        fs.renameSync(tmp, file);
+      }
+      // ---- Sites -------------------------------------------------------------
+      get sitesFile() {
+        return path.join(this.dataDir, "sites.json");
+      }
+      listSites() {
+        return this.readJson(this.sitesFile, []);
+      }
+      getSite(id) {
+        return this.listSites().find((s) => s.id === id);
+      }
+      saveSite(site) {
+        const sites = this.listSites();
+        const i = sites.findIndex((s) => s.id === site.id);
+        if (i >= 0) sites[i] = site;
+        else sites.push(site);
+        this.writeJson(this.sitesFile, sites);
+        return site;
+      }
+      deleteSite(id) {
+        this.writeJson(this.sitesFile, this.listSites().filter((s) => s.id !== id));
+        if (fs.existsSync(this.loginsFile)) {
+          this.writeJson(this.loginsFile, this.listLogins().filter((login) => login.siteId !== id));
+        }
+        const profile = this.profileDir(id);
+        if (fs.existsSync(profile)) fs.rmSync(profile, { recursive: true, force: true });
+      }
+      profileDir(siteId) {
+        return path.join(this.profilesDir, siteId);
+      }
+      // ---- Logins ------------------------------------------------------------
+      get loginsFile() {
+        return path.join(this.dataDir, "logins.json");
+      }
+      /**
+       * Liest alle Logins und führt beim ersten Kontakt die Alt-Migration durch:
+       * Jede bereits vorhandene Seite erhält einen „Standard-Login“, der explizit
+       * auf das frühere flache Profil profiles/<siteId> zeigt. Das Verzeichnis wird
+       * bewusst nicht verschoben, weil Chrome sonst die bestehende Session verliert.
+       */
+      listLogins() {
+        const hadFile = fs.existsSync(this.loginsFile);
+        const logins = this.readJson(this.loginsFile, []);
+        if (hadFile) return logins;
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const migrated = this.listSites().map((site) => ({
+          id: (0, import_crypto.randomUUID)(),
+          siteId: site.id,
+          name: "Standard-Login",
+          createdAt: now,
+          profilePath: site.id,
+          isDefault: true
+        }));
+        this.writeJson(this.loginsFile, migrated);
+        return migrated;
+      }
+      listLoginsForSite(siteId) {
+        return this.listLogins().filter((login) => login.siteId === siteId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      }
+      getLogin(id) {
+        return this.listLogins().find((login) => login.id === id);
+      }
+      saveLogin(login) {
+        const all = this.listLogins();
+        const i = all.findIndex((entry) => entry.id === login.id);
+        if (i >= 0) all[i] = login;
+        else all.push(login);
+        this.writeJson(this.loginsFile, all);
+        return login;
+      }
+      /**
+       * Stellt den Standard-Login einer Seite sicher. Neben der Alt-Migration deckt
+       * das auch Sites ab, die intern direkt über storage.saveSite entstanden sind.
+       * Neu erzeugte Logins nutzen den verschachtelten Standard-Pfad.
+       */
+      ensureDefaultLogin(siteId) {
+        const site = this.getSite(siteId);
+        if (!site) return void 0;
+        const existing = this.listLoginsForSite(siteId);
+        if (existing.length > 0) return existing.find((login2) => login2.isDefault) ?? existing[0];
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const login = {
+          id: (0, import_crypto.randomUUID)(),
+          siteId,
+          name: "Standard-Login",
+          createdAt: now,
+          isDefault: true
+        };
+        const all = this.listLogins();
+        all.push(login);
+        this.writeJson(this.loginsFile, all);
+        return login;
+      }
+      getDefaultLogin(siteId) {
+        return this.ensureDefaultLogin(siteId);
+      }
+      resolveLogin(siteId, loginId) {
+        if (loginId) {
+          const login = this.getLogin(loginId);
+          return login && login.siteId === siteId ? login : void 0;
+        }
+        return this.getDefaultLogin(siteId);
+      }
+      touchLogin(id) {
+        const login = this.getLogin(id);
+        if (!login) return;
+        login.lastUsedAt = (/* @__PURE__ */ new Date()).toISOString();
+        this.saveLogin(login);
+      }
+      /** Physisches Profil-Verzeichnis eines Logins, traversal-sicher aufgelöst. */
+      loginProfileDir(login) {
+        const relative = login.profilePath ?? `${login.siteId}/${login.id}`;
+        if (path.isAbsolute(relative)) throw new Error("Ung\xFCltiger Profil-Pfad");
+        const normalized = path.normalize(relative);
+        if (normalized === ".." || normalized.startsWith(`..${path.sep}`)) {
+          throw new Error("Ung\xFCltiger Profil-Pfad");
+        }
+        const root = path.resolve(this.profilesDir);
+        const resolved = path.resolve(root, normalized);
+        if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+          throw new Error("Ung\xFCltiger Profil-Pfad");
+        }
+        return resolved;
+      }
+      /**
+       * Löscht Login-Datensatz und Profil. Beim migrierten flachen Standard-Profil
+       * darf nicht einfach profiles/<siteId> rekursiv entfernt werden, weil dort
+       * inzwischen auch die Unterordner anderer Logins liegen können.
+       */
+      deleteLogin(id) {
+        const all = this.listLogins();
+        const login = all.find((entry) => entry.id === id);
+        if (!login) return;
+        const remaining = all.filter((entry) => entry.id !== id);
+        if (login.isDefault) {
+          const candidates = remaining.filter((entry) => entry.siteId === login.siteId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+          if (candidates[0]) candidates[0].isDefault = true;
+        }
+        this.writeJson(this.loginsFile, remaining);
+        try {
+          const profile = this.loginProfileDir(login);
+          const siteRoot = path.resolve(this.profileDir(login.siteId));
+          if (!fs.existsSync(profile)) return;
+          if (path.resolve(profile) !== siteRoot) {
+            fs.rmSync(profile, { recursive: true, force: true });
+            return;
+          }
+          const preserve = new Set(
+            remaining.filter((entry) => entry.siteId === login.siteId).map((entry) => {
+              try {
+                return path.basename(this.loginProfileDir(entry));
+              } catch {
+                return "";
+              }
+            })
+          );
+          for (const entry of fs.readdirSync(siteRoot)) {
+            if (preserve.has(entry)) continue;
+            fs.rmSync(path.join(siteRoot, entry), { recursive: true, force: true });
+          }
+        } catch (err) {
+          console.error("Login-Profil konnte nicht vollst\xE4ndig gel\xF6scht werden:", err);
+        }
+      }
+      // ---- Formulare (Vorlagen) ----------------------------------------------
+      get formsFile() {
+        return path.join(this.dataDir, "forms.json");
+      }
+      listForms() {
+        const forms = this.readJson(this.formsFile, []);
+        if (forms.length === 0) {
+          const datasets = this.listDatasets();
+          const needsMigration = datasets.length > 0 && datasets.some((d) => !d.formId);
+          if (needsMigration) {
+            const standard = this.createStandardForm();
+            for (const ds of datasets) {
+              if (!ds.formId) {
+                ds.formId = standard.id;
+                this.saveDataset(ds);
+              }
+            }
+            return [standard];
+          }
+        }
+        return forms;
+      }
+      /** Das Standard-Formular mit allen Standardfeldern (für Migration und als Startpunkt) */
+      createStandardForm() {
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const form = {
+          id: (0, import_crypto.randomUUID)(),
+          name: "Standard-Formular",
+          description: "Alle Felder \u2014 gut als Startpunkt zum Anpassen",
+          fields: [
+            { key: "title", kind: "text", label: "Titel", required: true },
+            { key: "shortDescription", kind: "text", label: "Kurzbeschreibung" },
+            { key: "description", kind: "longtext", label: "Beschreibung" },
+            { key: "tags", kind: "tags", label: "Tags" },
+            { key: "images", kind: "images", label: "Bilder" },
+            { key: "files", kind: "files", label: "Dateien (STL, 3MF, G-Code)" }
+          ],
+          createdAt: now,
+          updatedAt: now
+        };
+        this.saveForm(form);
+        return form;
+      }
+      getForm(id) {
+        return this.listForms().find((f) => f.id === id);
+      }
+      saveForm(form) {
+        const all = this.readJson(this.formsFile, []);
+        const i = all.findIndex((f) => f.id === form.id);
+        form.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        if (i >= 0) all[i] = form;
+        else all.push(form);
+        this.writeJson(this.formsFile, all);
+        return form;
+      }
+      deleteForm(id) {
+        const forms = this.readJson(this.formsFile, []);
+        this.writeJson(this.formsFile, forms.filter((f) => f.id !== id));
+      }
+      // ---- Datasets ----------------------------------------------------------
+      get datasetsFile() {
+        return path.join(this.dataDir, "datasets.json");
+      }
+      listDatasets() {
+        return this.readJson(this.datasetsFile, []);
+      }
+      getDataset(id) {
+        return this.listDatasets().find((d) => d.id === id);
+      }
+      saveDataset(ds) {
+        const all = this.listDatasets();
+        const i = all.findIndex((d) => d.id === ds.id);
+        ds.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        if (i >= 0) all[i] = ds;
+        else all.push(ds);
+        this.writeJson(this.datasetsFile, all);
+        return ds;
+      }
+      deleteDataset(id) {
+        this.writeJson(this.datasetsFile, this.listDatasets().filter((d) => d.id !== id));
+        const dir = this.datasetDirSafe(id);
+        if (dir && fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+      }
+      /** IDs müssen UUID-artig sein — sonst wird nichts angelegt (Traversal-Schutz) */
+      assertValidId(id) {
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+          throw new Error("Ung\xFCltige ID");
+        }
+      }
+      datasetDirSafe(id) {
+        try {
+          this.assertValidId(id);
+          return path.join(this.datasetsDir, id);
+        } catch {
+          return null;
+        }
+      }
+      datasetDir(id) {
+        this.assertValidId(id);
+        const dir = path.join(this.datasetsDir, id);
+        fs.mkdirSync(dir, { recursive: true });
+        return dir;
+      }
+      /** Kopiert eine externe Datei in den Dataset-Ordner, gibt den neuen Dateinamen zurück */
+      importFileIntoDataset(datasetId, sourcePath) {
+        const dir = this.datasetDir(datasetId);
+        const base = path.basename(sourcePath);
+        let target = base;
+        let n = 1;
+        while (fs.existsSync(path.join(dir, target))) {
+          const ext = path.extname(base);
+          target = `${path.basename(base, ext)}-${n++}${ext}`;
+        }
+        fs.copyFileSync(sourcePath, path.join(dir, target));
+        return target;
+      }
+      /** Dateinamen werden flach im Dataset-Ordner gespeichert — keine Pfadbestandteile erlaubt */
+      assertPlainFileName(file) {
+        if (!file || file !== path.basename(file) || file.startsWith(".")) {
+          throw new Error("Ung\xFCltiger Dateiname");
+        }
+      }
+      removeFileFromDataset(datasetId, file) {
+        this.assertPlainFileName(file);
+        const p = path.join(this.datasetDir(datasetId), file);
+        if (fs.existsSync(p)) fs.rmSync(p, { force: true });
+      }
+      datasetFilePath(datasetId, file) {
+        this.assertPlainFileName(file);
+        return path.join(this.datasetDir(datasetId), file);
+      }
+      // ---- Eigene Sprachpakete -----------------------------------------------
+      /** Sprachcodes werden zugleich Dateinamen — deshalb streng und traversal-sicher validieren. */
+      assertValidLanguageCode(code) {
+        const normalized = code.trim().toLowerCase();
+        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(normalized) || normalized.length > 64) {
+          throw new Error("Ung\xFCltiger Sprachcode");
+        }
+        return normalized;
+      }
+      normalizeLanguagePackage(input) {
+        if (!input || typeof input !== "object") throw new Error("Ung\xFCltiges Sprachpaket");
+        const name = typeof input.name === "string" ? input.name.trim() : "";
+        if (!name || name.length > 100) throw new Error("Ung\xFCltiger Sprachname");
+        const code = this.assertValidLanguageCode(typeof input.code === "string" ? input.code : "");
+        if (BUILT_IN_LANGUAGE_CODES.some((builtIn) => builtIn.toLowerCase() === code)) {
+          throw new Error("Eingebaute Sprachcodes k\xF6nnen nicht \xFCberschrieben werden");
+        }
+        if (!input.keys || typeof input.keys !== "object" || Array.isArray(input.keys)) {
+          throw new Error("Ung\xFCltige \xDCbersetzungsliste");
+        }
+        const keys = {};
+        for (const [key, value] of Object.entries(input.keys)) {
+          if (typeof key !== "string" || key.length > 160 || typeof value !== "string") {
+            throw new Error("Ung\xFCltige \xDCbersetzungsliste");
+          }
+          keys[key] = value;
+        }
+        return { name, code, keys };
+      }
+      languageFile(code) {
+        return path.join(this.languagesDir, `${this.assertValidLanguageCode(code)}.json`);
+      }
+      listCustomLanguages() {
+        if (!fs.existsSync(this.languagesDir)) return [];
+        const result = [];
+        for (const file of fs.readdirSync(this.languagesDir)) {
+          if (!file.endsWith(".json")) continue;
+          const fullPath = path.join(this.languagesDir, file);
+          try {
+            const parsed = JSON.parse(fs.readFileSync(fullPath, "utf-8"));
+            const normalized = this.normalizeLanguagePackage(parsed);
+            if (path.basename(file, ".json") !== normalized.code) {
+              console.error("Sprachpaket ignoriert (Dateiname/Code passen nicht zusammen):", file);
+              continue;
+            }
+            result.push(normalized);
+          } catch (err) {
+            console.error("Sprachpaket konnte nicht gelesen werden:", file, err);
+          }
+        }
+        return result.sort((a, b) => a.name.localeCompare(b.name, "de") || a.code.localeCompare(b.code));
+      }
+      saveCustomLanguage(language) {
+        const normalized = this.normalizeLanguagePackage(language);
+        this.writeJson(this.languageFile(normalized.code), normalized);
+        return normalized;
+      }
+      deleteCustomLanguage(code) {
+        const file = this.languageFile(code);
+        if (fs.existsSync(file)) fs.rmSync(file, { force: true });
+      }
+      // ---- Runs --------------------------------------------------------------
+      get runsFile() {
+        return path.join(this.dataDir, "runs.json");
+      }
+      listRuns() {
+        return this.readJson(this.runsFile, []);
+      }
+      saveRun(run) {
+        const all = this.listRuns();
+        const i = all.findIndex((r) => r.id === run.id);
+        if (i >= 0) all[i] = run;
+        else all.unshift(run);
+        this.writeJson(this.runsFile, all.slice(0, 500));
+        return run;
+      }
+      deleteRun(id) {
+        this.writeJson(this.runsFile, this.listRuns().filter((r) => r.id !== id));
+      }
+    };
+    storage = new Storage();
+  }
+});
+
+// src/shared/scheduleUtils.ts
+function cleanTime(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+function cleanWeekdays(value) {
+  if (!Array.isArray(value)) return void 0;
+  const result = [...new Set(value.filter(
+    (entry) => typeof entry === "number" && Number.isInteger(entry) && entry >= 0 && entry <= 6
+  ))].sort((a, b) => a - b);
+  return result;
+}
+function normalizeSchedulerSchedule(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { type: "startup" };
+  const source = raw;
+  const type = source.type === "daily" || source.type === "weekly" || source.type === "interval" || source.type === "startup" ? source.type : "startup";
+  if (type === "daily") {
+    return { type, time: cleanTime(source.time) };
+  }
+  if (type === "weekly") {
+    return {
+      type,
+      time: cleanTime(source.time),
+      weekdays: cleanWeekdays(source.weekdays)
+    };
+  }
+  if (type === "interval") {
+    return {
+      type,
+      intervalMinutes: typeof source.intervalMinutes === "number" ? source.intervalMinutes : void 0
+    };
+  }
+  return { type: "startup" };
+}
+function parseScheduleTime(time) {
+  if (!time) return null;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time);
+  if (!match) return null;
+  return { hour: Number(match[1]), minute: Number(match[2]) };
+}
+function validateSchedulerSchedule(schedule, minIntervalMinutes = MIN_SCHEDULER_INTERVAL_MINUTES) {
+  if (schedule.type === "startup") return null;
+  if (schedule.type === "daily" || schedule.type === "weekly") {
+    if (!parseScheduleTime(schedule.time)) return "timeInvalid";
+  }
+  if (schedule.type === "weekly" && (!schedule.weekdays || schedule.weekdays.length === 0)) {
+    return "weekdaysRequired";
+  }
+  if (schedule.type === "interval") {
+    const minutes = schedule.intervalMinutes;
+    if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) {
+      return "intervalInvalid";
+    }
+    if (minutes < minIntervalMinutes) return "intervalTooSmall";
+  }
+  return null;
+}
+function localDateAtTime(day, hour, minute) {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, 0, 0);
+}
+function validWeekdaySet(weekdays) {
+  return new Set((weekdays ?? []).filter((entry) => Number.isInteger(entry) && entry >= 0 && entry <= 6));
+}
+function nextScheduledRunAt(schedule, lastRunAt, from = /* @__PURE__ */ new Date(), intervalAnchorAt) {
+  const fromMs = from.getTime();
+  if (!Number.isFinite(fromMs)) return null;
+  if (schedule.type === "daily" || schedule.type === "weekly") {
+    const time = parseScheduleTime(schedule.time);
+    if (!time) return null;
+    if (schedule.type === "daily") {
+      let candidate = localDateAtTime(from, time.hour, time.minute);
+      if (candidate.getTime() <= fromMs) {
+        candidate = localDateAtTime(
+          new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1),
+          time.hour,
+          time.minute
+        );
+      }
+      return candidate;
+    }
+    const weekdays = validWeekdaySet(schedule.weekdays);
+    if (weekdays.size === 0) return null;
+    for (let offset = 0; offset <= 7; offset += 1) {
+      const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + offset);
+      if (!weekdays.has(day.getDay())) continue;
+      const candidate = localDateAtTime(day, time.hour, time.minute);
+      if (candidate.getTime() > fromMs) return candidate;
+    }
+    return null;
+  }
+  if (schedule.type === "interval") {
+    const minutes = schedule.intervalMinutes;
+    if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) return null;
+    const intervalMs = Math.max(1, Math.round(minutes * 6e4));
+    const lastMs = lastRunAt ? Date.parse(lastRunAt) : Number.NaN;
+    const configuredAnchorMs = intervalAnchorAt ? Date.parse(intervalAnchorAt) : Number.NaN;
+    const anchorMs = Number.isFinite(lastMs) ? lastMs : Number.isFinite(configuredAnchorMs) ? configuredAnchorMs : fromMs;
+    let nextMs = anchorMs + intervalMs;
+    if (nextMs <= fromMs) {
+      const missedIntervals = Math.floor((fromMs - nextMs) / intervalMs) + 1;
+      nextMs += missedIntervals * intervalMs;
+    }
+    return new Date(nextMs);
+  }
+  return null;
+}
+var MIN_SCHEDULER_INTERVAL_MINUTES;
+var init_scheduleUtils = __esm({
+  "src/shared/scheduleUtils.ts"() {
+    "use strict";
+    MIN_SCHEDULER_INTERVAL_MINUTES = 5;
+  }
+});
+
+// src/main/creationTransfer.ts
+var creationTransfer_exports = {};
+__export(creationTransfer_exports, {
+  buildFormExportFile: () => buildFormExportFile,
+  buildSiteExportFile: () => buildSiteExportFile,
+  deepStripSensitiveKeys: () => deepStripSensitiveKeys,
+  importCreationPayload: () => importCreationPayload,
+  parseCreationExport: () => parseCreationExport,
+  scanFlowForSensitiveContent: () => scanFlowForSensitiveContent,
+  serializeCreationExport: () => serializeCreationExport
+});
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function containsPlaceholderReference(value) {
+  return typeof value === "string" && value.includes("{{");
+}
+function deepStripSensitiveKeys(value) {
+  if (Array.isArray(value)) {
+    return value.map((entry) => deepStripSensitiveKeys(entry));
+  }
+  if (!isPlainObject(value)) return value;
+  const result = {};
+  for (const [key, entryValue] of Object.entries(value)) {
+    if (SENSITIVE_KEY_PATTERN.test(key) && !containsPlaceholderReference(entryValue)) {
+      continue;
+    }
+    result[key] = deepStripSensitiveKeys(entryValue);
+  }
+  return result;
+}
+function stepTargetText(step) {
+  if (!("target" in step) || !step.target) return "";
+  const target = step.target;
+  const parts = [];
+  if (target.label) parts.push(target.label);
+  if (target.textSnippet) parts.push(target.textSnippet);
+  if (target.tagName) parts.push(target.tagName);
+  for (const strategy of target.strategies ?? []) {
+    parts.push(`${strategy.kind}=${strategy.value}`);
+  }
+  return parts.join(" ");
+}
+function looksLikeFixedSource(step) {
+  if (!("source" in step) || !step.source) return false;
+  const source = step.source;
+  return source.kind === "fixed" && typeof source.value === "string";
+}
+function scanFlowForSensitiveContent(flow) {
+  const warnings = [];
+  flow.steps.forEach((step, index) => {
+    const position = `Schritt ${index + 1} im Ablauf \u201E${flow.name}"`;
+    if (looksLikeFixedSource(step) && step.source.value.trim().length > 0) {
+      const context = `${stepTargetText(step)} ${step.note ?? ""}`;
+      if (CREDENTIAL_HINT_PATTERN.test(context)) {
+        warnings.push(
+          `${position}: fester Text in einem Feld, das nach Passwort/Token aussieht. Der Wert steht im Klartext in der Exportdatei \u2014 bitte vor dem Teilen entfernen.`
+        );
+      }
+    }
+    if (step.type === "apiRequest" && step.headers) {
+      for (const [header, value] of Object.entries(step.headers)) {
+        if (!CREDENTIAL_HEADER_PATTERN.test(header)) continue;
+        if (containsPlaceholderReference(value)) continue;
+        if (typeof value === "string" && value.trim().length >= 8) {
+          warnings.push(
+            `${position}: der Header \u201E${header}" enth\xE4lt einen fest eingetragenen Wert, der wie echte Zugangsdaten aussieht. Besser einen {{cookie.\u2026}}-Platzhalter verwenden.`
+          );
+        }
+      }
+    }
+    if (step.type === "upload" && step.source.kind === "fixedFiles" && step.source.paths.length > 0) {
+      warnings.push(
+        `${position}: feste Dateipfade (z. B. \u201E${step.source.paths[0]}") verweisen auf den lokalen Rechner des Erstellers und funktionieren auf anderen Rechnern nicht.`
+      );
+    }
+  });
+  return warnings;
+}
+function buildExportFile(kind, name, warnings) {
+  return {
+    format: CREATION_EXPORT_FORMAT,
+    version: CREATION_EXPORT_VERSION,
+    exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    kind,
+    name,
+    warnings: warnings.length > 0 ? warnings : void 0
+  };
+}
+function buildSiteExportFile(site) {
+  const warnings = [];
+  for (const flow of site.flows) {
+    warnings.push(...scanFlowForSensitiveContent(flow));
+  }
+  const exportSite = deepStripSensitiveKeys({
+    id: site.id,
+    name: site.name,
+    baseUrl: site.baseUrl,
+    loginUrl: site.loginUrl,
+    createdAt: site.createdAt,
+    flows: site.flows,
+    notes: site.notes
+  });
+  const file = buildExportFile("site", site.name, warnings);
+  file.site = exportSite;
+  return { file, warnings };
+}
+function buildFormExportFile(form) {
+  const exportForm = deepStripSensitiveKeys({
+    id: form.id,
+    name: form.name,
+    description: form.description,
+    fields: form.fields,
+    createdAt: form.createdAt,
+    updatedAt: form.updatedAt
+  });
+  const file = buildExportFile("form", form.name, []);
+  file.form = exportForm;
+  return { file, warnings: [] };
+}
+function serializeCreationExport(file) {
+  return JSON.stringify(file, null, 2);
+}
+function fail(message) {
+  throw new Error(message);
+}
+function validateTarget(target, where) {
+  if (!isPlainObject(target)) fail(`${where}: das Zielelement fehlt oder ist ung\xFCltig.`);
+  if (!Array.isArray(target.strategies)) {
+    fail(`${where}: dem Zielelement fehlt die Strategie-Liste.`);
+  }
+}
+function validateStep(step, index, flowName) {
+  const where = `Schritt ${index + 1} im Ablauf \u201E${flowName}"`;
+  if (!isPlainObject(step)) fail(`${where} ist ung\xFCltig (kein Objekt).`);
+  const type = step.type;
+  if (typeof type !== "string" || !STEP_TYPES.has(type)) {
+    fail(`${where} hat einen unbekannten Typ${typeof type === "string" ? ` (\u201E${type}")` : ""}.`);
+  }
+  switch (type) {
+    case "navigate":
+      if (typeof step.url !== "string" || !step.url.trim()) fail(`${where}: die Navigations-URL fehlt.`);
+      break;
+    case "click":
+    case "waitFor":
+    case "check":
+      validateTarget(step.target, where);
+      break;
+    case "type":
+    case "select":
+    case "assertText":
+      validateTarget(step.target, where);
+      if (!isPlainObject(step.source) || typeof step.source.kind !== "string") {
+        fail(`${where}: die Wertquelle fehlt oder ist ung\xFCltig.`);
+      }
+      break;
+    case "press":
+      if (typeof step.key !== "string" || !step.key.trim()) fail(`${where}: die Taste fehlt.`);
+      break;
+    case "upload":
+      validateTarget(step.target, where);
+      if (!isPlainObject(step.source) || typeof step.source.kind !== "string") {
+        fail(`${where}: die Dateiquelle fehlt oder ist ung\xFCltig.`);
+      }
+      break;
+    case "wait":
+      if (typeof step.ms !== "number" || !Number.isFinite(step.ms)) fail(`${where}: die Wartezeit fehlt.`);
+      break;
+    case "captureUrl":
+      if (typeof step.resultKey !== "string" || !step.resultKey.trim()) {
+        fail(`${where}: der Ergebnisname fehlt.`);
+      }
+      break;
+    case "extractText":
+      validateTarget(step.target, where);
+      if (typeof step.resultKey !== "string" || !step.resultKey.trim()) {
+        fail(`${where}: der Ergebnisname fehlt.`);
+      }
+      break;
+    case "apiRequest":
+      if (step.method !== "GET" && step.method !== "POST") fail(`${where}: die HTTP-Methode ist ung\xFCltig.`);
+      if (typeof step.url !== "string" || !step.url.trim()) fail(`${where}: die URL fehlt.`);
+      break;
+    case "expectNavigation":
+      break;
+  }
+}
+function validateFlow(flow, index) {
+  const position = `Ablauf ${index + 1}`;
+  if (!isPlainObject(flow)) fail(`${position} ist ung\xFCltig (kein Objekt).`);
+  const name = typeof flow.name === "string" && flow.name.trim() ? flow.name : position;
+  if (typeof flow.name !== "string" || !flow.name.trim()) fail(`${position} hat keinen Namen.`);
+  if (typeof flow.startUrl !== "string" || !flow.startUrl.trim()) {
+    fail(`Der Ablauf \u201E${name}" hat keine Start-URL.`);
+  }
+  if (!Array.isArray(flow.steps)) {
+    fail(`Der Ablauf \u201E${name}" hat keine g\xFCltige Schrittliste.`);
+  }
+  flow.steps.forEach((step, stepIndex) => validateStep(step, stepIndex, name));
+}
+function validateSitePayload(site) {
+  if (!isPlainObject(site)) fail("Die Seitendaten in der Exportdatei sind ung\xFCltig.");
+  if (typeof site.name !== "string" || !site.name.trim()) fail("Der Seite in der Exportdatei fehlt der Name.");
+  if (typeof site.baseUrl !== "string" || !site.baseUrl.trim()) {
+    fail("Der Seite in der Exportdatei fehlt die Basis-URL.");
+  }
+  if (!Array.isArray(site.flows)) fail("Der Seite in der Exportdatei fehlt die Ablauf-Liste.");
+  site.flows.forEach((flow, index) => validateFlow(flow, index));
+}
+function validateFormPayload(form) {
+  if (!isPlainObject(form)) fail("Die Formulardaten in der Exportdatei sind ung\xFCltig.");
+  if (typeof form.name !== "string" || !form.name.trim()) fail("Dem Formular in der Exportdatei fehlt der Name.");
+  if (!Array.isArray(form.fields)) fail("Dem Formular in der Exportdatei fehlt die Feldliste.");
+  form.fields.forEach((field, index) => {
+    if (!isPlainObject(field) || typeof field.key !== "string" || !field.key.trim() || typeof field.kind !== "string" || !field.kind.trim() || typeof field.label !== "string" || !field.label.trim()) {
+      fail(`Feld ${index + 1} des Formulars ist unvollst\xE4ndig (Schl\xFCssel, Art oder Name fehlt).`);
+    }
+  });
+}
+function parseCreationExport(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return fail("Die Datei ist keine g\xFCltige JSON-Datei und kann nicht importiert werden.");
+  }
+  if (!isPlainObject(parsed)) fail("Die Datei enth\xE4lt kein g\xFCltiges MultiPublish-Export-Objekt.");
+  if (parsed.format !== CREATION_EXPORT_FORMAT) {
+    fail('Die Datei ist kein MultiPublish-Export (die Format-Kennung \u201Emultipublish-export" fehlt).');
+  }
+  if (parsed.version !== CREATION_EXPORT_VERSION) {
+    fail(
+      `Die Export-Version ${typeof parsed.version === "number" || typeof parsed.version === "string" ? `\u201E${String(parsed.version)}" ` : ""}wird nicht unterst\xFCtzt \u2014 erwartet wird Version ${CREATION_EXPORT_VERSION}. Die Datei stammt m\xF6glicherweise aus einer neueren Programmversion.`
+    );
+  }
+  const kind = parsed.kind;
+  if (kind !== "site" && kind !== "form") {
+    fail('Die Exportdatei hat keinen g\xFCltigen Inhaltstyp (\u201Esite" oder \u201Eform").');
+  }
+  if (typeof parsed.name !== "string" || !parsed.name.trim()) {
+    fail("Der Exportdatei fehlt der Name des Inhalts.");
+  }
+  if (kind === "site") {
+    if (parsed.site === void 0) fail("Die Exportdatei enth\xE4lt keine Seitendaten.");
+    validateSitePayload(parsed.site);
+  } else {
+    if (parsed.form === void 0) fail("Die Exportdatei enth\xE4lt keine Formulardaten.");
+    validateFormPayload(parsed.form);
+  }
+  return parsed;
+}
+function uniqueImportName(wanted, taken) {
+  let candidate = wanted;
+  while (taken.has(candidate.trim().toLowerCase())) {
+    candidate = `${candidate} (importiert)`;
+  }
+  return candidate;
+}
+function remapIds(value, idMap) {
+  if (Array.isArray(value)) {
+    return value.map((entry) => remapIds(entry, idMap));
+  }
+  if (!isPlainObject(value)) return value;
+  const result = {};
+  for (const [key, entryValue] of Object.entries(value)) {
+    if (key === "id" && typeof entryValue === "string" && entryValue) {
+      const mapped = idMap.get(entryValue) ?? (0, import_crypto2.randomUUID)();
+      idMap.set(entryValue, mapped);
+      result[key] = mapped;
+      continue;
+    }
+    result[key] = remapIds(entryValue, idMap);
+  }
+  return result;
+}
+function rescanWarnings(file) {
+  const warnings = /* @__PURE__ */ new Set();
+  if (Array.isArray(file.warnings)) {
+    for (const carried of file.warnings) {
+      if (typeof carried === "string" && carried.trim()) warnings.add(carried);
+    }
+  }
+  if (file.site) {
+    for (const flow of file.site.flows) {
+      for (const warning of scanFlowForSensitiveContent(flow)) warnings.add(warning);
+    }
+  }
+  return [...warnings];
+}
+function importCreationPayload(file, store) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const idMap = /* @__PURE__ */ new Map();
+  if (file.kind === "site") {
+    const source2 = file.site;
+    const remapped2 = remapIds(source2, idMap);
+    const takenNames2 = new Set(store.listSites().map((site2) => site2.name.trim().toLowerCase()));
+    const site = {
+      id: remapped2.id,
+      name: uniqueImportName(remapped2.name, takenNames2),
+      baseUrl: remapped2.baseUrl,
+      loginUrl: typeof remapped2.loginUrl === "string" && remapped2.loginUrl.trim() ? remapped2.loginUrl : remapped2.baseUrl,
+      createdAt: now,
+      flows: remapped2.flows.map((flow) => ({ ...flow, createdAt: now, updatedAt: now })),
+      notes: remapped2.notes
+    };
+    const saved2 = store.saveSite(site);
+    store.ensureDefaultLogin(saved2.id);
+    return { kind: "site", name: saved2.name, id: saved2.id, warnings: rescanWarnings(file) };
+  }
+  const source = file.form;
+  const remapped = remapIds(source, idMap);
+  const takenNames = new Set(store.listForms().map((form2) => form2.name.trim().toLowerCase()));
+  const form = {
+    id: remapped.id,
+    name: uniqueImportName(remapped.name, takenNames),
+    description: remapped.description,
+    fields: remapped.fields.map((field) => ({ ...field })),
+    createdAt: now,
+    updatedAt: now
+  };
+  const saved = store.saveForm(form);
+  return { kind: "form", name: saved.name, id: saved.id, warnings: rescanWarnings(file) };
+}
+var import_crypto2, SENSITIVE_KEY_PATTERN, CREDENTIAL_HINT_PATTERN, CREDENTIAL_HEADER_PATTERN, STEP_TYPES;
+var init_creationTransfer = __esm({
+  "src/main/creationTransfer.ts"() {
+    "use strict";
+    import_crypto2 = require("crypto");
+    init_types();
+    SENSITIVE_KEY_PATTERN = /cookie|localstorage|sessionstorage|session|token|secret/i;
+    CREDENTIAL_HINT_PATTERN = /passw|passwort|kennwort|pwd|token|secret|geheim|api[-_]?key/i;
+    CREDENTIAL_HEADER_PATTERN = /^(authorization|cookie|x-api-key|x-auth-token|x-access-token|proxy-authorization)$/i;
+    STEP_TYPES = /* @__PURE__ */ new Set([
+      "navigate",
+      "click",
+      "type",
+      "press",
+      "upload",
+      "select",
+      "check",
+      "waitFor",
+      "wait",
+      "captureUrl",
+      "extractText",
+      "assertText",
+      "expectNavigation",
+      "apiRequest"
+    ]);
+  }
+});
+
+// src/main/server/settings.ts
+function settingsFile() {
+  return path2.join(storage.dataDir, "settings.json");
+}
+function sanitizePort(value, fallback) {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(n) || n < 1024 || n > 65535) return fallback;
+  return n;
+}
+function normalize2(raw) {
+  const r = raw ?? {};
+  return {
+    apiEnabled: r.apiEnabled === true,
+    apiKey: typeof r.apiKey === "string" ? r.apiKey : "",
+    apiPort: sanitizePort(r.apiPort, DEFAULT_SETTINGS.apiPort),
+    mcpEnabled: r.mcpEnabled === true,
+    mcpPort: sanitizePort(r.mcpPort, DEFAULT_SETTINGS.mcpPort),
+    headless: r.headless === true,
+    closeToTray: r.closeToTray !== false
+  };
+}
+function loadSettings() {
+  try {
+    const file = settingsFile();
+    if (!fs2.existsSync(file)) return { ...DEFAULT_SETTINGS };
+    const raw = JSON.parse(fs2.readFileSync(file, "utf-8"));
+    return normalize2(raw);
+  } catch (err) {
+    console.error("settings.json konnte nicht gelesen werden, verwende Standardwerte:", err);
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+function saveSettings(settings) {
+  const file = settingsFile();
+  const tmp = file + ".tmp";
+  fs2.writeFileSync(tmp, JSON.stringify(settings, null, 2), "utf-8");
+  fs2.renameSync(tmp, file);
+  return settings;
+}
+function notifySettingsChanged(settings) {
+  for (const listener of listeners) {
+    try {
+      listener(settings);
+    } catch (err) {
+      console.error("Fehler in Einstellungs-Listener:", err);
+    }
+  }
+}
+function updateSettings(patch) {
+  const current = loadSettings();
+  const next = normalize2({ ...current, ...patch });
+  if (patch.apiPort !== void 0 && sanitizePort(patch.apiPort, -1) === -1) {
+    throw new Error("Ung\xFCltiger API-Port (erlaubt: 1024\u201365535)");
+  }
+  if (patch.mcpPort !== void 0 && sanitizePort(patch.mcpPort, -1) === -1) {
+    throw new Error("Ung\xFCltiger MCP-Port (erlaubt: 1024\u201365535)");
+  }
+  if ((next.apiEnabled || next.mcpEnabled) && !next.apiKey) {
+    next.apiKey = (0, import_crypto3.randomUUID)();
+  }
+  if (next.apiEnabled && next.mcpEnabled && next.apiPort === next.mcpPort) {
+    throw new Error("API- und MCP-Port d\xFCrfen nicht identisch sein.");
+  }
+  const saved = saveSettings(next);
+  notifySettingsChanged(saved);
+  return saved;
+}
+function regenerateApiKey() {
+  const current = loadSettings();
+  const saved = saveSettings({ ...current, apiKey: (0, import_crypto3.randomUUID)() });
+  notifySettingsChanged(saved);
+  return saved;
+}
+var fs2, path2, import_crypto3, listeners;
+var init_settings = __esm({
+  "src/main/server/settings.ts"() {
+    "use strict";
+    fs2 = __toESM(require("fs"));
+    path2 = __toESM(require("path"));
+    import_crypto3 = require("crypto");
+    init_types();
+    init_storage();
+    listeners = [];
+  }
+});
+
+// src/main/browser/captureScript.ts
+var CAPTURE_SCRIPT_SOURCE;
+var init_captureScript = __esm({
+  "src/main/browser/captureScript.ts"() {
+    "use strict";
+    CAPTURE_SCRIPT_SOURCE = `
+(function () {
+  if (window.__mf) return;
+
+  function isDynamicish(str) {
+    if (!str) return true;
+    // typische generierte IDs/Klassen: lange Hex-/Zufallssegmente, uuid-artig, emotion/styled css-xxxx
+    if (/^[0-9a-f]{8,}$/i.test(str)) return true;
+    if (/[0-9a-f]{8}-[0-9a-f]{4}/i.test(str)) return true;
+    if (/^(css|sc|jsx|ember|svelte|ng)-[a-z0-9]+$/i.test(str)) return true;
+    if (/^[a-z]+_[0-9a-z]{6,}$/i.test(str)) return true;
+    if (/\\d{5,}/.test(str)) return true;
+    return false;
+  }
+
+  function visibleText(el) {
+    var t = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+    if (!t && el.getAttribute) {
+      t = el.getAttribute('aria-label') || el.getAttribute('title') || '';
+    }
+    return t.slice(0, 120);
+  }
+
+  function isVisible(el) {
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function cssEscapeIdent(s) {
+    if (window.CSS && CSS.escape) return CSS.escape(s);
+    return s.replace(/[^a-zA-Z0-9_-]/g, '\\\\$&');
+  }
+
+  function buildCssPath(el) {
+    var parts = [];
+    var node = el;
+    var depth = 0;
+    while (node && node.nodeType === 1 && depth < 6) {
+      var part = node.tagName.toLowerCase();
+      var stableClasses = [];
+      if (node.classList) {
+        for (var i = 0; i < node.classList.length; i++) {
+          var c = node.classList[i];
+          if (!isDynamicish(c) && c.length < 40) stableClasses.push(c);
+          if (stableClasses.length >= 2) break;
+        }
+      }
+      for (var j = 0; j < stableClasses.length; j++) {
+        part += '.' + cssEscapeIdent(stableClasses[j]);
+      }
+      // Eindeutigkeit unter Geschwistern herstellen
+      var parent = node.parentElement;
+      if (parent) {
+        var sameTag = [];
+        for (var k = 0; k < parent.children.length; k++) {
+          if (parent.children[k].tagName === node.tagName) sameTag.push(parent.children[k]);
+        }
+        if (sameTag.length > 1) {
+          var idx = sameTag.indexOf(node) + 1;
+          part += ':nth-of-type(' + idx + ')';
+        }
+      }
+      parts.unshift(part);
+      // Abbruch, wenn ein Vorfahre eine stabile ID hat
+      if (parent && parent.id && !isDynamicish(parent.id)) {
+        parts.unshift('#' + cssEscapeIdent(parent.id));
+        break;
+      }
+      node = parent;
+      depth++;
+    }
+    return parts.join(' > ');
+  }
+
+  function buildXPath(el) {
+    var parts = [];
+    var node = el;
+    var depth = 0;
+    while (node && node.nodeType === 1 && depth < 8) {
+      var part = node.tagName.toLowerCase();
+      if (node.id && !isDynamicish(node.id)) {
+        parts.unshift('//' + part + '[@id="' + node.id + '"]');
+        return parts.join('/');
+      }
+      var parent = node.parentElement;
+      if (parent) {
+        var idx = 1;
+        for (var sib = node.previousElementSibling; sib; sib = sib.previousElementSibling) {
+          if (sib.tagName === node.tagName) idx++;
+        }
+        part += '[' + idx + ']';
+      }
+      parts.unshift(part);
+      node = parent;
+      depth++;
+    }
+    return '/' + parts.join('/');
+  }
+
+  function findLabelText(el) {
+    // aria-label
+    var al = el.getAttribute && el.getAttribute('aria-label');
+    if (al) return al.slice(0, 80);
+    // verkn\xFCpftes label[for]
+    if (el.id) {
+      try {
+        var lbl = document.querySelector('label[for="' + cssEscapeIdent(el.id) + '"]');
+        if (lbl) return visibleText(lbl).slice(0, 80);
+      } catch (e) {}
+    }
+    // umschlie\xDFendes label
+    var p = el.parentElement;
+    var depth = 0;
+    while (p && depth < 4) {
+      if (p.tagName === 'LABEL') return visibleText(p).slice(0, 80);
+      p = p.parentElement;
+      depth++;
+    }
+    return '';
+  }
+
+  function roleOf(el) {
+    var explicit = el.getAttribute && el.getAttribute('role');
+    if (explicit) return explicit;
+    var map = {
+      BUTTON: 'button', A: 'link', SELECT: 'combobox', TEXTAREA: 'textbox',
+      INPUT: null, H1: 'heading', H2: 'heading', H3: 'heading', IMG: 'img'
+    };
+    var r = map[el.tagName];
+    if (el.tagName === 'INPUT') {
+      var t = (el.getAttribute('type') || 'text').toLowerCase();
+      if (t === 'button' || t === 'submit') return 'button';
+      if (t === 'checkbox') return 'checkbox';
+      if (t === 'radio') return 'radio';
+      return 'textbox';
+    }
+    return r || null;
+  }
+
+  function buildRef(el) {
+    if (!el || el.nodeType !== 1) return null;
+    var strategies = [];
+    var tag = el.tagName;
+    var text = visibleText(el);
+
+    // data-testid & Co.
+    var testAttrs = ['data-testid', 'data-test', 'data-cy', 'data-qa', 'data-test-id'];
+    for (var i = 0; i < testAttrs.length; i++) {
+      var v = el.getAttribute && el.getAttribute(testAttrs[i]);
+      if (v) {
+        strategies.push({ kind: 'testId', value: v, score: 95 });
+        break;
+      }
+    }
+
+    // id
+    if (el.id && !isDynamicish(el.id)) {
+      strategies.push({ kind: 'id', value: el.id, score: 90 });
+    }
+
+    // name
+    var nm = el.getAttribute && el.getAttribute('name');
+    if (nm) strategies.push({ kind: 'name', value: nm, score: 82 });
+
+    // cssClasses: tag + stabile Klassen \u2014 sprachunabh\xE4ngig (keine sichtbaren
+    // Texte!) und robust gegen\xFCber Layout-Verschiebungen (keine Positionen).
+    if (el.classList) {
+      var cls = [];
+      for (var ci = 0; ci < el.classList.length; ci++) {
+        var cn = el.classList[ci];
+        if (!isDynamicish(cn) && cn.length < 40) cls.push(cn);
+        if (cls.length >= 3) break;
+      }
+      if (cls.length > 0) {
+        var sel = tag.toLowerCase();
+        for (var cj = 0; cj < cls.length; cj++) sel += '.' + cssEscapeIdent(cls[cj]);
+        strategies.push({ kind: 'cssClasses', value: sel, score: 75 });
+      }
+    }
+
+    // placeholder
+    var ph = el.getAttribute && el.getAttribute('placeholder');
+    if (ph) strategies.push({ kind: 'placeholder', value: ph, score: 72 });
+
+    // label
+    var lt = findLabelText(el);
+    if (lt) strategies.push({ kind: 'label', value: lt, score: 70 });
+
+    // text (f\xFCr klickbare Elemente)
+    if (text && (tag === 'BUTTON' || tag === 'A' || roleOf(el) === 'button' || tag === 'SUMMARY' || tag === 'SPAN' || tag === 'DIV')) {
+      if (text.length <= 60) {
+        strategies.push({ kind: 'text', value: text, score: tag === 'SPAN' || tag === 'DIV' ? 45 : 62 });
+      }
+    }
+
+    // role + name kombiniert (als json)
+    var role = roleOf(el);
+    if (role) {
+      var accName = el.getAttribute && (el.getAttribute('aria-label') || '') || text;
+      if (accName && accName.length <= 60) {
+        strategies.push({ kind: 'role', value: JSON.stringify({ role: role, name: accName }), score: 68 });
+      }
+    }
+
+    // css + xpath immer als Fallback
+    try { strategies.push({ kind: 'css', value: buildCssPath(el), score: 40 }); } catch (e) {}
+    try { strategies.push({ kind: 'xpath', value: buildXPath(el), score: 35 }); } catch (e) {}
+
+    // Koordinaten als allerletzter Ausweg
+    var rect = el.getBoundingClientRect();
+    strategies.push({
+      kind: 'coords',
+      value: JSON.stringify({
+        x: Math.round(rect.left + rect.width / 2),
+        y: Math.round(rect.top + rect.height / 2),
+        vw: window.innerWidth,
+        vh: window.innerHeight
+      }),
+      score: 10
+    });
+
+    // Sortieren absteigend nach score
+    strategies.sort(function (a, b) { return b.score - a.score; });
+
+    return {
+      strategies: strategies,
+      tagName: tag,
+      textSnippet: text.slice(0, 60),
+      label: (tag === 'BUTTON' ? 'Button' : tag === 'INPUT' ? 'Eingabefeld' : tag === 'SELECT' ? 'Dropdown' : tag === 'TEXTAREA' ? 'Textfeld' : tag) + (text ? ' "' + text.slice(0, 40) + '"' : ''),
+      frameChain: describeFrameChain()
+    };
+  }
+
+  function describeFrameChain() {
+    // Index dieses Frames im Parent, zur sp\xE4teren Wiederfindung
+    try {
+      if (window === window.top) return [];
+      var chain = [];
+      var w = window;
+      while (w !== w.top) {
+        var frames = w.parent.frames;
+        var idx = -1;
+        for (var i = 0; i < frames.length; i++) {
+          if (frames[i] === w) { idx = i; break; }
+        }
+        var url = '';
+        try { url = w.location.href; } catch (e) {}
+        chain.unshift({ index: idx, url: url });
+        w = w.parent;
+      }
+      return chain;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  window.__mf = {
+    buildRef: buildRef,
+    visibleText: visibleText,
+    isVisible: isVisible,
+    frameChain: describeFrameChain,
+    version: 1
+  };
+})();
+`;
+  }
+});
+
+// src/main/browser/sessionManager.ts
+function sessionKey(siteId, loginId) {
+  return `${siteId}:${loginId}`;
+}
+function siteIdFromKey(key) {
+  const index = key.indexOf(":");
+  return index >= 0 ? key.slice(0, index) : key;
+}
+function clearProfileLocks(profileDir) {
+  try {
+    const fs6 = require("fs");
+    const path6 = require("path");
+    for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+      for (const base of [profileDir, path6.join(profileDir, "Default")]) {
+        const p = path6.join(base, name);
+        try {
+          if (fs6.existsSync(p)) fs6.rmSync(p, { force: true });
+        } catch {
+        }
+      }
+    }
+  } catch {
+  }
+}
+function isBlankPage(page) {
+  try {
+    const url = page.url();
+    return url === "about:blank" || url.startsWith("chrome://newtab") || url.startsWith("chrome://new-tab-page");
+  } catch {
+    return false;
+  }
+}
+function setContextInitHook(hook) {
+  contextInitHook = hook;
+}
+var import_playwright_core, LEGACY_FALLBACK_LOGIN, STEALTH_ARGS, SESSION_DATA_CACHE_MS, contextInitHook, SessionManager, sessionManager;
+var init_sessionManager = __esm({
+  "src/main/browser/sessionManager.ts"() {
+    "use strict";
+    import_playwright_core = require("playwright-core");
+    init_storage();
+    init_settings();
+    init_captureScript();
+    LEGACY_FALLBACK_LOGIN = "legacy-flat-profile";
+    STEALTH_ARGS = [
+      "--disable-blink-features=AutomationControlled",
+      "--disable-features=AutomationControlled",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--start-maximized"
+    ];
+    SESSION_DATA_CACHE_MS = 5 * 6e4;
+    contextInitHook = null;
+    SessionManager = class {
+      sessions = /* @__PURE__ */ new Map();
+      launching = /* @__PURE__ */ new Map();
+      /**
+       * Löst den gewünschten Login auf. Gespeicherte Sites erhalten bei Bedarf
+       * automatisch ihren Standard-Login. Alte Low-Level-Tests ohne Site-Datensatz
+       * fallen auf das frühere flache Profil zurück, damit die Engine-Kompatibilität
+       * erhalten bleibt.
+       */
+      resolveProfile(siteId, loginId) {
+        if (loginId) {
+          const explicit = storage.resolveLogin(siteId, loginId);
+          if (!explicit) throw new Error(`Login nicht gefunden oder passt nicht zur Seite: ${loginId}`);
+          return { loginId: explicit.id, profileDir: storage.loginProfileDir(explicit) };
+        }
+        const fallback = storage.resolveLogin(siteId);
+        if (fallback) {
+          return { loginId: fallback.id, profileDir: storage.loginProfileDir(fallback) };
+        }
+        return { loginId: LEGACY_FALLBACK_LOGIN, profileDir: storage.profileDir(siteId) };
+      }
+      keyFor(siteId, loginId) {
+        return sessionKey(siteId, this.resolveProfile(siteId, loginId).loginId);
+      }
+      isOpen(siteId, loginId) {
+        return this.sessions.has(this.keyFor(siteId, loginId));
+      }
+      /** Für Statusanzeigen: IDs aller gerade offenen Login-Kontexte dieser Seite. */
+      openLoginIds(siteId) {
+        return [...this.sessions.values()].filter((session) => session.siteId === siteId).map((session) => session.loginId);
+      }
+      /**
+       * Öffnet (oder gibt zurück) den persistenten Browser-Kontext eines Logins —
+       * für sichtbare Interaktionen (Login, Recorder, Picker). Ein evtl. laufender
+       * unsichtbarer Kontext wird dafür sauber geschlossen und sichtbar neu gestartet.
+       */
+      async getContext(siteId, loginId) {
+        return this.ensureContext(siteId, { forceVisible: true }, loginId);
+      }
+      /**
+       * Zentrale Kontext-Beschaffung.
+       * forceVisible   = sichtbarer Browser zwingend (Login/Recorder/Picker)
+       * headlessOverride = pro-Lauf-Überschreibung der globalen Headless-Einstellung
+       * forceHeadless  = unsichtbar erzwingen, egal was die Einstellung sagt
+       *                  (reine Datenlese-Zugriffe, die kein Fenster aufpoppen dürfen)
+       *
+       * Sichtbarkeit gewinnt immer: Ein sichtbarer Kontext wird für alle Zwecke
+       * wiederverwendet; ein unsichtbarer wird geschlossen und sichtbar neu
+       * gestartet, sobald Sichtbarkeit gewünscht ist.
+       */
+      async ensureContext(siteId, mode, loginId) {
+        const profile = this.resolveProfile(siteId, loginId);
+        const key = sessionKey(siteId, profile.loginId);
+        const wantVisible = mode.forceVisible === true ? true : mode.forceHeadless === true ? false : (mode.headlessOverride ?? loadSettings().headless) === false;
+        const existing = this.sessions.get(key);
+        if (existing) {
+          if (wantVisible && existing.headless) {
+            await this.close(siteId, profile.loginId);
+          } else {
+            return existing.context;
+          }
+        }
+        const pending = this.launching.get(key);
+        if (pending) return (await pending).context;
+        const headless = !wantVisible;
+        const launchPromise = this.launch(siteId, profile, headless);
+        this.launching.set(key, launchPromise);
+        try {
+          const session = await launchPromise;
+          return session.context;
+        } finally {
+          this.launching.delete(key);
+        }
+      }
+      async launch(siteId, profile, headless) {
+        const profileDir = profile.profileDir;
+        const doLaunch = () => import_playwright_core.chromium.launchPersistentContext(profileDir, {
+          channel: "chrome",
+          // echtes installiertes Chrome verwenden
+          headless,
+          // Sichtbar: Fenstergröße statt festem Viewport (viewport: null).
+          // Headless: kein Fenster vorhanden — deterministischer Viewport nötig,
+          // damit Layout und Koordinaten-Fallbacks reproduzierbar bleiben.
+          viewport: headless ? { width: 1600, height: 1e3 } : null,
+          ignoreDefaultArgs: ["--enable-automation"],
+          args: STEALTH_ARGS,
+          acceptDownloads: true,
+          timeout: 2e4
+        });
+        let context;
+        try {
+          context = await doLaunch();
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (/singleton|lock|in use|timeout/i.test(message)) {
+            clearProfileLocks(profileDir);
+            context = await doLaunch();
+          } else {
+            throw err;
+          }
+        }
+        await context.addInitScript(CAPTURE_SCRIPT_SOURCE);
+        if (contextInitHook) {
+          await contextInitHook(context, siteId, profile.loginId).catch(
+            (err) => console.error("contextInitHook Fehler:", err)
+          );
+        }
+        const key = sessionKey(siteId, profile.loginId);
+        const session = { siteId, loginId: profile.loginId, key, context, pages: /* @__PURE__ */ new Set(), headless };
+        this.sessions.set(key, session);
+        const trackPage = (page) => {
+          session.pages.add(page);
+          page.on("close", () => session.pages.delete(page));
+        };
+        for (const page of context.pages()) trackPage(page);
+        context.on("page", trackPage);
+        context.on("close", () => {
+          if (this.sessions.get(key) === session) this.sessions.delete(key);
+        });
+        return session;
+      }
+      /** Gibt eine nutzbare Page zurück: bevorzugt einen leeren Tab, sonst die zuletzt offene */
+      async getPage(siteId, loginId) {
+        const context = await this.getContext(siteId, loginId);
+        const session = this.sessions.get(this.keyFor(siteId, loginId));
+        const open = [...session.pages].filter((p) => !p.isClosed());
+        if (open.length > 0) {
+          const blank = open.find((p) => isBlankPage(p));
+          const page = blank ?? open[open.length - 1];
+          await page.bringToFront().catch(() => void 0);
+          return page;
+        }
+        return context.newPage();
+      }
+      /**
+       * Neue, dedizierte Page für einen Run – stört den Nutzer-Tab nicht.
+       * Einzigartig am Run-Pfad: Hier greift der Headless-Modus, sofern in den
+       * Einstellungen aktiviert und der Browser nicht bereits läuft.
+       * headlessOverride überschreibt die globale Einstellung pro Lauf.
+       */
+      async newPage(siteId, loginId, opts) {
+        const context = await this.ensureContext(siteId, { headlessOverride: opts?.headlessOverride }, loginId);
+        const key = this.keyFor(siteId, loginId);
+        const session = this.sessions.get(key);
+        if (session) {
+          const open = [...session.pages].filter((p) => !p.isClosed());
+          if (open.length > 1) {
+            const blank = open.find((p) => isBlankPage(p));
+            if (blank) return blank;
+          }
+        }
+        try {
+          return await context.newPage();
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (/new tab|closed|crash|target/i.test(message)) {
+            this.sessions.delete(key);
+            const fresh = await this.ensureContext(siteId, { headlessOverride: opts?.headlessOverride }, loginId);
+            return fresh.newPage();
+          }
+          throw err;
+        }
+      }
+      async close(siteId, loginId) {
+        const key = this.keyFor(siteId, loginId);
+        const session = this.sessions.get(key);
+        if (session) {
+          await session.context.close().catch(() => void 0);
+          this.sessions.delete(key);
+        }
+      }
+      /** Schließt alle Login-Kontexte einer Seite (z. B. vor dem Löschen). */
+      async closeAllForSite(siteId) {
+        const keys = [...this.sessions.keys()].filter((key) => siteIdFromKey(key) === siteId);
+        for (const key of keys) {
+          const session = this.sessions.get(key);
+          if (session) await this.close(session.siteId, session.loginId);
+        }
+      }
+      async closeAll() {
+        const sessions = [...this.sessions.values()];
+        for (const session of sessions) {
+          await this.close(session.siteId, session.loginId);
+        }
+      }
+      // -------------------------------------------------------------------------
+      // Session-Daten lesen (Cookies + localStorage) — Grundlage der apiRequest-
+      // Schritte und der Session-Daten-Anzeige. Läuft ohne sichtbares Fenster:
+      // Ist kein Kontext offen, wird ein unsichtbarer nur für die Lesezeit
+      // gestartet und danach wieder geschlossen. Ergebnisse werden 5 Minuten
+      // gecacht, damit Serienläufe das Profil nicht pro Request neu booten.
+      // -------------------------------------------------------------------------
+      sessionDataCache = /* @__PURE__ */ new Map();
+      sessionDataPending = /* @__PURE__ */ new Map();
+      /**
+       * Liest Cookies und localStorage des Profils eines Logins.
+       * Nutzt einen bereits offenen Kontext (jeden Modus) oder startet kurzzeitig
+       * einen unsichtbaren. Wirft bei harten Fehlern (Profil startet nicht,
+       * Seite nicht erreichbar) — Aufrufer entscheiden über die Darstellung.
+       */
+      async readSessionData(siteId, loginId, baseUrl) {
+        const profile = this.resolveProfile(siteId, loginId);
+        const key = sessionKey(siteId, profile.loginId);
+        const cached = this.sessionDataCache.get(key);
+        if (cached && Date.now() - cached.at < SESSION_DATA_CACHE_MS) return cached.data;
+        const pending = this.sessionDataPending.get(key);
+        if (pending) return pending;
+        const readPromise = this.readSessionDataUncached(siteId, profile, baseUrl);
+        this.sessionDataPending.set(key, readPromise);
+        try {
+          const data = await readPromise;
+          this.sessionDataCache.set(key, { at: Date.now(), data });
+          return data;
+        } finally {
+          this.sessionDataPending.delete(key);
+        }
+      }
+      /** Cache-Eintrag verwerfen (z. B. nach einem frischen Login). */
+      invalidateSessionData(siteId, loginId) {
+        try {
+          this.sessionDataCache.delete(this.keyFor(siteId, loginId));
+        } catch {
+        }
+      }
+      async readSessionDataUncached(siteId, profile, baseUrl) {
+        const key = sessionKey(siteId, profile.loginId);
+        const alreadyOpen = this.sessions.has(key) || this.launching.has(key);
+        const context = await this.ensureContext(siteId, { forceHeadless: true }, profile.loginId);
+        const snapshot = { cookies: [], localStorage: [] };
+        const cookies = await context.cookies(baseUrl);
+        snapshot.cookies = cookies.map((cookie) => ({
+          name: cookie.name,
+          value: cookie.value,
+          domain: cookie.domain,
+          expires: cookie.expires
+        }));
+        let page = null;
+        try {
+          page = await context.newPage();
+          await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 2e4 });
+          snapshot.localStorage = await page.evaluate(() => {
+            const entries = [];
+            for (let i = 0; i < localStorage.length; i++) {
+              const key2 = localStorage.key(i);
+              if (key2 !== null) entries.push({ key: key2, value: localStorage.getItem(key2) ?? "" });
+            }
+            return entries;
+          });
+        } finally {
+          if (page) await page.close().catch(() => void 0);
+          if (!alreadyOpen) {
+            const session = this.sessions.get(key);
+            const busyPages = session ? [...session.pages].filter((p) => !p.isClosed() && !isBlankPage(p)).length : 0;
+            if (busyPages === 0) {
+              await this.close(siteId, profile.loginId).catch(() => void 0);
+            }
+          }
+        }
+        return snapshot;
+      }
+      /**
+       * Heuristik: gilt die Session als eingeloggt?
+       * WICHTIG: Darf niemals den Browser starten (Seiteneffekt!) — wenn der
+       * Kontext nicht läuft, wird nur das Profil-Verzeichnis auf eine
+       * Cookie-Datenbank geprüft. Das ist keine Garantie, aber ein Indikator.
+       */
+      async hasSessionCookies(siteId, baseUrl, loginId) {
+        try {
+          const profile = this.resolveProfile(siteId, loginId);
+          const session = this.sessions.get(sessionKey(siteId, profile.loginId));
+          if (session) {
+            const cookies = await session.context.cookies(baseUrl);
+            return cookies.length > 0;
+          }
+          const fs6 = await import("fs");
+          const path6 = await import("path");
+          const candidates = [
+            path6.join(profile.profileDir, "Default", "Network", "Cookies"),
+            path6.join(profile.profileDir, "Default", "Cookies")
+          ];
+          return candidates.some((p) => {
+            try {
+              return fs6.existsSync(p) && fs6.statSync(p).size > 4096;
+            } catch {
+              return false;
+            }
+          });
+        } catch {
+          return false;
+        }
+      }
+    };
+    sessionManager = new SessionManager();
+  }
+});
+
+// src/main/browser/recorderScript.ts
+var RECORDER_SCRIPT_SOURCE, PICKER_SCRIPT_SOURCE;
+var init_recorderScript = __esm({
+  "src/main/browser/recorderScript.ts"() {
+    "use strict";
+    RECORDER_SCRIPT_SOURCE = `
+(function () {
+  if (window.__mfRecorderActive) return;
+  window.__mfRecorderActive = true;
+
+  function send(payload) {
+    try {
+      if (window.__mfSend) {
+        window.__mfSend(JSON.stringify(payload));
+      }
+    } catch (e) {}
+  }
+
+  function interactiveTarget(el) {
+    var node = el;
+    var depth = 0;
+    while (node && node.nodeType === 1 && depth < 5) {
+      var tag = node.tagName;
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'SUMMARY' || tag === 'LABEL') {
+        return node;
+      }
+      var role = node.getAttribute && node.getAttribute('role');
+      if (role === 'button' || role === 'link' || role === 'option' || role === 'menuitem' || role === 'tab' || role === 'checkbox' || role === 'combobox') {
+        return node;
+      }
+      node = node.parentElement;
+      depth++;
+    }
+    return el;
+  }
+
+  function basePayload(el) {
+    return {
+      ref: window.__mf ? window.__mf.buildRef(el) : null,
+      frameChain: window.__mf ? window.__mf.frameChain() : [],
+      url: location.href
+    };
+  }
+
+  // --- Klicks -------------------------------------------------------------
+  document.addEventListener('click', function (ev) {
+    if (!ev.isTrusted) return;
+    var el = interactiveTarget(ev.target);
+    if (!el) return;
+    var tag = el.tagName;
+    // Texteingaben: Klick nicht als Schritt n\xF6tig, aber f\xFCr Kontext trotzdem senden;
+    // die Nachbearbeitung r\xE4umt auf.
+    var p = basePayload(el);
+    p.kind = 'click';
+    send(p);
+  }, true);
+
+  // --- Texteingaben (debounced) -------------------------------------------
+  var inputTimers = new WeakMap();
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+    var type = (el.getAttribute('type') || 'text').toLowerCase();
+    if (el.tagName === 'INPUT' && ['checkbox', 'radio', 'file', 'button', 'submit', 'hidden', 'password'].indexOf(type) >= 0) return;
+    var existing = inputTimers.get(el);
+    if (existing) clearTimeout(existing);
+    inputTimers.set(el, setTimeout(function () {
+      var p = basePayload(el);
+      p.kind = 'type';
+      p.value = el.value;
+      send(p);
+    }, 900));
+  }, true);
+
+  // --- Selects, Checkboxen, Dateien ----------------------------------------
+  document.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el || el.tagName !== 'SELECT' && el.tagName !== 'INPUT') return;
+    if (el.tagName === 'SELECT') {
+      var opt = el.options[el.selectedIndex];
+      var p = basePayload(el);
+      p.kind = 'select';
+      p.value = opt ? (opt.label || opt.textContent || opt.value) : el.value;
+      send(p);
+      return;
+    }
+    var type = (el.getAttribute('type') || '').toLowerCase();
+    if (type === 'file') {
+      var pf = basePayload(el);
+      pf.kind = 'upload';
+      send(pf);
+      return;
+    }
+    if (type === 'checkbox' || type === 'radio') {
+      var pc = basePayload(el);
+      pc.kind = 'check';
+      pc.value = el.checked ? 'true' : 'false';
+      send(pc);
+    }
+  }, true);
+
+  // --- Enter/Tab-Tasten -----------------------------------------------------
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter') return;
+    var el = ev.target;
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+    var p = basePayload(el);
+    p.kind = 'press';
+    p.key = 'Enter';
+    send(p);
+  }, true);
+})();
+`;
+    PICKER_SCRIPT_SOURCE = `
+(function () {
+  if (window.__mfPickerActive) return 'already-active';
+  window.__mfPickerActive = true;
+
+  var highlight = document.createElement('div');
+  highlight.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #ff4081;background:rgba(255,64,129,0.12);transition:all 60ms;display:none;';
+  document.documentElement.appendChild(highlight);
+
+  var banner = document.createElement('div');
+  banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#1a1a2e;color:#fff;padding:8px 14px;font:13px sans-serif;text-align:center;pointer-events:none;';
+  banner.textContent = 'MultiPublish Picker: Klicke auf das gew\xFCnschte Element (ESC = Abbrechen)';
+  document.documentElement.appendChild(banner);
+
+  var current = null;
+
+  function onMove(ev) {
+    var el = document.elementFromPoint(ev.clientX, ev.clientY);
+    if (!el || el === highlight || el === banner) return;
+    current = el;
+    var r = el.getBoundingClientRect();
+    highlight.style.display = 'block';
+    highlight.style.left = r.left + 'px';
+    highlight.style.top = r.top + 'px';
+    highlight.style.width = r.width + 'px';
+    highlight.style.height = r.height + 'px';
+  }
+
+  function cleanup() {
+    document.removeEventListener('mousemove', onMove, true);
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('keydown', onKey, true);
+    highlight.remove();
+    banner.remove();
+    window.__mfPickerActive = false;
+  }
+
+  function onClick(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    ev.stopImmediatePropagation();
+    var el = current || ev.target;
+    var ref = window.__mf ? window.__mf.buildRef(el) : null;
+    cleanup();
+    try {
+      if (window.__mfPick) {
+        window.__mfPick(JSON.stringify({ ref: ref, url: location.href }));
+      }
+    } catch (e) {}
+  }
+
+  function onKey(ev) {
+    if (ev.key === 'Escape') {
+      cleanup();
+      try {
+        if (window.__mfPick) window.__mfPick(JSON.stringify({ cancelled: true }));
+      } catch (e) {}
+    }
+  }
+
+  document.addEventListener('mousemove', onMove, true);
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('keydown', onKey, true);
+  return 'active';
+})();
+`;
+  }
+});
+
+// src/main/browser/browserController.ts
+function controllerKey(siteId, loginId) {
+  if (loginId) return `${siteId}:${loginId}`;
+  const resolved = storage.resolveLogin(siteId);
+  return `${siteId}:${resolved?.id ?? LEGACY_FALLBACK_LOGIN2}`;
+}
+function parsePayload(raw) {
+  try {
+    if (typeof raw === "string") return JSON.parse(raw);
+    if (raw && typeof raw === "object") return raw;
+  } catch {
+  }
+  return null;
+}
+function isExpectedOrigin(siteId, frameUrl) {
+  if (!frameUrl) return true;
+  try {
+    const site = storage.getSite(siteId);
+    if (!site) return true;
+    const baseHost = new URL(site.baseUrl).hostname.replace(/^www\./, "");
+    const frameHost = new URL(frameUrl).hostname.replace(/^www\./, "");
+    return frameHost === baseHost || frameHost.endsWith("." + baseHost) || frameUrl.startsWith("about:") || frameUrl.startsWith("data:");
+  } catch {
+    return true;
+  }
+}
+async function registerBindings(context, siteId, loginId) {
+  if (bindingsRegistered.has(context)) return;
+  bindingsRegistered.add(context);
+  const key = `${siteId}:${loginId ?? LEGACY_FALLBACK_LOGIN2}`;
+  await context.exposeBinding("__mfSend", (source, raw) => {
+    const session = recorderSessions.get(key);
+    if (!session) return;
+    if (!isExpectedOrigin(siteId, source.frame?.url())) return;
+    const payload = parsePayload(raw);
+    if (!payload || !payload.kind) return;
+    const ev = {
+      kind: payload.kind,
+      target: payload.ref ?? void 0,
+      value: payload.value,
+      key: payload.key,
+      url: payload.url ?? source.page?.url(),
+      at: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    session.events.push(ev);
+    session.onEvent?.(ev);
+  }).catch((err) => console.error("exposeBinding __mfSend fehlgeschlagen:", err));
+  await context.exposeBinding("__mfPick", (_source, raw) => {
+    const session = pickerSessions.get(key);
+    if (!session) return;
+    clearTimeout(session.timer);
+    pickerSessions.delete(key);
+    const payload = parsePayload(raw);
+    if (!payload || payload.cancelled) {
+      session.resolve(null);
+      return;
+    }
+    session.resolve(payload.ref ?? null);
+  }).catch((err) => console.error("exposeBinding __mfPick fehlgeschlagen:", err));
+}
+async function startRecording(siteId, startUrl, onEvent, loginId) {
+  const key = controllerKey(siteId, loginId);
+  await stopRecordingInternal(siteId, false, loginId);
+  const page = await sessionManager.getPage(siteId, loginId);
+  const session = { siteId, events: [], listeners: [], onEvent };
+  recorderSessions.set(key, session);
+  const navHandlers = /* @__PURE__ */ new Map();
+  const trackNav = (p) => {
+    const frameHandler = (frame) => {
+      if (frame !== p.mainFrame()) return;
+      const s = recorderSessions.get(key);
+      if (!s || p.isClosed()) return;
+      const ev = { kind: "navigate", url: p.url(), at: (/* @__PURE__ */ new Date()).toISOString() };
+      s.events.push(ev);
+      s.onEvent?.(ev);
+    };
+    navHandlers.set(p, frameHandler);
+    p.on("framenavigated", frameHandler);
+  };
+  const context = page.context();
+  trackNav(page);
+  context.on("page", trackNav);
+  session.listeners.push(() => context.off("page", trackNav));
+  session.listeners.push(() => {
+    for (const [p, handler] of navHandlers) {
+      p.off("framenavigated", handler);
+    }
+    navHandlers.clear();
+  });
+  await context.addInitScript(RECORDER_SCRIPT_SOURCE).catch(() => void 0);
+  await page.evaluate(RECORDER_SCRIPT_SOURCE).catch(() => void 0);
+  for (const frame of page.frames()) {
+    if (frame !== page.mainFrame()) {
+      await frame.evaluate(CAPTURE_SCRIPT_SOURCE + "\n" + RECORDER_SCRIPT_SOURCE).catch(() => void 0);
+    }
+  }
+  if (startUrl && page.url() !== startUrl) {
+    await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch(() => void 0);
+  }
+  await page.bringToFront().catch(() => void 0);
+}
+async function stopRecordingInternal(siteId, cleanup, loginId) {
+  const key = controllerKey(siteId, loginId);
+  const session = recorderSessions.get(key);
+  if (!session) return [];
+  recorderSessions.delete(key);
+  for (const off of session.listeners) {
+    try {
+      off();
+    } catch {
+    }
+  }
+  if (cleanup) {
+    const pages = sessionManager.isOpen(siteId, loginId) ? [await sessionManager.getPage(siteId, loginId)] : [];
+    for (const p of pages) {
+      await p.evaluate("window.__mfRecorderActive = false").catch(() => void 0);
+    }
+  }
+  return postProcessEvents(session.events);
+}
+async function stopRecording(siteId, loginId) {
+  return stopRecordingInternal(siteId, true, loginId);
+}
+function postProcessEvents(events) {
+  const out = [];
+  const key = (t) => t ? `${t.tagName}|${t.textSnippet}|${t.strategies[0]?.value ?? ""}` : "";
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    const next = events[i + 1];
+    if (ev.kind === "click" && next && (next.kind === "type" || next.kind === "check" || next.kind === "select") && key(ev.target) === key(next.target) && ev.target && ["INPUT", "TEXTAREA", "SELECT"].includes(ev.target.tagName ?? "")) {
+      continue;
+    }
+    const prev = out[out.length - 1];
+    if (ev.kind === "click" && prev?.kind === "click" && key(prev.target) === key(ev.target) && new Date(ev.at).getTime() - new Date(prev.at).getTime() < 400) {
+      continue;
+    }
+    out.push(ev);
+  }
+  return out;
+}
+async function pickElement(siteId, url, loginId) {
+  const key = controllerKey(siteId, loginId);
+  const existing = pickerSessions.get(key);
+  if (existing) {
+    clearTimeout(existing.timer);
+    existing.resolve(null);
+    pickerSessions.delete(key);
+  }
+  const page = await sessionManager.getPage(siteId, loginId);
+  if (url && page.url() !== url) {
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch(() => void 0);
+    await page.waitForTimeout(600);
+  }
+  await page.bringToFront().catch(() => void 0);
+  return new Promise((resolve2) => {
+    const timer = setTimeout(() => {
+      pickerSessions.delete(key);
+      resolve2(null);
+    }, 18e4);
+    pickerSessions.set(key, { siteId, resolve: resolve2, timer });
+    const cancel = () => {
+      const sess = pickerSessions.get(key);
+      if (!sess) return;
+      clearTimeout(sess.timer);
+      pickerSessions.delete(key);
+      sess.resolve(null);
+    };
+    page.once("close", cancel);
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) cancel();
+    });
+    page.evaluate(PICKER_SCRIPT_SOURCE).catch(() => {
+      cancel();
+    });
+  });
+}
+var recorderSessions, pickerSessions, bindingsRegistered, LEGACY_FALLBACK_LOGIN2;
+var init_browserController = __esm({
+  "src/main/browser/browserController.ts"() {
+    "use strict";
+    init_sessionManager();
+    init_storage();
+    init_recorderScript();
+    init_captureScript();
+    recorderSessions = /* @__PURE__ */ new Map();
+    pickerSessions = /* @__PURE__ */ new Map();
+    bindingsRegistered = /* @__PURE__ */ new WeakSet();
+    LEGACY_FALLBACK_LOGIN2 = "legacy-flat-profile";
+  }
+});
+
+// src/shared/flowUtils.ts
+function apiRequestUsesDataset(step) {
+  const texts = [step.url];
+  if (step.bodyTemplate) texts.push(step.bodyTemplate);
+  if (step.headers) texts.push(...Object.values(step.headers));
+  return texts.some((text) => /\{\{\s*field\./.test(text));
+}
+function stepUsesDataset(step) {
+  switch (step.type) {
+    case "type":
+    case "select":
+    case "assertText":
+      return step.source.kind === "datasetField";
+    case "upload":
+      return step.source.kind !== "fixedFiles";
+    case "apiRequest":
+      return apiRequestUsesDataset(step);
+    default:
+      return false;
+  }
+}
+var init_flowUtils = __esm({
+  "src/shared/flowUtils.ts"() {
+    "use strict";
+  }
+});
+
+// src/main/browser/elementResolver.ts
+function locatorForStrategy(frame, s) {
+  try {
+    switch (s.kind) {
+      case "testId":
+        return frame.getByTestId(s.value);
+      case "id":
+        return frame.locator(`#${cssEscape(s.value)}`);
+      case "name":
+        return frame.locator(`[name="${escapeAttr(s.value)}"]`);
+      case "placeholder":
+        return frame.getByPlaceholder(s.value, { exact: true });
+      case "label":
+        return frame.getByLabel(s.value, { exact: false });
+      case "text":
+        return frame.getByText(s.value, { exact: true });
+      case "role": {
+        const parsed = JSON.parse(s.value);
+        return frame.getByRole(parsed.role, { name: parsed.name, exact: true });
+      }
+      case "css":
+      case "cssClasses":
+        return frame.locator(`css=${s.value}`);
+      case "xpath":
+        return frame.locator(`xpath=${s.value}`);
+      case "coords":
+        return null;
+    }
+  } catch {
+    return null;
+  }
+}
+function cssEscape(s) {
+  return s.replace(/[^a-zA-Z0-9_-]/g, (c) => "\\" + c);
+}
+function escapeAttr(s) {
+  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+async function validateHints(locator, ref) {
+  try {
+    if (ref.tagName) {
+      const tag = await locator.evaluate((el) => el.tagName).catch(() => null);
+      if (tag && tag !== ref.tagName) {
+        const flexible = ["SPAN", "DIV"];
+        if (!(flexible.includes(ref.tagName) && flexible.includes(String(tag)))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+async function tryStrategyInFrame(frame, ref, s, perStrategyTimeout) {
+  const loc = locatorForStrategy(frame, s);
+  if (!loc) return null;
+  try {
+    await loc.first().waitFor({ state: "attached", timeout: perStrategyTimeout });
+  } catch {
+    return null;
+  }
+  const count = await loc.count();
+  if (count === 0) return null;
+  let chosen = loc.first();
+  if (count > 1) {
+    for (let i = 0; i < Math.min(count, 10); i++) {
+      const cand = loc.nth(i);
+      if (await cand.isVisible().catch(() => false)) {
+        chosen = cand;
+        break;
+      }
+    }
+  }
+  if (!await validateHints(chosen, ref)) return null;
+  return { locator: chosen, strategy: s, frame, matchCount: count };
+}
+function orderFramesByChain(page, ref) {
+  const frames = page.frames();
+  const main2 = page.mainFrame();
+  const rest = frames.filter((f) => f !== main2);
+  const chain = ref.frameChain;
+  if (!chain || chain.length === 0) {
+    return [main2, ...rest];
+  }
+  let target = null;
+  try {
+    let current = main2;
+    for (const hop of chain) {
+      if (!current) break;
+      const kids = current.childFrames();
+      if (hop.index < 0 || hop.index >= kids.length) {
+        current = null;
+        break;
+      }
+      current = kids[hop.index];
+    }
+    target = current;
+  } catch {
+    target = null;
+  }
+  const ordered = [];
+  if (target && target !== main2) ordered.push(target);
+  ordered.push(main2);
+  for (const f of rest) {
+    if (f !== target) ordered.push(f);
+  }
+  return ordered;
+}
+async function resolveElement(page, ref, timeoutMs = 8e3) {
+  const sorted = [...ref.strategies].sort((a, b) => b.score - a.score);
+  const tried = [];
+  const frames = page.frames();
+  const perStrategyTimeout = Math.max(400, Math.floor(timeoutMs / Math.max(sorted.length, 1) / frames.length));
+  const deadline = Date.now() + timeoutMs;
+  const orderedFrames = orderFramesByChain(page, ref);
+  for (const frame of orderedFrames) {
+    for (const s of sorted) {
+      if (s.kind === "coords") continue;
+      if (Date.now() > deadline) break;
+      try {
+        const hit = await tryStrategyInFrame(frame, ref, s, Math.min(perStrategyTimeout, Math.max(300, deadline - Date.now())));
+        if (hit) return hit;
+        tried.push({ strategy: s });
+      } catch (err) {
+        tried.push({ strategy: s, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  }
+  throw new ElementNotFoundError(ref, tried);
+}
+async function clickByCoords(page, coordsValue) {
+  const c = JSON.parse(coordsValue);
+  let vp = page.viewportSize();
+  if (!vp) {
+    vp = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })).catch(() => ({ width: c.vw, height: c.vh }));
+  }
+  const scaleX = vp.width / c.vw;
+  const scaleY = vp.height / c.vh;
+  await page.mouse.click(Math.round(c.x * scaleX), Math.round(c.y * scaleY));
+}
+function coordsStrategy(ref) {
+  return ref.strategies.find((s) => s.kind === "coords");
+}
+var ElementNotFoundError;
+var init_elementResolver = __esm({
+  "src/main/browser/elementResolver.ts"() {
+    "use strict";
+    ElementNotFoundError = class extends Error {
+      constructor(ref, tried) {
+        super(
+          `Element nicht gefunden: ${ref.label ?? ref.tagName ?? "unbekannt"} (${tried.length} Strategien versucht)`
+        );
+        this.ref = ref;
+        this.tried = tried;
+      }
+    };
+  }
+});
+
+// src/main/browser/apiRequestStep.ts
+function getByJsonPath(data, path6) {
+  let current = data;
+  const segments = path6.split(".").filter((segment) => segment.length > 0);
+  for (const segment of segments) {
+    if (current === null || current === void 0) return void 0;
+    const match = /^([^[\]]+)((?:\[\d+\])*)$/.exec(segment);
+    if (!match) return void 0;
+    const [, key, indexPart] = match;
+    if (typeof current !== "object") return void 0;
+    current = current[key];
+    if (indexPart) {
+      for (const indexMatch of indexPart.matchAll(/\[(\d+)\]/g)) {
+        if (!Array.isArray(current)) return void 0;
+        current = current[Number(indexMatch[1])];
+      }
+    }
+  }
+  return current;
+}
+function datasetFieldValue(dataset, field) {
+  if (!dataset) throw new Error(DATASET_REQUIRED);
+  if (field === "tags") return dataset.tags.join(", ");
+  if (field.startsWith("custom:")) return dataset.customFields[field.slice(7)] ?? "";
+  return dataset[field] ?? "";
+}
+async function interpolateTemplate(template, accessor) {
+  const needsSession = /\{\{\s*(cookie|localStorage)\./.test(template);
+  const session = needsSession ? await accessor.getSessionData() : null;
+  return template.replace(/\{\{\s*([^{}\s]+)\s*\}\}/g, (_match, expr) => {
+    if (expr === "uuid") return (0, import_crypto4.randomUUID)();
+    if (expr === "unixtime") return String(Math.floor(Date.now() / 1e3));
+    if (expr === "unixtimeMinus90d") return String(Math.floor(Date.now() / 1e3) - 90 * 86400);
+    if (expr === "unixtimeTodayUtc") return String(Math.floor(Date.now() / 864e5) * 86400);
+    const dot = expr.indexOf(".");
+    const prefix = dot > 0 ? expr.slice(0, dot) : "";
+    const name = dot > 0 ? expr.slice(dot + 1) : "";
+    if (prefix === "cookie") {
+      const value = session?.cookies[name];
+      if (value === void 0) throw new Error(`Cookie \u201E${name}\u201C nicht im Browser-Profil gefunden`);
+      return value;
+    }
+    if (prefix === "localStorage") {
+      const value = session?.localStorage[name];
+      if (value === void 0) throw new Error(`localStorage-Schl\xFCssel \u201E${name}\u201C nicht im Browser-Profil gefunden`);
+      return value;
+    }
+    if (prefix === "field") {
+      return datasetFieldValue(accessor.dataset, name);
+    }
+    if (prefix === "var") {
+      const value = accessor.vars[name];
+      if (value === void 0) throw new Error(`Lauf-Variable \u201E${name}\u201C nicht gefunden \u2014 wird sie vorher per extract gelegt?`);
+      return value;
+    }
+    throw new Error(`Unbekannter Platzhalter \u201E{{${expr}}}\u201C`);
+  });
+}
+function apiRequestNeedsSession(step) {
+  const texts = [step.url, step.bodyTemplate ?? "", ...Object.values(step.headers ?? {})];
+  return texts.some((text) => /\{\{\s*(cookie|localStorage)\./.test(text));
+}
+function looksBlocked(raw) {
+  if (raw.status === 403 || raw.status === 503) return true;
+  return /text\/html/i.test(raw.contentType) && raw.bodyText.trimStart().startsWith("<");
+}
+async function directFetch(url, method, headers, body, cookieHeader, userAgent) {
+  const finalHeaders = {
+    "user-agent": userAgent,
+    ...headers
+  };
+  if (cookieHeader && !Object.keys(finalHeaders).some((key) => key.toLowerCase() === "cookie")) {
+    finalHeaders["cookie"] = cookieHeader;
+  }
+  const response = await fetch(url, {
+    method,
+    headers: finalHeaders,
+    body: method === "POST" ? body ?? "" : void 0,
+    redirect: "follow"
+  });
+  return {
+    status: response.status,
+    contentType: response.headers.get("content-type") ?? "",
+    bodyText: await response.text()
+  };
+}
+async function browserFetch(page, url, method, headers, body) {
+  const targetOrigin = new URL(url).origin;
+  if (!page.url().startsWith(targetOrigin)) {
+    await page.goto(targetOrigin, { waitUntil: "domcontentloaded", timeout: 2e4 });
+    await page.waitForTimeout(1500);
+  }
+  return page.evaluate(
+    async (args) => {
+      const response = await fetch(args.url, {
+        method: args.method,
+        headers: args.headers,
+        body: args.method === "POST" ? args.body ?? "" : void 0,
+        credentials: "include"
+      });
+      return {
+        status: response.status,
+        contentType: response.headers.get("content-type") ?? "",
+        bodyText: await response.text()
+      };
+    },
+    { url, method, headers, body: body ?? "" }
+  );
+}
+async function executeApiRequestStep(step, accessor, siteId, loginId) {
+  const url = await interpolateTemplate(step.url, accessor);
+  const headers = {};
+  for (const [key, value] of Object.entries(step.headers ?? {})) {
+    headers[key] = await interpolateTemplate(value, accessor);
+  }
+  const body = step.bodyTemplate !== void 0 && step.bodyTemplate !== "" ? await interpolateTemplate(step.bodyTemplate, accessor) : step.method === "POST" ? "{}" : void 0;
+  let cookieHeader;
+  if (apiRequestNeedsSession(step)) {
+    const session = await accessor.getSessionData();
+    cookieHeader = Object.entries(session.cookies).map(([name, value]) => `${name}=${value}`).join("; ");
+  }
+  let raw;
+  let mode = "direct";
+  let directError = null;
+  try {
+    raw = await directFetch(url, step.method, headers, body, cookieHeader, BROWSER_LIKE_UA);
+  } catch (err) {
+    directError = err instanceof Error ? err.message : String(err);
+    raw = { status: 0, contentType: "", bodyText: "" };
+  }
+  if (directError || looksBlocked(raw)) {
+    try {
+      const page = await accessor.getFallbackPage();
+      const browserRaw = await browserFetch(page, url, step.method, headers, body);
+      if (!looksBlocked(browserRaw) || directError) {
+        raw = browserRaw;
+        mode = "browser";
+      }
+    } catch (fallbackErr) {
+      if (directError) {
+        throw new Error(
+          `Netzwerkfehler: ${directError} \u2014 Browser-Fallback ebenfalls fehlgeschlagen: ${fallbackErr instanceof Error ? fallbackErr.message : fallbackErr}`
+        );
+      }
+    }
+  }
+  if (raw.status === 0) {
+    throw new Error(directError ?? "Keine Antwort erhalten");
+  }
+  let json = null;
+  let parseError = false;
+  try {
+    json = JSON.parse(raw.bodyText);
+  } catch {
+    parseError = true;
+  }
+  const expectsJson = step.expect !== void 0 || (step.extract ?? []).length > 0;
+  if (parseError && expectsJson) {
+    const excerpt = raw.bodyText.replace(/\s+/g, " ").slice(0, 160);
+    throw new Error(
+      `HTTP ${raw.status}: Antwort ist kein JSON${looksBlocked(raw) ? " (vermutlich Cloudflare-/Schutzseite)" : ""}: \u201E${excerpt}\u201C`
+    );
+  }
+  let expectSummary;
+  if (step.expect) {
+    const actual = getByJsonPath(json, step.expect.jsonPath);
+    if (step.expect.equals !== void 0) {
+      const wanted = await interpolateTemplate(step.expect.equals, accessor);
+      if (String(actual) !== wanted) {
+        throw new Error(
+          `Erwartungspr\xFCfung fehlgeschlagen (HTTP ${raw.status}): ${step.expect.jsonPath} ist \u201E${String(actual)}\u201C, erwartet \u201E${wanted}\u201C`
+        );
+      }
+      expectSummary = `${step.expect.jsonPath}=${String(actual)} \u2713`;
+    } else {
+      if (!actual) {
+        throw new Error(`Erwartungspr\xFCfung fehlgeschlagen (HTTP ${raw.status}): ${step.expect.jsonPath} fehlt oder ist leer`);
+      }
+      expectSummary = `${step.expect.jsonPath} vorhanden \u2713`;
+    }
+  }
+  const extracted = [];
+  for (const rule of step.extract ?? []) {
+    const value = getByJsonPath(json, rule.jsonPath);
+    if (value === void 0 || value === null) {
+      throw new Error(`extract \u201E${rule.key}\u201C: Pfad \u201E${rule.jsonPath}\u201C nicht in der Antwort gefunden (HTTP ${raw.status})`);
+    }
+    accessor.vars[rule.key] = typeof value === "object" ? JSON.stringify(value) : String(value);
+    extracted.push(`${rule.key}=${maskForLog(accessor.vars[rule.key])}`);
+  }
+  return {
+    status: raw.status,
+    mode,
+    expectSummary,
+    extractedSummary: extracted.length > 0 ? extracted.join(" \xB7 ") : void 0
+  };
+}
+function maskForLog(value) {
+  if (value.length <= 24) return value;
+  return `${value.slice(0, 4)}\u2026${value.slice(-2)}`;
+}
+var import_crypto4, DATASET_REQUIRED, BROWSER_LIKE_UA;
+var init_apiRequestStep = __esm({
+  "src/main/browser/apiRequestStep.ts"() {
+    "use strict";
+    import_crypto4 = require("crypto");
+    init_sessionManager();
+    DATASET_REQUIRED = "Dieser Schritt braucht einen Eintrag \u2014 die Vorlage verwendet {{field.\u2026}}, der Lauf hat aber keinen Eintrag.";
+    BROWSER_LIKE_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+  }
+});
+
+// src/main/browser/flowRunner.ts
+function abortRun(runId) {
+  const ar = activeRuns.get(runId);
+  if (ar) ar.aborted = true;
+}
+function requireDatasetForStep(dataset) {
+  if (!dataset) throw new Error(DATASET_REQUIRED_STEP_ERROR);
+  return dataset;
+}
+function resolveValue(source, dataset, promptValue) {
+  switch (source.kind) {
+    case "fixed":
+      return source.value;
+    case "prompt":
+      return promptValue ?? "";
+    case "datasetField": {
+      const entry = requireDatasetForStep(dataset);
+      const t = source.transform ?? {};
+      let raw;
+      if (source.field === "tags") {
+        let tags = entry.tags.map(
+          (tag) => t.hashtagPrefix ? tag.startsWith("#") ? tag : "#" + tag : tag.replace(/^#/, "")
+        );
+        if (t.tagMode === "enter" || t.tagMode === "space") {
+          raw = tags.join(" ");
+        } else {
+          raw = tags.join(", ");
+        }
+      } else if (source.field.startsWith("custom:")) {
+        raw = entry.customFields[source.field.slice(7)] ?? "";
+      } else {
+        raw = entry[source.field] ?? "";
+      }
+      if (t.singleLine) raw = raw.replace(/\s*\n\s*/g, " ");
+      if (t.maxLength && raw.length > t.maxLength) raw = raw.slice(0, t.maxLength);
+      return raw;
+    }
+  }
+}
+function imageRoleOfCaption(caption) {
+  if (caption) {
+    const m = /^role:(coverWide|coverTall|gallery|print)/.exec(caption.trim());
+    if (m) return m[1];
+  }
+  return "gallery";
+}
+function resolveFiles(source, dataset) {
+  if (source.kind === "fixedFiles") return source.paths;
+  const entry = requireDatasetForStep(dataset);
+  const base = (f) => storage.datasetFilePath(entry.id, f);
+  switch (source.kind) {
+    case "datasetImages":
+      return entry.files.filter((f) => f.kind === "image").map((f) => base(f.file));
+    case "datasetFiles":
+      return entry.files.filter((f) => f.kind !== "image").map((f) => base(f.file));
+    case "datasetKind":
+      return entry.files.filter((f) => f.kind === source.fileKind).map((f) => base(f.file));
+    case "datasetImageRole":
+      return entry.files.filter((f) => f.kind === "image" && imageRoleOfCaption(f.caption) === source.role).map((f) => base(f.file));
+  }
+}
+function logStep(run, step, index, status, startedAt2, message) {
+  run.log.push({
+    stepId: step.id,
+    stepIndex: index,
+    stepType: step.type,
+    status,
+    message,
+    at: (/* @__PURE__ */ new Date()).toISOString(),
+    durationMs: Date.now() - startedAt2
+  });
+}
+async function readPageMessages(page) {
+  try {
+    return await page.evaluate(() => {
+      const selectors = [
+        ".el-message",
+        ".el-notification",
+        ".el-message-box",
+        '[class*="toast"]',
+        '[class*="Toast"]'
+      ];
+      const selector = selectors.join(",");
+      const messages = [];
+      const seen = /* @__PURE__ */ new Set();
+      const isVisible = (el) => {
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") {
+          return false;
+        }
+        if (Number(style.opacity) === 0) return false;
+        return el.getClientRects().length > 0;
+      };
+      for (const el of Array.from(document.querySelectorAll(selector))) {
+        const classText = el.getAttribute("class") ?? "";
+        const containerLike = /container|wrapper|group/i.test(classText);
+        if (containerLike && el.querySelector(selector)) continue;
+        const parentHit = el.parentElement?.closest(selector);
+        if (parentHit) {
+          const parentClass = parentHit.getAttribute("class") ?? "";
+          if (!/container|wrapper|group/i.test(parentClass)) continue;
+        }
+        if (!isVisible(el)) continue;
+        const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+        const tone = /error|danger/i.test(classText) ? "error" : /warn/i.test(classText) ? "warning" : "info";
+        messages.push({ text: text.slice(0, 500), tone });
+      }
+      return messages;
+    });
+  } catch {
+    return [];
+  }
+}
+function formatPageMessages(messages) {
+  if (messages.length === 0) return void 0;
+  const parts = messages.map((message) => {
+    const label = message.tone === "error" ? "Fehler" : message.tone === "warning" ? "Warnung" : "Hinweis";
+    return `${label}: ${message.text}`;
+  });
+  return `Seitenmeldung${messages.length === 1 ? "" : "en"}: ${parts.join(" | ")}`;
+}
+function shouldReadPageMessages(step) {
+  return step.type === "upload" || step.type === "wait" || step.type === "waitFor" || step.type === "click" && step.isSubmit === true;
+}
+async function typeIntoElement(page, ref, text, clearFirst, timeout) {
+  const resolved = await resolveElement(page, ref, timeout);
+  const loc = resolved.locator;
+  await loc.scrollIntoViewIfNeeded().catch(() => void 0);
+  await loc.click({ timeout: 5e3 }).catch(() => void 0);
+  if (clearFirst) {
+    await loc.fill("");
+  }
+  await loc.fill(text);
+  const readBack = await loc.inputValue().catch(() => null);
+  if (readBack !== null && readBack !== text) {
+    await loc.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Delete");
+    await loc.pressSequentially(text, { delay: 5 });
+  }
+}
+async function typeTags(page, ref, tags, mode, timeout) {
+  const resolved = await resolveElement(page, ref, timeout);
+  const loc = resolved.locator;
+  await loc.click({ timeout: 5e3 });
+  for (const tag of tags) {
+    await loc.pressSequentially(tag, { delay: 8 });
+    await page.keyboard.press(mode === "enter" ? "Enter" : "Space");
+    await page.waitForTimeout(150);
+  }
+}
+async function resolveFileInput(page, ref, timeout) {
+  const resolved = await resolveElement(page, ref, timeout);
+  const tag = await resolved.locator.evaluate((el) => el.tagName).catch(() => "");
+  const type = await resolved.locator.getAttribute("type").catch(() => null);
+  if (tag === "INPUT" && type === "file") {
+    return resolved.locator;
+  }
+  const nested = resolved.locator.locator('input[type="file"]');
+  if (await nested.count() > 0) return nested.first();
+  const sibling = resolved.locator.locator('xpath=ancestor::*[self::div or self::label or self::form][1]//input[@type="file"]');
+  if (await sibling.count().catch(() => 0) > 0) return sibling.first();
+  const anyInput = resolved.frame.locator('input[type="file"]');
+  const count = await anyInput.count().catch(() => 0);
+  if (count > 0) {
+    for (let i = 0; i < count; i++) {
+      if (await anyInput.nth(i).isVisible().catch(() => false)) return anyInput.nth(i);
+    }
+    return anyInput.first();
+  }
+  throw new Error("Kein Datei-Upload-Feld (input[type=file]) gefunden");
+}
+function withInteractionTimeout(promise, timeoutMs, description) {
+  const timeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_INTERACTION_TIMEOUT_MS;
+  return new Promise((resolve2, reject) => {
+    const timer = setTimeout(() => {
+      const seconds = Math.max(1, Math.round(timeout / 1e3));
+      reject(new Error(`Keine Antwort auf ${description} innerhalb von ${seconds} Sekunden`));
+    }, timeout);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve2(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+async function runFlow(dataset, siteId, flow, opts, cb) {
+  const login = storage.resolveLogin(siteId, opts.loginId);
+  const run = {
+    id: newId(),
+    ...dataset ? { datasetId: dataset.id, datasetTitle: dataset.title } : {},
+    siteId,
+    siteName: "",
+    flowId: flow.id,
+    flowName: flow.name,
+    loginId: login?.id,
+    loginName: login?.name,
+    status: "running",
+    startedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    captured: {},
+    log: []
+  };
+  const state = { run, aborted: false };
+  activeRuns.set(run.id, state);
+  const stepTimeout = opts.stepTimeoutMs ?? 1e4;
+  const interactionTimeout = opts.interactionTimeoutMs ?? DEFAULT_INTERACTION_TIMEOUT_MS;
+  const autoSubmit = opts.autoSubmit ?? flow.autoSubmit;
+  let lastSubmitAt = 0;
+  let lastSubmitUrl = "";
+  let lastSubmitLogEntry = null;
+  let page = null;
+  const needsBrowser = flow.steps.some((step) => !step.disabled && step.type !== "apiRequest");
+  const runVars = {};
+  let sessionDataPromise = null;
+  const apiAccessor = {
+    vars: runVars,
+    dataset,
+    getSessionData: () => {
+      if (!sessionDataPromise) {
+        sessionDataPromise = (async () => {
+          const site = storage.getSite(siteId);
+          const baseUrl = site?.baseUrl || flow.startUrl || "https://";
+          const snapshot = await sessionManager.readSessionData(siteId, opts.loginId, baseUrl);
+          const cookies = {};
+          for (const cookie of snapshot.cookies) cookies[cookie.name] = cookie.value;
+          const localStorageData = {};
+          for (const entry of snapshot.localStorage) localStorageData[entry.key] = entry.value;
+          return { cookies, localStorage: localStorageData };
+        })();
+        sessionDataPromise.catch(() => {
+          sessionDataPromise = null;
+        });
+      }
+      return sessionDataPromise;
+    },
+    getFallbackPage: async () => {
+      if (page && !page.isClosed()) return page;
+      page = await sessionManager.newPage(siteId, opts.loginId, { headlessOverride: opts.headlessOverride });
+      page.setDefaultTimeout(stepTimeout);
+      return page;
+    }
+  };
+  const update = () => {
+    storage.saveRun(run);
+    cb.onUpdate({ ...run, log: [...run.log] });
+  };
+  try {
+    update();
+    if (needsBrowser) {
+      page = await sessionManager.newPage(siteId, opts.loginId, { headlessOverride: opts.headlessOverride });
+      page.setDefaultTimeout(stepTimeout);
+    }
+    if (login) storage.touchLogin(login.id);
+    if (flow.startUrl && page) {
+      await page.goto(flow.startUrl, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch((err) => {
+        run.log.push({
+          stepId: "nav",
+          stepIndex: -1,
+          stepType: "navigate",
+          status: "error",
+          message: `Navigation fehlgeschlagen: ${err.message}`,
+          at: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      });
+      await page.waitForTimeout(800);
+    }
+    for (let i = 0; i < flow.steps.length; i++) {
+      const step = flow.steps[i];
+      const stepStart = Date.now();
+      if (state.aborted) {
+        run.status = "aborted";
+        run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+        update();
+        return run;
+      }
+      if (step.disabled) {
+        logStep(run, step, i, "skipped", stepStart, "deaktiviert");
+        update();
+        continue;
+      }
+      try {
+        const stepResult = await executeStep(page, step, dataset, run, {
+          autoSubmit,
+          stepTimeout: step.optional ? Math.min(stepTimeout, 4e3) : stepTimeout,
+          requestInput: (label) => withInteractionTimeout(
+            cb.requestInput(run.id, label),
+            interactionTimeout,
+            `die Eingabeaufforderung \u201E${label}\u201C`
+          ),
+          waitForUserConfirm: (msg) => {
+            run.status = "waiting_user";
+            update();
+            return withInteractionTimeout(
+              cb.waitForUserConfirm(run.id, msg),
+              interactionTimeout,
+              "die Best\xE4tigungspause"
+            ).then((mode) => {
+              if (state.aborted) throw new RunAbortedError();
+              if (run.status === "waiting_user") run.status = "running";
+              update();
+              return mode;
+            });
+          },
+          isAborted: () => state.aborted,
+          api: apiAccessor,
+          siteId,
+          loginId: opts.loginId
+        });
+        if (step.type === "click" && step.isSubmit && page) {
+          lastSubmitAt = Date.now();
+          lastSubmitUrl = page.url();
+        }
+        const messageParts = [];
+        if (step.type === "upload") {
+          const count = stepResult?.filesUploaded;
+          const fileCount = count === void 0 ? void 0 : count === 1 ? "1 Datei" : `${count} Dateien`;
+          if (step.slotName) {
+            messageParts.push(`Upload-Slot \u201E${step.slotName}\u201C${fileCount ? `: ${fileCount}` : ""}`);
+          } else if (fileCount) {
+            messageParts.push(`${fileCount} hochgeladen`);
+          }
+        }
+        if (step.type === "apiRequest" && stepResult?.apiRequest) {
+          const outcome = stepResult.apiRequest;
+          messageParts.push(
+            `HTTP ${outcome.status} (${outcome.mode === "direct" ? "direkt" : "Browser-Kontext"})` + (outcome.expectSummary ? ` \xB7 ${outcome.expectSummary}` : "") + (outcome.extractedSummary ? ` \xB7 ${outcome.extractedSummary}` : "")
+          );
+        }
+        if (page && shouldReadPageMessages(step)) {
+          const pageMessage = formatPageMessages(await readPageMessages(page));
+          if (pageMessage) messageParts.push(pageMessage);
+        }
+        logStep(run, step, i, "ok", stepStart, messageParts.length > 0 ? messageParts.join(" \xB7 ") : void 0);
+        if (step.type === "click" && step.isSubmit) {
+          lastSubmitLogEntry = run.log[run.log.length - 1] ?? null;
+        }
+        update();
+      } catch (err) {
+        if (err instanceof RunAbortedError) {
+          run.status = "aborted";
+          run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+          update();
+          return run;
+        }
+        if (step.type === "click" && err instanceof ElementNotFoundError && page) {
+          const coords = coordsStrategy(step.target);
+          if (coords) {
+            try {
+              await clickByCoords(page, coords.value);
+              logStep(run, step, i, "ok", stepStart, "per Koordinaten-Fallback");
+              update();
+              continue;
+            } catch {
+            }
+          }
+        }
+        let message = err instanceof Error ? err.message : String(err);
+        if (page) {
+          const pageMessage = formatPageMessages(await readPageMessages(page));
+          if (pageMessage) message = `${message} \xB7 ${pageMessage}`;
+        }
+        if (step.type === "upload" && step.slotName) {
+          message = `Upload-Slot \u201E${step.slotName}\u201C: ${message}`;
+        }
+        if (step.optional) {
+          logStep(run, step, i, "skipped", stepStart, `optional, Fehler: ${message}`);
+          update();
+          continue;
+        }
+        logStep(run, step, i, "error", stepStart, message);
+        run.status = "error";
+        run.errorStepIndex = i;
+        run.errorMessage = `Schritt ${i + 1} (${step.type}${step.note ? ": " + step.note : ""}): ${message}`;
+        run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+        update();
+        return run;
+      }
+    }
+    if (run.status !== "waiting_user") {
+      if (lastSubmitAt > 0 && page) {
+        const deadline = lastSubmitAt + 6e3;
+        while (Date.now() < deadline) {
+          let current = "";
+          try {
+            current = page.url();
+          } catch {
+            break;
+          }
+          if (current && lastSubmitUrl && current !== lastSubmitUrl) break;
+          await page.waitForTimeout(250).catch(() => void 0);
+        }
+        const pageMessage = formatPageMessages(await readPageMessages(page));
+        if (pageMessage && lastSubmitLogEntry && !lastSubmitLogEntry.message?.includes(pageMessage)) {
+          lastSubmitLogEntry.message = lastSubmitLogEntry.message ? `${lastSubmitLogEntry.message} \xB7 ${pageMessage}` : pageMessage;
+        }
+      }
+      if (page) {
+        try {
+          run.resultUrl = page.url();
+        } catch {
+        }
+      }
+      run.status = "success";
+    }
+    run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+    update();
+    return run;
+  } catch (err) {
+    run.status = "error";
+    run.errorMessage = err instanceof Error ? err.message : String(err);
+    run.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+    update();
+    return run;
+  } finally {
+    activeRuns.delete(run.id);
+    if (page && !opts.keepOpen && run.status === "success") {
+      await page.close().catch(() => void 0);
+    }
+  }
+}
+async function executeStep(pageOrNull, step, dataset, run, ctx) {
+  if (!dataset && stepUsesDataset(step)) throw new Error(DATASET_REQUIRED_STEP_ERROR);
+  if (step.type === "apiRequest") {
+    const outcome = await executeApiRequestStep(step, ctx.api, ctx.siteId, ctx.loginId);
+    for (const rule of step.extract ?? []) {
+      if (ctx.api.vars[rule.key] !== void 0) run.captured[rule.key] = ctx.api.vars[rule.key];
+    }
+    return { apiRequest: outcome };
+  }
+  if (!pageOrNull) throw new Error("Interner Fehler: Browser-Schritt ohne Browser-Seite");
+  const page = pageOrNull;
+  switch (step.type) {
+    case "navigate": {
+      await page.goto(step.url, { waitUntil: "domcontentloaded", timeout: 3e4 });
+      await page.waitForTimeout(500);
+      return;
+    }
+    case "click": {
+      if (step.isSubmit && !ctx.autoSubmit) {
+        const mode = await ctx.waitForUserConfirm(
+          "Letzter Schritt: Pr\xFCfe im Browser, ob alles stimmt. Dann automatisch absenden lassen \u2013 oder selbst im Browser absenden."
+        );
+        if (mode === "skip") return;
+      }
+      if (ctx.isAborted()) throw new RunAbortedError();
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      await resolved.locator.scrollIntoViewIfNeeded().catch(() => void 0);
+      await page.waitForTimeout(150);
+      await resolved.locator.click({ timeout: ctx.stepTimeout });
+      await page.waitForTimeout(400);
+      return;
+    }
+    case "type": {
+      let promptValue;
+      if (step.source.kind === "prompt") {
+        promptValue = await ctx.requestInput(step.source.promptLabel);
+      }
+      if (step.source.kind === "datasetField" && step.source.field === "tags" && (step.source.transform?.tagMode === "enter" || step.source.transform?.tagMode === "space")) {
+        const entry = requireDatasetForStep(dataset);
+        const prefix = step.source.transform?.hashtagPrefix;
+        const tags = entry.tags.map((t) => prefix ? t.startsWith("#") ? t : "#" + t : t.replace(/^#/, ""));
+        await typeTags(page, step.target, tags, step.source.transform.tagMode, ctx.stepTimeout);
+        return;
+      }
+      const text = resolveValue(step.source, dataset, promptValue);
+      await typeIntoElement(page, step.target, text, step.clearFirst ?? true, ctx.stepTimeout);
+      return;
+    }
+    case "press": {
+      if (step.target) {
+        const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+        await resolved.locator.press(step.key, { timeout: ctx.stepTimeout });
+      } else {
+        await page.keyboard.press(step.key);
+      }
+      return;
+    }
+    case "upload": {
+      const files = resolveFiles(step.source, dataset);
+      if (files.length === 0) {
+        const kindText = step.source.kind === "datasetKind" ? ` der Art \u201E${step.source.fileKind}\u201C` : "";
+        throw new Error(`Keine Dateien${kindText} im Eintrag f\xFCr diesen Upload`);
+      }
+      const input = await resolveFileInput(page, step.target, ctx.stepTimeout);
+      await input.setInputFiles(files);
+      await page.waitForTimeout(800);
+      return { filesUploaded: files.length };
+    }
+    case "select": {
+      let promptValue;
+      if (step.source.kind === "prompt") {
+        promptValue = await ctx.requestInput(step.source.promptLabel);
+      }
+      const value = resolveValue(step.source, dataset, promptValue);
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      try {
+        await resolved.locator.selectOption({ label: value }, { timeout: 4e3 });
+      } catch {
+        await resolved.locator.selectOption({ value }, { timeout: 4e3 });
+      }
+      return;
+    }
+    case "check": {
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      await resolved.locator.setChecked(step.checked, { timeout: ctx.stepTimeout });
+      return;
+    }
+    case "waitFor": {
+      await resolveElement(page, step.target, step.timeoutMs ?? ctx.stepTimeout * 2);
+      return;
+    }
+    case "wait": {
+      await page.waitForTimeout(step.ms);
+      return;
+    }
+    case "expectNavigation": {
+      const before = page.url();
+      await page.waitForURL((url) => url.toString() !== before, {
+        timeout: step.timeoutMs ?? 15e3
+      });
+      return;
+    }
+    case "captureUrl": {
+      run.captured[step.resultKey] = page.url();
+      return;
+    }
+    case "extractText": {
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      const text = await resolved.locator.textContent();
+      run.captured[step.resultKey] = (text ?? "").trim();
+      return;
+    }
+    case "assertText": {
+      const expected = resolveValue(step.source, dataset);
+      const resolved = await resolveElement(page, step.target, ctx.stepTimeout);
+      const text = (await resolved.locator.textContent() ?? "").trim();
+      if (!text.includes(expected.slice(0, 40))) {
+        throw new Error(`Textpr\xFCfung fehlgeschlagen: erwartet "${expected.slice(0, 60)}", gefunden "${text.slice(0, 60)}"`);
+      }
+      return;
+    }
+  }
+}
+var RunAbortedError, activeRuns, DATASET_REQUIRED_STEP_ERROR, DEFAULT_INTERACTION_TIMEOUT_MS;
+var init_flowRunner = __esm({
+  "src/main/browser/flowRunner.ts"() {
+    "use strict";
+    init_flowUtils();
+    init_elementResolver();
+    init_sessionManager();
+    init_apiRequestStep();
+    init_storage();
+    RunAbortedError = class extends Error {
+      constructor() {
+        super("aborted");
+        this.name = "RunAbortedError";
+      }
+    };
+    activeRuns = /* @__PURE__ */ new Map();
+    DATASET_REQUIRED_STEP_ERROR = "Dieser Schritt braucht einen Eintrag \u2014 dieser Ablauf verwendet Eintragsdaten, wurde aber ohne Eintrag gestartet.";
+    DEFAULT_INTERACTION_TIMEOUT_MS = 5 * 6e4;
+  }
+});
+
+// src/main/server/publishService.ts
+function setRunExecutor(executor) {
+  runExecutor = executor;
+}
+function publishQueueLength() {
+  return queueLength;
+}
+function enqueuePublishTask(label, task) {
+  queueLength += 1;
+  const execution = queueTail.then(async () => {
+    try {
+      await task();
+    } catch (err) {
+      console.error(`${label} fehlgeschlagen:`, err);
+    } finally {
+      queueLength -= 1;
+    }
+  });
+  queueTail = execution;
+  return execution;
+}
+function uniqueStrings(values) {
+  return [...new Set(values)];
+}
+function resolveLoginPlan(siteId, siteName, options) {
+  storage.ensureDefaultLogin(siteId);
+  const all = storage.listLoginsForSite(siteId);
+  if (all.length === 0) {
+    throw new PublishValidationError(`Die Seite \u201E${siteName}\u201C hat keinen Login.`, 422);
+  }
+  if (options?.allLogins === true) {
+    return all.map((login) => ({ id: login.id, name: login.name }));
+  }
+  const raw = options?.loginIds?.[siteId];
+  if (raw === void 0) {
+    const fallback = all.find((login) => login.isDefault) ?? all[0];
+    return [{ id: fallback.id, name: fallback.name }];
+  }
+  const requested = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : null;
+  if (!requested || requested.length === 0 || requested.some((id) => typeof id !== "string" || !id)) {
+    throw new PublishValidationError(`loginIds f\xFCr Seite \u201E${siteName}\u201C muss ein String oder ein nicht-leeres String-Array sein`);
+  }
+  return uniqueStrings(requested).map((id) => {
+    const login = all.find((entry) => entry.id === id);
+    if (!login) {
+      throw new PublishValidationError(`Login nicht gefunden auf Seite \u201E${siteName}\u201C: ${id}`, 404);
+    }
+    return { id: login.id, name: login.name };
+  });
+}
+function startPublish(datasetId, siteIds, flowIds, loginOptions) {
+  if (!datasetId || typeof datasetId !== "string") {
+    throw new PublishValidationError("datasetId fehlt oder ist ung\xFCltig");
+  }
+  const dataset = storage.getDataset(datasetId);
+  if (!dataset) {
+    throw new PublishValidationError(`Eintrag nicht gefunden: ${datasetId}`, 404);
+  }
+  if (!Array.isArray(siteIds) || siteIds.length === 0) {
+    throw new PublishValidationError("siteIds muss ein nicht-leeres Array sein");
+  }
+  const planned = [];
+  for (const siteId of siteIds) {
+    if (typeof siteId !== "string" || !siteId) {
+      throw new PublishValidationError("siteIds enth\xE4lt einen ung\xFCltigen Eintrag");
+    }
+    const site = storage.getSite(siteId);
+    if (!site) {
+      throw new PublishValidationError(`Seite nicht gefunden: ${siteId}`, 404);
+    }
+    if (site.flows.length === 0) {
+      throw new PublishValidationError(
+        `Die Seite \u201E${site.name}\u201C hat keinen Ablauf. Zeichne zuerst einen Ablauf auf.`,
+        422
+      );
+    }
+    const wantedFlowId = flowIds?.[siteId];
+    const flow = wantedFlowId ? site.flows.find((f) => f.id === wantedFlowId) : site.flows[0];
+    if (!flow) {
+      throw new PublishValidationError(
+        `Ablauf ${wantedFlowId} nicht gefunden auf Seite \u201E${site.name}\u201C`,
+        404
+      );
+    }
+    const logins = resolveLoginPlan(site.id, site.name, loginOptions);
+    for (const login of logins) {
+      planned.push({
+        siteId: site.id,
+        siteName: site.name,
+        flowId: flow.id,
+        flowName: flow.name,
+        loginId: login.id,
+        loginName: login.name,
+        queuePosition: queueLength + planned.length
+      });
+    }
+  }
+  const startedAt2 = (/* @__PURE__ */ new Date()).toISOString();
+  for (const item of planned) {
+    void enqueuePublishTask(`API-Lauf auf ${item.siteName}`, async () => {
+      if (!runExecutor) {
+        throw new Error("Ver\xF6ffentlichungs-Ausf\xFChrung ist nicht initialisiert (setRunExecutor)");
+      }
+      await runExecutor(dataset.id, item.siteId, item.flowId, { loginId: item.loginId });
+    });
+  }
+  return {
+    datasetId: dataset.id,
+    datasetTitle: dataset.title,
+    planned,
+    startedAt: startedAt2,
+    statusUrl: "/api/runs",
+    note: "Die L\xE4ufe werden nacheinander ausgef\xFChrt und erscheinen innerhalb weniger Sekunden in GET /api/runs (neueste zuerst). Status und Ergebnis-URL pro Lauf \xFCber GET /api/runs/<id>."
+  };
+}
+function listRunsForApi(limit) {
+  const runs = storage.listRuns();
+  return limit && limit > 0 ? runs.slice(0, limit) : runs;
+}
+function getRunForApi(runId) {
+  return storage.listRuns().find((r) => r.id === runId);
+}
+var runExecutor, PublishValidationError, queueTail, queueLength;
+var init_publishService = __esm({
+  "src/main/server/publishService.ts"() {
+    "use strict";
+    init_storage();
+    runExecutor = null;
+    PublishValidationError = class extends Error {
+      constructor(message, statusCode = 400) {
+        super(message);
+        this.statusCode = statusCode;
+        this.name = "PublishValidationError";
+      }
+    };
+    queueTail = Promise.resolve();
+    queueLength = 0;
+  }
+});
+
+// src/main/server/apiServer.ts
+function sendJson(res, status, data) {
+  if (res.writableEnded) return;
+  res.statusCode = status;
+  res.end(JSON.stringify(data, null, 2));
+}
+function readJsonBody(req) {
+  return new Promise((resolve2, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new BodyParseError("Request-Body zu gro\xDF (Limit: 1 MB)"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf-8").trim();
+      if (!raw) {
+        resolve2({});
+        return;
+      }
+      try {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          reject(new BodyParseError("Request-Body muss ein JSON-Objekt sein"));
+          return;
+        }
+        resolve2(parsed);
+      } catch {
+        reject(new BodyParseError("Request-Body ist kein g\xFCltiges JSON"));
+      }
+    });
+    req.on("error", () => reject(new BodyParseError("Request konnte nicht gelesen werden")));
+  });
+}
+var http, MAX_BODY_BYTES, startedAt, ApiServer, BodyParseError;
+var init_apiServer = __esm({
+  "src/main/server/apiServer.ts"() {
+    "use strict";
+    http = __toESM(require("http"));
+    init_storage();
+    init_sessionManager();
+    init_settings();
+    init_publishService();
+    MAX_BODY_BYTES = 1024 * 1024;
+    startedAt = Date.now();
+    ApiServer = class {
+      server = null;
+      listenPort = null;
+      lastError;
+      get running() {
+        return this.server !== null;
+      }
+      get port() {
+        return this.listenPort;
+      }
+      get error() {
+        return this.lastError;
+      }
+      async start(port) {
+        if (this.server) await this.stop();
+        this.lastError = void 0;
+        this.server = http.createServer((req, res) => {
+          void this.handleRequest(req, res).catch((err) => {
+            console.error("API-Server Fehler:", err);
+            sendJson(res, 500, { error: "Interner Serverfehler" });
+          });
+        });
+        await new Promise((resolve2, reject) => {
+          const srv = this.server;
+          const onError = (err) => {
+            this.server = null;
+            this.lastError = err.code === "EADDRINUSE" ? `Port ${port} ist bereits belegt` : err.message;
+            reject(new Error(this.lastError));
+          };
+          srv.once("error", onError);
+          srv.listen(port, "127.0.0.1", () => {
+            srv.removeListener("error", onError);
+            const actual = srv.address()?.port ?? port;
+            this.listenPort = actual;
+            console.log(`[MultiFile] Lokale API l\xE4uft auf http://127.0.0.1:${actual}/api/status`);
+            resolve2();
+          });
+        });
+      }
+      async stop() {
+        const srv = this.server;
+        this.server = null;
+        this.listenPort = null;
+        this.lastError = void 0;
+        if (srv) {
+          await new Promise((resolve2) => srv.close(() => resolve2()));
+          console.log("[MultiFile] Lokale API gestoppt");
+        }
+      }
+      // -------------------------------------------------------------------------
+      checkAuth(req) {
+        const key = loadSettings().apiKey;
+        if (!key) return false;
+        return req.headers["x-api-key"] === key;
+      }
+      async handleRequest(req, res) {
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        if (!this.checkAuth(req)) {
+          sendJson(res, 401, { error: "Ung\xFCltiger oder fehlender x-api-key Header" });
+          return;
+        }
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        const path6 = url.pathname.replace(/\/+$/, "") || "/";
+        const method = req.method ?? "GET";
+        try {
+          if (method === "GET" && path6 === "/api/status") {
+            sendJson(res, 200, {
+              name: "MultiPublish API",
+              server: "multifile-api",
+              apiVersion: 1,
+              uptimeSeconds: Math.round((Date.now() - startedAt) / 1e3),
+              publishQueueLength: publishQueueLength(),
+              time: (/* @__PURE__ */ new Date()).toISOString(),
+              endpoints: [
+                "GET /api/status",
+                "GET /api/sites",
+                "GET /api/datasets",
+                "GET /api/forms",
+                "GET /api/logins",
+                "POST /api/publish",
+                "GET /api/runs",
+                "GET /api/runs/<id>",
+                "GET /api/sites/<id>/sessions"
+              ]
+            });
+            return;
+          }
+          if (method === "GET" && path6 === "/api/sites") {
+            sendJson(res, 200, storage.listSites());
+            return;
+          }
+          if (method === "GET" && path6 === "/api/datasets") {
+            sendJson(res, 200, storage.listDatasets());
+            return;
+          }
+          if (method === "GET" && path6 === "/api/forms") {
+            sendJson(res, 200, storage.listForms());
+            return;
+          }
+          if (method === "GET" && path6 === "/api/logins") {
+            const siteId = url.searchParams.get("siteId") ?? void 0;
+            const logins = storage.listLogins().filter((login) => !siteId || login.siteId === siteId);
+            sendJson(res, 200, logins);
+            return;
+          }
+          if (method === "POST" && path6 === "/api/publish") {
+            const body = await readJsonBody(req);
+            if (typeof body.datasetId !== "string" || !body.datasetId) {
+              sendJson(res, 400, { error: "datasetId fehlt oder ist ung\xFCltig" });
+              return;
+            }
+            if (!Array.isArray(body.siteIds) || body.siteIds.some((s) => typeof s !== "string")) {
+              sendJson(res, 400, { error: "siteIds muss ein Array von Seiten-IDs (Strings) sein" });
+              return;
+            }
+            const flowIds = body.flowIds;
+            if (flowIds !== void 0 && (typeof flowIds !== "object" || flowIds === null || Array.isArray(flowIds))) {
+              sendJson(res, 400, { error: "flowIds muss ein Objekt { <siteId>: <flowId> } sein" });
+              return;
+            }
+            const loginIds = body.loginIds;
+            const validLoginIdValue = (value) => typeof value === "string" || Array.isArray(value) && value.length > 0 && value.every((entry) => typeof entry === "string" && entry.length > 0);
+            if (loginIds !== void 0 && (typeof loginIds !== "object" || loginIds === null || Array.isArray(loginIds) || Object.values(loginIds).some((value) => !validLoginIdValue(value)))) {
+              sendJson(res, 400, { error: "loginIds muss ein Objekt { <siteId>: <loginId> | <loginId>[] } sein" });
+              return;
+            }
+            if (body.allLogins !== void 0 && typeof body.allLogins !== "boolean") {
+              sendJson(res, 400, { error: "allLogins muss ein Boolean sein" });
+              return;
+            }
+            const result = startPublish(
+              body.datasetId,
+              body.siteIds,
+              flowIds,
+              {
+                loginIds,
+                allLogins: body.allLogins
+              }
+            );
+            sendJson(res, 202, result);
+            return;
+          }
+          if (method === "GET" && path6 === "/api/runs") {
+            const limit = Number(url.searchParams.get("limit")) || void 0;
+            sendJson(res, 200, listRunsForApi(limit));
+            return;
+          }
+          const runMatch = /^\/api\/runs\/([a-zA-Z0-9_-]+)$/.exec(path6);
+          if (method === "GET" && runMatch) {
+            const run = getRunForApi(runMatch[1]);
+            if (!run) {
+              sendJson(res, 404, { error: `Lauf nicht gefunden: ${runMatch[1]}` });
+              return;
+            }
+            sendJson(res, 200, run);
+            return;
+          }
+          const sessionsMatch = /^\/api\/sites\/([a-zA-Z0-9_-]+)\/sessions$/.exec(path6);
+          if (method === "GET" && sessionsMatch) {
+            const siteId = sessionsMatch[1];
+            const site = storage.getSite(siteId);
+            if (!site) {
+              sendJson(res, 404, { error: `Seite nicht gefunden: ${siteId}` });
+              return;
+            }
+            const loginId = url.searchParams.get("loginId") ?? void 0;
+            const includeValues = url.searchParams.get("includeValues") === "1";
+            const logins = loginId ? storage.listLoginsForSite(siteId).filter((login) => login.id === loginId) : storage.listLoginsForSite(siteId);
+            if (logins.length === 0) {
+              sendJson(res, 404, { error: loginId ? `Login nicht gefunden: ${loginId}` : "Keine Logins f\xFCr diese Seite" });
+              return;
+            }
+            const nowSec = Math.floor(Date.now() / 1e3);
+            const sessions = [];
+            for (const login of logins) {
+              try {
+                const snapshot = await sessionManager.readSessionData(siteId, login.id, site.baseUrl);
+                sessions.push({
+                  loginId: login.id,
+                  loginName: login.name,
+                  readAt: (/* @__PURE__ */ new Date()).toISOString(),
+                  cookies: snapshot.cookies.map((cookie) => ({
+                    name: cookie.name,
+                    domain: cookie.domain,
+                    expires: cookie.expires,
+                    expiresAt: cookie.expires > 0 ? new Date(cookie.expires * 1e3).toISOString() : null,
+                    sessionCookie: cookie.expires <= 0,
+                    expired: cookie.expires > 0 && cookie.expires < nowSec,
+                    ...includeValues ? { value: cookie.value } : {}
+                  })),
+                  localStorage: snapshot.localStorage.map((entry) => ({
+                    key: entry.key,
+                    ...includeValues ? { value: entry.value } : {}
+                  }))
+                });
+              } catch (err) {
+                sessions.push({
+                  loginId: login.id,
+                  loginName: login.name,
+                  error: err instanceof Error ? err.message : String(err)
+                });
+              }
+            }
+            sendJson(res, 200, loginId ? sessions[0] : sessions);
+            return;
+          }
+          sendJson(res, 404, { error: `Unbekannter Endpunkt: ${method} ${path6}` });
+        } catch (err) {
+          if (err instanceof PublishValidationError) {
+            sendJson(res, err.statusCode, { error: err.message });
+            return;
+          }
+          if (err instanceof BodyParseError) {
+            sendJson(res, 400, { error: err.message });
+            return;
+          }
+          throw err;
+        }
+      }
+    };
+    BodyParseError = class extends Error {
+    };
+  }
+});
+
+// src/main/server/mcpServer.ts
+function rpcResult(id, result) {
+  return { jsonrpc: "2.0", id: id ?? null, result };
+}
+function rpcError(id, code, message, data) {
+  return { jsonrpc: "2.0", id: id ?? null, error: { code, message, ...data !== void 0 ? { data } : {} } };
+}
+function textContent(data) {
+  const text = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+  return { content: [{ type: "text", text }] };
+}
+function toolError(message) {
+  return { content: [{ type: "text", text: message }], isError: true };
+}
+function callTool(name, args) {
+  const a = args ?? {};
+  switch (name) {
+    case "list_sites": {
+      const sites = storage.listSites().map((s) => ({
+        id: s.id,
+        name: s.name,
+        baseUrl: s.baseUrl,
+        logins: storage.listLoginsForSite(s.id).map((login) => ({
+          id: login.id,
+          name: login.name,
+          isDefault: login.isDefault === true
+        })),
+        flows: s.flows.map((f) => ({ id: f.id, name: f.name, steps: f.steps.length }))
+      }));
+      return textContent(sites);
+    }
+    case "list_datasets": {
+      const datasets = storage.listDatasets().map((d) => ({
+        id: d.id,
+        title: d.title,
+        tags: d.tags,
+        files: d.files.map((f) => ({ file: f.originalName, kind: f.kind })),
+        updatedAt: d.updatedAt
+      }));
+      return textContent(datasets);
+    }
+    case "publish_model": {
+      const datasetId = a.datasetId;
+      const siteIds = a.siteIds;
+      if (typeof datasetId !== "string" || !datasetId) {
+        return toolError("datasetId fehlt oder ist ung\xFCltig");
+      }
+      if (!Array.isArray(siteIds) || siteIds.length === 0 || siteIds.some((s) => typeof s !== "string")) {
+        return toolError("siteIds muss ein nicht-leeres Array von Seiten-IDs sein");
+      }
+      const loginIds = a.loginIds;
+      const validLoginIdValue = (value) => typeof value === "string" || Array.isArray(value) && value.length > 0 && value.every((entry) => typeof entry === "string" && entry.length > 0);
+      if (loginIds !== void 0 && (typeof loginIds !== "object" || loginIds === null || Array.isArray(loginIds) || Object.values(loginIds).some((value) => !validLoginIdValue(value)))) {
+        return toolError("loginIds muss ein Objekt { <siteId>: <loginId> | <loginId>[] } sein");
+      }
+      if (a.allLogins !== void 0 && typeof a.allLogins !== "boolean") {
+        return toolError("allLogins muss ein Boolean sein");
+      }
+      try {
+        const result = startPublish(datasetId, siteIds, void 0, {
+          loginIds,
+          allLogins: a.allLogins
+        });
+        return textContent({
+          gestartet: true,
+          eintrag: result.datasetTitle,
+          ziele: result.planned.map((p) => ({ seite: p.siteName, ablauf: p.flowName, login: p.loginName, loginId: p.loginId })),
+          hinweis: "L\xE4ufe werden nacheinander ausgef\xFChrt. Aktuelle L\xE4ufe und ihre IDs liefert die REST-API (GET /api/runs) oder der Verlauf in der App \u2014 danach get_run_status mit der runId aufrufen."
+        });
+      } catch (err) {
+        if (err instanceof PublishValidationError) return toolError(err.message);
+        throw err;
+      }
+    }
+    case "get_run_status": {
+      const runId = a.runId;
+      if (typeof runId !== "string" || !runId) {
+        return toolError("runId fehlt oder ist ung\xFCltig");
+      }
+      const run = getRunForApi(runId);
+      if (!run) return toolError(`Lauf nicht gefunden: ${runId}`);
+      return textContent({
+        id: run.id,
+        status: run.status,
+        eintrag: run.datasetTitle,
+        seite: run.siteName,
+        ablauf: run.flowName,
+        login: run.loginName,
+        loginId: run.loginId,
+        gestartet: run.startedAt,
+        beendet: run.finishedAt,
+        ergebnisUrl: run.resultUrl,
+        erfasst: run.captured,
+        fehler: run.errorMessage,
+        letzteLogEintraege: run.log.slice(-8).map((l) => ({
+          schritt: l.stepIndex + 1,
+          typ: l.stepType,
+          status: l.status,
+          meldung: l.message
+        }))
+      });
+    }
+    default:
+      throw Object.assign(new Error(`Unbekanntes Werkzeug: ${name}`), { rpcCode: RPC.INVALID_PARAMS });
+  }
+}
+function dispatch(msg) {
+  const isNotification = msg.id === void 0 || msg.id === null;
+  if (msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
+    if (isNotification) return null;
+    return rpcError(msg.id ?? null, RPC.INVALID_REQUEST, "Ung\xFCltige JSON-RPC-2.0-Nachricht");
+  }
+  const method = msg.method;
+  if (method.startsWith("notifications/")) {
+    return null;
+  }
+  if (isNotification) {
+    return null;
+  }
+  const id = msg.id ?? null;
+  switch (method) {
+    case "initialize": {
+      const requested = msg.params?.protocolVersion;
+      const version = typeof requested === "string" && PROTOCOL_VERSIONS.includes(requested) ? requested : DEFAULT_PROTOCOL_VERSION;
+      return rpcResult(id, {
+        protocolVersion: version,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "multifile", version: "1.0.0" },
+        instructions: "MultiPublish ver\xF6ffentlicht Eintr\xE4ge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, dann publish_model mit datasetId + siteIds. list_sites enth\xE4lt auch die Login-IDs pro Seite; optional steuern loginIds oder allLogins die verwendeten Konten. L\xE4ufe laufen nacheinander asynchron; Status \xFCber get_run_status (runId aus der App/REST-API, neueste L\xE4ufe zuerst)."
+      });
+    }
+    case "ping":
+      return rpcResult(id, {});
+    case "tools/list":
+      return rpcResult(id, { tools: TOOLS });
+    case "tools/call": {
+      const params = msg.params;
+      if (!params || typeof params.name !== "string") {
+        return rpcError(id, RPC.INVALID_PARAMS, "params.name fehlt");
+      }
+      if (!TOOLS.some((t) => t.name === params.name)) {
+        return rpcError(id, RPC.INVALID_PARAMS, `Unbekanntes Werkzeug: ${params.name}`);
+      }
+      try {
+        const result = callTool(params.name, params.arguments);
+        return rpcResult(id, result);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return rpcResult(id, toolError(`Werkzeugfehler: ${message}`));
+      }
+    }
+    default:
+      return rpcError(id, RPC.METHOD_NOT_FOUND, `Unbekannte Methode: ${method}`);
+  }
+}
+function readBody(req) {
+  return new Promise((resolve2, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES2) {
+        reject(new Error("too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve2(Buffer.concat(chunks).toString("utf-8")));
+    req.on("error", reject);
+  });
+}
+var http2, PROTOCOL_VERSIONS, DEFAULT_PROTOCOL_VERSION, RPC, TOOLS, McpServer, MAX_BODY_BYTES2;
+var init_mcpServer = __esm({
+  "src/main/server/mcpServer.ts"() {
+    "use strict";
+    http2 = __toESM(require("http"));
+    init_storage();
+    init_settings();
+    init_publishService();
+    PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18"];
+    DEFAULT_PROTOCOL_VERSION = "2025-06-18";
+    RPC = {
+      PARSE_ERROR: -32700,
+      INVALID_REQUEST: -32600,
+      METHOD_NOT_FOUND: -32601,
+      INVALID_PARAMS: -32602,
+      INTERNAL_ERROR: -32603
+    };
+    TOOLS = [
+      {
+        name: "publish_model",
+        description: "Ver\xF6ffentlicht einen Eintrag (Modell) auf einer oder mehreren Webseiten. Die L\xE4ufe starten asynchron und werden nacheinander abgearbeitet. IDs vorher \xFCber list_datasets und list_sites ermitteln. Danach mit get_run_status den Fortschritt pr\xFCfen (neueste L\xE4ufe zuerst).",
+        inputSchema: {
+          type: "object",
+          properties: {
+            datasetId: { type: "string", description: "ID des Eintrags (aus list_datasets)" },
+            siteIds: {
+              type: "array",
+              items: { type: "string" },
+              description: "IDs der Zielseiten (aus list_sites)"
+            },
+            loginIds: {
+              type: "object",
+              description: "Optional pro Seite ein Login oder mehrere Logins: { <siteId>: <loginId> | [<loginId>, ...] }"
+            },
+            allLogins: {
+              type: "boolean",
+              description: "true = auf jeder Zielseite f\xFCr alle vorhandenen Logins jeweils einen Lauf ausf\xFChren"
+            }
+          },
+          required: ["datasetId", "siteIds"]
+        }
+      },
+      {
+        name: "list_sites",
+        description: "Listet alle angelegten Webseiten mit ihren Abl\xE4ufen (Flows) auf.",
+        inputSchema: { type: "object", properties: {} }
+      },
+      {
+        name: "list_datasets",
+        description: "Listet alle gespeicherten Eintr\xE4ge (Titel, Tags, Dateien) auf.",
+        inputSchema: { type: "object", properties: {} }
+      },
+      {
+        name: "get_run_status",
+        description: "Gibt Status, Ergebnis-URL und die letzten Log-Eintr\xE4ge eines Ver\xF6ffentlichungs-Laufs zur\xFCck.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            runId: { type: "string", description: "ID des Laufs" }
+          },
+          required: ["runId"]
+        }
+      }
+    ];
+    McpServer = class {
+      server = null;
+      listenPort = null;
+      lastError;
+      get running() {
+        return this.server !== null;
+      }
+      get port() {
+        return this.listenPort;
+      }
+      get error() {
+        return this.lastError;
+      }
+      async start(port) {
+        if (this.server) await this.stop();
+        this.lastError = void 0;
+        this.server = http2.createServer((req, res) => {
+          void this.handleRequest(req, res).catch((err) => {
+            console.error("MCP-Server Fehler:", err);
+            if (!res.writableEnded) {
+              res.statusCode = 500;
+              res.end(JSON.stringify(rpcError(null, RPC.INTERNAL_ERROR, "Interner Serverfehler")));
+            }
+          });
+        });
+        await new Promise((resolve2, reject) => {
+          const srv = this.server;
+          const onError = (err) => {
+            this.server = null;
+            this.lastError = err.code === "EADDRINUSE" ? `Port ${port} ist bereits belegt` : err.message;
+            reject(new Error(this.lastError));
+          };
+          srv.once("error", onError);
+          srv.listen(port, "127.0.0.1", () => {
+            srv.removeListener("error", onError);
+            const actual = srv.address()?.port ?? port;
+            this.listenPort = actual;
+            console.log(`[MultiFile] MCP-Server l\xE4uft auf http://127.0.0.1:${actual}/mcp`);
+            resolve2();
+          });
+        });
+      }
+      async stop() {
+        const srv = this.server;
+        this.server = null;
+        this.listenPort = null;
+        this.lastError = void 0;
+        if (srv) {
+          await new Promise((resolve2) => srv.close(() => resolve2()));
+          console.log("[MultiFile] MCP-Server gestoppt");
+        }
+      }
+      // -------------------------------------------------------------------------
+      checkAuth(req) {
+        const key = loadSettings().apiKey;
+        if (!key) return false;
+        if (req.headers["x-api-key"] === key) return true;
+        const auth = req.headers["authorization"];
+        return typeof auth === "string" && auth === `Bearer ${key}`;
+      }
+      async handleRequest(req, res) {
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        const path6 = url.pathname.replace(/\/+$/, "") || "/";
+        if (path6 !== "/mcp") {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ error: `Unbekannter Pfad: ${path6} \u2014 der MCP-Endpunkt lautet /mcp` }));
+          return;
+        }
+        if (!this.checkAuth(req)) {
+          res.statusCode = 401;
+          res.end(JSON.stringify({ error: "Ung\xFCltiger oder fehlender API-Schl\xFCssel (x-api-key oder Bearer)" }));
+          return;
+        }
+        if (req.method === "GET") {
+          res.statusCode = 405;
+          res.setHeader("Allow", "POST");
+          res.end(JSON.stringify({ error: "Dieser MCP-Server unterst\xFCtzt nur POST (keine SSE-Streams)" }));
+          return;
+        }
+        if (req.method !== "POST") {
+          res.statusCode = 405;
+          res.setHeader("Allow", "POST");
+          res.end(JSON.stringify({ error: `Methode ${req.method} nicht erlaubt` }));
+          return;
+        }
+        let bodyText = "";
+        try {
+          bodyText = await readBody(req);
+        } catch {
+          res.statusCode = 413;
+          res.end(JSON.stringify(rpcError(null, RPC.PARSE_ERROR, "Request-Body zu gro\xDF oder unlesbar")));
+          return;
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(bodyText);
+        } catch {
+          res.statusCode = 400;
+          res.end(JSON.stringify(rpcError(null, RPC.PARSE_ERROR, "Parse error \u2014 kein g\xFCltiges JSON")));
+          return;
+        }
+        if (Array.isArray(parsed)) {
+          if (parsed.length === 0) {
+            res.statusCode = 400;
+            res.end(JSON.stringify(rpcError(null, RPC.INVALID_REQUEST, "Leerer Batch")));
+            return;
+          }
+          const replies = parsed.map((m) => dispatch(m)).filter((r) => r !== null);
+          if (replies.length === 0) {
+            res.statusCode = 202;
+            res.end();
+            return;
+          }
+          res.statusCode = 200;
+          res.end(JSON.stringify(replies));
+          return;
+        }
+        const reply = dispatch(parsed);
+        if (reply === null) {
+          res.statusCode = 202;
+          res.end();
+          return;
+        }
+        res.statusCode = 200;
+        res.end(JSON.stringify(reply));
+      }
+    };
+    MAX_BODY_BYTES2 = 1024 * 1024;
+  }
+});
+
+// src/main/server/serverManager.ts
+function getServerStatus() {
+  const settings = loadSettings();
+  return {
+    api: {
+      running: apiServer.running,
+      port: apiServer.port ?? settings.apiPort,
+      error: apiServer.error
+    },
+    mcp: {
+      running: mcpServer.running,
+      port: mcpServer.port ?? settings.mcpPort,
+      error: mcpServer.error
+    }
+  };
+}
+var apiServer, mcpServer, applyChain;
+var init_serverManager = __esm({
+  "src/main/server/serverManager.ts"() {
+    "use strict";
+    init_apiServer();
+    init_mcpServer();
+    init_settings();
+    apiServer = new ApiServer();
+    mcpServer = new McpServer();
+    applyChain = Promise.resolve();
+  }
+});
+
+// src/main/autostart.ts
+function unavailable() {
+  return { available: false, openAtLogin: false };
+}
+function getAutostartStatus(provider = import_electron2.app, platform = process.platform) {
+  if (platform !== "win32") return unavailable();
+  try {
+    return { available: true, openAtLogin: provider.getLoginItemSettings().openAtLogin === true };
+  } catch (err) {
+    return {
+      available: true,
+      openAtLogin: false,
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
+}
+function setAutostartEnabled(enabled, provider = import_electron2.app, platform = process.platform) {
+  if (platform !== "win32") return unavailable();
+  try {
+    provider.setLoginItemSettings({ openAtLogin: enabled });
+    return getAutostartStatus(provider, platform);
+  } catch (err) {
+    return {
+      available: true,
+      openAtLogin: false,
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
+}
+var import_electron2;
+var init_autostart = __esm({
+  "src/main/autostart.ts"() {
+    "use strict";
+    import_electron2 = __toESM(require_electron_stub());
+  }
+});
+
+// src/main/schedulerStore.ts
+function schedulerFile() {
+  return path3.join(storage.dataDir, "scheduler.json");
+}
+function cleanString(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+function normalizeInput(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw;
+  const siteId = cleanString(r.siteId);
+  const flowId = cleanString(r.flowId);
+  if (!siteId || !flowId) return null;
+  const allLogins = r.allLogins === true;
+  const loginId = allLogins ? void 0 : cleanString(r.loginId);
+  const datasetId = cleanString(r.datasetId);
+  const schedule = normalizeSchedulerSchedule(r.schedule);
+  return {
+    siteId,
+    flowId,
+    loginId,
+    allLogins,
+    datasetId,
+    schedule,
+    enabled: r.enabled !== false
+  };
+}
+function normalizeJob(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const input = normalizeInput(raw);
+  const r = raw;
+  const id = cleanString(r.id);
+  if (!input || !id) return null;
+  return {
+    ...input,
+    id,
+    lastRunAt: cleanString(r.lastRunAt),
+    createdAt: cleanString(r.createdAt) ?? (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: cleanString(r.updatedAt) ?? (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function writeJobs(jobs) {
+  const file = schedulerFile();
+  const tmp = `${file}.tmp`;
+  fs3.writeFileSync(tmp, JSON.stringify(jobs, null, 2), "utf-8");
+  fs3.renameSync(tmp, file);
+}
+function listSchedulerJobs() {
+  const file = schedulerFile();
+  if (!fs3.existsSync(file)) return [];
+  try {
+    const raw = JSON.parse(fs3.readFileSync(file, "utf-8"));
+    if (!Array.isArray(raw)) return [];
+    return raw.map(normalizeJob).filter((job) => job !== null);
+  } catch (err) {
+    const backup = `${file}.broken-${Date.now()}`;
+    try {
+      fs3.copyFileSync(file, backup);
+    } catch {
+    }
+    console.error("scheduler.json konnte nicht gelesen werden, Backup nach", backup, err);
+    return [];
+  }
+}
+function getSchedulerJob(jobId) {
+  return listSchedulerJobs().find((job) => job.id === jobId);
+}
+function insertSchedulerJob(input) {
+  const normalized = normalizeInput(input);
+  if (!normalized) throw new Error("Ung\xFCltiger Zeitplan-Job");
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const job = {
+    ...normalized,
+    id: (0, import_crypto5.randomUUID)(),
+    createdAt: now,
+    updatedAt: now
+  };
+  const jobs = listSchedulerJobs();
+  jobs.push(job);
+  writeJobs(jobs);
+  return job;
+}
+function updateSchedulerJobRecord(job) {
+  const normalized = normalizeInput(job);
+  if (!normalized || !cleanString(job.id)) throw new Error("Ung\xFCltiger Zeitplan-Job");
+  const jobs = listSchedulerJobs();
+  const index = jobs.findIndex((entry) => entry.id === job.id);
+  if (index < 0) throw new Error(`Zeitplan-Job nicht gefunden: ${job.id}`);
+  const next = {
+    ...jobs[index],
+    ...normalized,
+    id: job.id,
+    // lastRunAt ist Laufzeitstatus und darf durch ein fachliches Bearbeiten des
+    // Jobs nicht verloren gehen. Ein explizit mitgegebener Wert wird dennoch
+    // übernommen (Tests/Migrationen); ansonsten gewinnt der persistierte Stand.
+    lastRunAt: cleanString(job.lastRunAt) ?? jobs[index].lastRunAt,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  jobs[index] = next;
+  writeJobs(jobs);
+  return next;
+}
+function markSchedulerJobTriggered(jobId, triggeredAt = (/* @__PURE__ */ new Date()).toISOString()) {
+  const jobs = listSchedulerJobs();
+  const index = jobs.findIndex((entry) => entry.id === jobId);
+  if (index < 0) return void 0;
+  jobs[index] = {
+    ...jobs[index],
+    lastRunAt: triggeredAt
+  };
+  writeJobs(jobs);
+  return jobs[index];
+}
+function deleteSchedulerJobRecord(jobId) {
+  writeJobs(listSchedulerJobs().filter((job) => job.id !== jobId));
+}
+var fs3, path3, import_crypto5;
+var init_schedulerStore = __esm({
+  "src/main/schedulerStore.ts"() {
+    "use strict";
+    fs3 = __toESM(require("fs"));
+    path3 = __toESM(require("path"));
+    import_crypto5 = require("crypto");
+    init_scheduleUtils();
+    init_storage();
+  }
+});
+
+// src/main/startupScheduler.ts
+function setStartupRunExecutor(executor) {
+  startupRunExecutor = executor;
+}
+function datasetForJob(job) {
+  if (!job.datasetId) return null;
+  const dataset = storage.getDataset(job.datasetId);
+  if (!dataset) throw new Error(`Eintrag des Zeitplan-Jobs nicht gefunden: ${job.datasetId}`);
+  return dataset;
+}
+function expandJobLogins(job) {
+  const site = storage.getSite(job.siteId);
+  if (!site) throw new Error(`Seite des Zeitplan-Jobs nicht gefunden: ${job.siteId}`);
+  const flow = site.flows.find((entry) => entry.id === job.flowId);
+  if (!flow) throw new Error(`Ablauf des Zeitplan-Jobs nicht gefunden auf \u201E${site.name}\u201C: ${job.flowId}`);
+  if (job.datasetId && !storage.getDataset(job.datasetId)) {
+    throw new Error(`Eintrag des Zeitplan-Jobs nicht gefunden: ${job.datasetId}`);
+  }
+  const options = job.allLogins ? { allLogins: true } : job.loginId ? { loginIds: { [job.siteId]: job.loginId } } : {};
+  return resolveLoginPlan(job.siteId, site.name, options);
+}
+function enqueueJobRuns(job, logins, labelPrefix, interactionTimeoutMs) {
+  return logins.map((login) => enqueuePublishTask(`${labelPrefix} ${job.id}/${login.name}`, async () => {
+    if (!startupRunExecutor) {
+      throw new Error("Zeitplan-Ausf\xFChrung ist nicht initialisiert (setStartupRunExecutor)");
+    }
+    await startupRunExecutor(datasetForJob(job), job.siteId, job.flowId, {
+      loginId: login.id,
+      autoSubmit: false,
+      interactionTimeoutMs
+    });
+  }));
+}
+function clearTimedSchedulerTimer() {
+  if (!timedSchedulerTimer) return;
+  clearTimeout(timedSchedulerTimer);
+  timedSchedulerTimer = null;
+}
+function nextRunForJob(job, from) {
+  if (job.schedule.type === "startup") return null;
+  return nextScheduledRunAt(job.schedule, job.lastRunAt, from, job.updatedAt ?? job.createdAt);
+}
+function planNextTimedRun() {
+  clearTimedSchedulerTimer();
+  const generation = ++timedSchedulerGeneration;
+  if (!timedSchedulerRunning) return;
+  const now = /* @__PURE__ */ new Date();
+  const plannedDueTimes = /* @__PURE__ */ new Map();
+  let earliest = null;
+  for (const job of listSchedulerJobs()) {
+    if (!job.enabled || job.schedule.type === "startup" || timedJobsInFlight.has(job.id)) continue;
+    const dueAt = nextRunForJob(job, now);
+    if (!dueAt) continue;
+    plannedDueTimes.set(job.id, dueAt.getTime());
+    if (!earliest || dueAt.getTime() < earliest.dueAt.getTime()) {
+      earliest = { job, dueAt };
+    }
+  }
+  if (!earliest) return;
+  const delay = Math.min(
+    MAX_TIMER_DELAY_MS,
+    Math.max(0, earliest.dueAt.getTime() - now.getTime())
+  );
+  timedSchedulerTimer = setTimeout(() => {
+    timedSchedulerTimer = null;
+    if (!timedSchedulerRunning || generation !== timedSchedulerGeneration) return;
+    fireDueTimedJobs(plannedDueTimes);
+    planNextTimedRun();
+  }, delay);
+}
+function fireDueTimedJobs(plannedDueTimes) {
+  const nowWithTolerance = Date.now() + TIMER_DUE_TOLERANCE_MS;
+  for (const job of listSchedulerJobs()) {
+    if (!job.enabled || job.schedule.type === "startup" || timedJobsInFlight.has(job.id)) continue;
+    const plannedAt = plannedDueTimes.get(job.id);
+    if (plannedAt === void 0 || plannedAt > nowWithTolerance) continue;
+    triggerTimedJob(job);
+  }
+}
+async function executeTimedJob(job) {
+  try {
+    markSchedulerJobTriggered(job.id, (/* @__PURE__ */ new Date()).toISOString());
+  } catch (err) {
+    console.error(`[startupScheduler] lastRunAt f\xFCr Job ${job.id} konnte nicht gespeichert werden:`, err);
+  }
+  let logins;
+  try {
+    logins = expandJobLogins(job);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[startupScheduler] Zeitplan-Job ${job.id} \xFCbersprungen: ${message}`);
+    return;
+  }
+  const queued = enqueueJobRuns(job, logins, "Zeitplan-Lauf");
+  await Promise.all(queued);
+  console.log(`[startupScheduler] Zeitplan-Job ${job.id} abgeschlossen (${logins.length} Lauf/L\xE4ufe).`);
+}
+function triggerTimedJob(job) {
+  if (timedJobsInFlight.has(job.id)) return;
+  timedJobsInFlight.add(job.id);
+  console.log(`[startupScheduler] Zeitplan-Job ${job.id} ist f\xE4llig und wird eingeplant.`);
+  void executeTimedJob(job).catch((err) => {
+    console.error(`[startupScheduler] Unerwarteter Fehler in Zeitplan-Job ${job.id}:`, err);
+  }).finally(() => {
+    timedJobsInFlight.delete(job.id);
+    rescheduleTimedJobs();
+  });
+}
+function runSchedulerJobNow(jobId) {
+  const job = listSchedulerJobs().find((entry) => entry.id === jobId);
+  if (!job) throw new Error(`Zeitplan-Job nicht gefunden: ${jobId}`);
+  if (timedJobsInFlight.has(job.id)) {
+    throw new Error("manualRunAlreadyRunning");
+  }
+  const logins = expandJobLogins(job);
+  timedJobsInFlight.add(job.id);
+  const queued = enqueueJobRuns(job, logins, "Manueller Lauf");
+  void Promise.all(queued).catch((err) => {
+    console.error(`[startupScheduler] Fehler im manuellen Lauf von Job ${job.id}:`, err);
+  }).finally(() => {
+    timedJobsInFlight.delete(job.id);
+  });
+}
+function rescheduleTimedJobs() {
+  if (!timedSchedulerRunning) return;
+  planNextTimedRun();
+}
+var MAX_TIMER_DELAY_MS, TIMER_DUE_TOLERANCE_MS, startupRunExecutor, timedSchedulerRunning, timedSchedulerTimer, timedSchedulerGeneration, timedJobsInFlight;
+var init_startupScheduler = __esm({
+  "src/main/startupScheduler.ts"() {
+    "use strict";
+    init_scheduleUtils();
+    init_storage();
+    init_schedulerStore();
+    init_publishService();
+    MAX_TIMER_DELAY_MS = 2147e6;
+    TIMER_DUE_TOLERANCE_MS = 250;
+    startupRunExecutor = null;
+    timedSchedulerRunning = false;
+    timedSchedulerTimer = null;
+    timedSchedulerGeneration = 0;
+    timedJobsInFlight = /* @__PURE__ */ new Set();
+  }
+});
+
+// src/main/api.ts
+var api_exports = {};
+__export(api_exports, {
+  apiImpl: () => apiImpl,
+  registerIpc: () => registerIpc
+});
+function broadcast(channel, ...args) {
+  for (const win of import_electron3.BrowserWindow.getAllWindows()) {
+    win.webContents.send(channel, ...args);
+  }
+}
+function requireSite(siteId) {
+  const site = storage.getSite(siteId);
+  if (!site) throw new Error(`Site nicht gefunden: ${siteId}`);
+  return site;
+}
+function requireDataset(datasetId) {
+  const ds = storage.getDataset(datasetId);
+  if (!ds) throw new Error(`Eintrag nicht gefunden: ${datasetId}`);
+  return ds;
+}
+function requireLogin(siteId, loginId) {
+  requireSite(siteId);
+  const login = storage.resolveLogin(siteId, loginId);
+  if (!login) throw new Error(`Login nicht gefunden: ${loginId ?? "(Standard)"}`);
+  return login;
+}
+async function executeDatasetRun(dataset, siteId, flowId, opts) {
+  const site = requireSite(siteId);
+  const flow = site.flows.find((f) => f.id === flowId);
+  if (!flow) throw new Error(`Flow nicht gefunden: ${flowId}`);
+  if (opts?.loginId) requireLogin(siteId, opts.loginId);
+  const run = await runFlow(dataset, siteId, flow, opts ?? {}, {
+    onUpdate: (r) => {
+      r.siteName = site.name;
+      broadcast("run:update", r);
+    },
+    requestInput: (runId, promptLabel) => {
+      broadcast("run:inputRequest", { runId, promptLabel });
+      return new Promise((resolve2) => {
+        pendingInputs.set(runId, resolve2);
+      });
+    },
+    waitForUserConfirm: (runId, message) => {
+      broadcast("run:confirmRequest", { runId, message });
+      return new Promise((resolve2) => {
+        pendingConfirms.set(runId, resolve2);
+      });
+    }
+  });
+  run.siteName = site.name;
+  storage.saveRun(run);
+  pendingInputs.delete(run.id);
+  pendingConfirms.delete(run.id);
+  broadcast("run:update", run);
+  return run;
+}
+function schedulerScheduleErrorText(error) {
+  switch (error) {
+    case "timeInvalid":
+      return "Bitte eine g\xFCltige Uhrzeit im Format HH:MM f\xFCr den Zeitplan angeben.";
+    case "weekdaysRequired":
+      return "Bitte mindestens einen Wochentag f\xFCr den w\xF6chentlichen Zeitplan w\xE4hlen.";
+    case "intervalInvalid":
+      return "Bitte eine g\xFCltige positive Minutenzahl f\xFCr das Intervall angeben.";
+    case "intervalTooSmall":
+      return "Das Intervall muss mindestens 5 Minuten betragen.";
+  }
+}
+function validateSchedulerJobInput(input) {
+  const siteId = typeof input.siteId === "string" ? input.siteId.trim() : "";
+  const flowId = typeof input.flowId === "string" ? input.flowId.trim() : "";
+  const site = siteId ? requireSite(siteId) : void 0;
+  if (!site) throw new Error("Bitte eine Seite f\xFCr den Zeitplan-Job w\xE4hlen.");
+  const flow = site.flows.find((entry) => entry.id === flowId);
+  if (!flow) throw new Error("Bitte einen Ablauf f\xFCr den Zeitplan-Job w\xE4hlen.");
+  const allLogins = input.allLogins === true;
+  const loginId = typeof input.loginId === "string" && input.loginId.trim() ? input.loginId.trim() : void 0;
+  if (allLogins && loginId) throw new Error("Zeitplan-Job ung\xFCltig: loginId und allLogins schlie\xDFen sich aus.");
+  if (!allLogins) {
+    if (!loginId) throw new Error("Bitte einen Login oder \u201Ealle Logins\u201C f\xFCr den Zeitplan-Job w\xE4hlen.");
+    requireLogin(siteId, loginId);
+  } else if (storage.listLoginsForSite(siteId).length === 0) {
+    throw new Error("Diese Seite hat keinen Login f\xFCr \u201Ealle Logins\u201C.");
+  }
+  const datasetId = typeof input.datasetId === "string" && input.datasetId.trim() ? input.datasetId.trim() : void 0;
+  if (datasetId) requireDataset(datasetId);
+  if (input.schedule !== void 0) {
+    const rawSchedule = input.schedule;
+    const rawType = rawSchedule && typeof rawSchedule === "object" && !Array.isArray(rawSchedule) ? rawSchedule.type : void 0;
+    if (rawType !== "startup" && rawType !== "daily" && rawType !== "weekly" && rawType !== "interval") {
+      throw new Error("Bitte einen g\xFCltigen Zeitplan-Typ f\xFCr den Zeitplan-Job w\xE4hlen.");
+    }
+    if (rawType === "weekly") {
+      const rawWeekdays = rawSchedule.weekdays;
+      if (Array.isArray(rawWeekdays) && rawWeekdays.some(
+        (day) => typeof day !== "number" || !Number.isInteger(day) || day < 0 || day > 6
+      )) {
+        throw new Error("Bitte g\xFCltige Wochentage (0 bis 6) f\xFCr den w\xF6chentlichen Zeitplan w\xE4hlen.");
+      }
+    }
+  }
+  const schedule = normalizeSchedulerSchedule(input.schedule);
+  const scheduleError = validateSchedulerSchedule(schedule);
+  if (scheduleError) throw new Error(schedulerScheduleErrorText(scheduleError));
+  return {
+    siteId,
+    flowId,
+    loginId: allLogins ? void 0 : loginId,
+    allLogins,
+    datasetId,
+    schedule,
+    enabled: input.enabled !== false
+  };
+}
+function sanitizeExportFileName(name) {
+  const cleaned = name.trim().toLowerCase().replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  return cleaned || "creation";
+}
+function ensureCreationExportExtension(filePath) {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(CREATION_EXPORT_EXTENSION)) return filePath;
+  if (lower.endsWith(".json")) {
+    return filePath.slice(0, filePath.length - ".json".length) + CREATION_EXPORT_EXTENSION;
+  }
+  return filePath + CREATION_EXPORT_EXTENSION;
+}
+async function writeCreationExportWithDialog(file, warnings, name) {
+  const content = serializeCreationExport(file);
+  if (Buffer.byteLength(content, "utf-8") > MAX_CREATION_EXPORT_BYTES) {
+    throw new Error("Der Export ist zu gro\xDF \u2014 das deutet auf fehlerhafte Daten hin und wird abgebrochen.");
+  }
+  const win = import_electron3.BrowserWindow.getAllWindows()[0];
+  const result = await import_electron3.dialog.showSaveDialog(win, {
+    title: "Creation exportieren",
+    defaultPath: `${sanitizeExportFileName(name)}${CREATION_EXPORT_EXTENSION}`,
+    filters: [{ name: "MultiPublish-Export", extensions: ["json"] }]
+  });
+  if (result.canceled || !result.filePath) return null;
+  const filePath = ensureCreationExportExtension(result.filePath);
+  fs4.writeFileSync(filePath, content, "utf-8");
+  return { filePath, warnings };
+}
+function registerIpc() {
+  setContextInitHook(registerBindings);
+  for (const [name, fn] of Object.entries(apiImpl)) {
+    import_electron3.ipcMain.handle(`api:${name}`, async (_event, ...args) => {
+      try {
+        return { ok: true, data: await fn(...args) };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    });
+  }
+  import_electron3.ipcMain.handle("run:provideInput", (_e, runId, value) => {
+    pendingInputs.get(runId)?.(value);
+    pendingInputs.delete(runId);
+  });
+  import_electron3.ipcMain.handle("run:confirm", (_e, runId, mode = "click") => {
+    pendingConfirms.get(runId)?.(mode);
+    pendingConfirms.delete(runId);
+  });
+}
+var import_electron3, fs4, path4, pendingInputs, pendingConfirms, MAX_CREATION_EXPORT_BYTES, apiImpl;
+var init_api = __esm({
+  "src/main/api.ts"() {
+    "use strict";
+    import_electron3 = __toESM(require_electron_stub());
+    fs4 = __toESM(require("fs"));
+    path4 = __toESM(require("path"));
+    init_types();
+    init_scheduleUtils();
+    init_creationTransfer();
+    init_storage();
+    init_sessionManager();
+    init_browserController();
+    init_flowRunner();
+    init_settings();
+    init_serverManager();
+    init_publishService();
+    init_autostart();
+    init_schedulerStore();
+    init_startupScheduler();
+    pendingInputs = /* @__PURE__ */ new Map();
+    pendingConfirms = /* @__PURE__ */ new Map();
+    MAX_CREATION_EXPORT_BYTES = 5 * 1024 * 1024;
+    apiImpl = {
+      // ---- Sites ----
+      async listSites() {
+        return storage.listSites();
+      },
+      async createSite(input) {
+        const site = {
+          id: newId(),
+          name: input.name.trim(),
+          baseUrl: input.baseUrl.trim(),
+          loginUrl: input.loginUrl.trim(),
+          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          flows: []
+        };
+        const saved = storage.saveSite(site);
+        storage.ensureDefaultLogin(saved.id);
+        return saved;
+      },
+      async updateSite(site) {
+        return storage.saveSite(site);
+      },
+      async deleteSite(siteId) {
+        await sessionManager.closeAllForSite(siteId);
+        storage.deleteSite(siteId);
+      },
+      // ---- Logins ----
+      async listLogins(siteId) {
+        const logins = storage.listLogins();
+        if (!siteId) return logins;
+        return logins.filter((login) => login.siteId === siteId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      },
+      async createLogin(siteId, input) {
+        requireSite(siteId);
+        const name = input.name.trim();
+        if (!name) throw new Error("Der Login braucht einen Namen.");
+        const login = {
+          id: newId(),
+          siteId,
+          name,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          isDefault: false
+        };
+        return storage.saveLogin(login);
+      },
+      async renameLogin(loginId, name) {
+        const login = storage.getLogin(loginId);
+        if (!login) throw new Error(`Login nicht gefunden: ${loginId}`);
+        const trimmed = name.trim();
+        if (!trimmed) throw new Error("Der Login braucht einen Namen.");
+        login.name = trimmed;
+        return storage.saveLogin(login);
+      },
+      async deleteLogin(loginId) {
+        const login = storage.getLogin(loginId);
+        if (!login) return;
+        const siblings = storage.listLoginsForSite(login.siteId).filter((entry) => entry.id !== loginId);
+        if (siblings.length === 0) {
+          throw new Error("Der letzte Login einer Seite kann nicht gel\xF6scht werden.");
+        }
+        await sessionManager.close(login.siteId, login.id);
+        storage.deleteLogin(loginId);
+      },
+      // ---- Flows ----
+      async saveFlow(siteId, flow) {
+        const site = requireSite(siteId);
+        flow.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        const i = site.flows.findIndex((f) => f.id === flow.id);
+        if (i >= 0) site.flows[i] = flow;
+        else {
+          flow.createdAt = flow.createdAt || (/* @__PURE__ */ new Date()).toISOString();
+          site.flows.push(flow);
+        }
+        return storage.saveSite(site);
+      },
+      async deleteFlow(siteId, flowId) {
+        const site = requireSite(siteId);
+        site.flows = site.flows.filter((f) => f.id !== flowId);
+        return storage.saveSite(site);
+      },
+      // ---- Datasets ----
+      // ---- Formulare ----
+      async listForms() {
+        return storage.listForms();
+      },
+      async createForm(input) {
+        if (!input.name?.trim()) throw new Error("Das Formular braucht einen Namen.");
+        if (!Array.isArray(input.fields)) throw new Error("Das Formular braucht eine g\xFCltige Feldliste (leer ist erlaubt).");
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const form = {
+          id: newId(),
+          name: input.name.trim(),
+          description: input.description,
+          fields: input.fields,
+          createdAt: now,
+          updatedAt: now
+        };
+        return storage.saveForm(form);
+      },
+      async updateForm(form) {
+        if (!storage.getForm(form.id)) throw new Error(`Formular nicht gefunden: ${form.id}`);
+        return storage.saveForm(form);
+      },
+      async deleteForm(formId) {
+        const entries = storage.listDatasets().filter((d) => d.formId === formId);
+        if (entries.length > 0) {
+          throw new Error(
+            `Das Formular kann nicht gel\xF6scht werden: ${entries.length} gespeicherte ${entries.length === 1 ? "Eingabe ist" : "Eingaben sind"} damit verkn\xFCpft. L\xF6sche zuerst die Eintr\xE4ge.`
+          );
+        }
+        storage.deleteForm(formId);
+      },
+      async listDatasets() {
+        return storage.listDatasets();
+      },
+      async createDataset(input) {
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const ds = {
+          id: newId(),
+          formId: input.formId,
+          title: input.title ?? "",
+          description: input.description ?? "",
+          shortDescription: input.shortDescription ?? "",
+          tags: input.tags ?? [],
+          files: input.files ?? [],
+          customFields: input.customFields ?? {},
+          createdAt: now,
+          updatedAt: now
+        };
+        storage.datasetDir(ds.id);
+        return storage.saveDataset(ds);
+      },
+      async updateDataset(dataset) {
+        return storage.saveDataset(dataset);
+      },
+      async getFileDataUrl(datasetId, file) {
+        const filePath = storage.datasetFilePath(datasetId, file);
+        if (!fs4.existsSync(filePath)) throw new Error("Datei nicht gefunden");
+        const ext = file.toLowerCase().split(".").pop() ?? "";
+        const mime = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : ext === "webp" ? "image/webp" : ext === "bmp" ? "image/bmp" : "image/jpeg";
+        const buf = fs4.readFileSync(filePath);
+        if (buf.length > 20 * 1024 * 1024) throw new Error("Datei zu gross fuer Vorschau");
+        return "data:" + mime + ";base64," + buf.toString("base64");
+      },
+      async deleteDataset(datasetId) {
+        storage.deleteDataset(datasetId);
+      },
+      async importFiles(datasetId, kind) {
+        const ds = requireDataset(datasetId);
+        const win = import_electron3.BrowserWindow.getAllWindows()[0];
+        const filters = kind === "image" ? [{ name: "Bilder", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }] : kind === "model" ? [{ name: "3D-Modelle", extensions: ["stl", "3mf", "obj", "step", "stp", "amf", "ply"] }] : kind === "gcode" ? [{ name: "Druckdateien", extensions: ["gcode", "gco", "bgcode"] }] : [{ name: "Alle Dateien", extensions: ["*"] }];
+        const result = await import_electron3.dialog.showOpenDialog(win, {
+          title: kind === "image" ? "Bilder ausw\xE4hlen" : "Dateien ausw\xE4hlen",
+          properties: ["openFile", "multiSelections"],
+          filters
+        });
+        if (!result.canceled) {
+          for (const filePath of result.filePaths) {
+            const storedName = storage.importFileIntoDataset(datasetId, filePath);
+            ds.files.push({
+              file: storedName,
+              originalName: filePath.split(/[\\/]/).pop() ?? storedName,
+              kind
+            });
+          }
+          storage.saveDataset(ds);
+        }
+        return ds;
+      },
+      async removeFile(datasetId, file) {
+        const ds = requireDataset(datasetId);
+        storage.removeFileFromDataset(datasetId, file);
+        ds.files = ds.files.filter((f) => f.file !== file);
+        return storage.saveDataset(ds);
+      },
+      async openDatasetFolder(datasetId) {
+        await import_electron3.shell.openPath(storage.datasetDir(datasetId));
+      },
+      // ---- Browser / Sessions ----
+      async openLogin(siteId, loginId) {
+        const site = requireSite(siteId);
+        const login = requireLogin(siteId, loginId);
+        const page = await sessionManager.getPage(siteId, login.id);
+        if (page.url() !== site.loginUrl) {
+          await page.goto(site.loginUrl, { waitUntil: "domcontentloaded", timeout: 3e4 }).catch(() => void 0);
+        }
+        await page.bringToFront().catch(() => void 0);
+        storage.touchLogin(login.id);
+        sessionManager.invalidateSessionData(siteId, login.id);
+      },
+      async closeBrowser(siteId, loginId) {
+        if (loginId) {
+          await sessionManager.close(siteId, loginId);
+        } else {
+          await sessionManager.closeAllForSite(siteId);
+        }
+      },
+      async sessionStatus(siteId, loginId) {
+        const site = storage.getSite(siteId);
+        const login = site ? requireLogin(siteId, loginId) : void 0;
+        const open = login ? sessionManager.isOpen(siteId, login.id) : false;
+        let loggedIn = "unknown";
+        if (site && login) {
+          loggedIn = await sessionManager.hasSessionCookies(siteId, site.baseUrl, login.id) ? "yes" : "unknown";
+        }
+        return {
+          siteId,
+          loginId: login?.id,
+          loginName: login?.name,
+          browserOpen: open,
+          openLoginIds: sessionManager.openLoginIds(siteId),
+          loggedIn,
+          checking: false
+        };
+      },
+      async readSessionData(siteId, loginId) {
+        const site = requireSite(siteId);
+        const login = requireLogin(siteId, loginId);
+        const snapshot = await sessionManager.readSessionData(siteId, login.id, site.baseUrl);
+        return {
+          loginId: login.id,
+          loginName: login.name,
+          cookies: snapshot.cookies,
+          localStorage: snapshot.localStorage,
+          readAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+      },
+      // ---- Recorder ----
+      async startRecording(siteId, startUrl, loginId) {
+        const login = requireLogin(siteId, loginId);
+        await startRecording(siteId, startUrl, (ev) => {
+          broadcast("recorder:event", siteId, login.id, ev);
+        }, login.id);
+      },
+      async stopRecording(siteId, loginId) {
+        return stopRecording(siteId, loginId);
+      },
+      // ---- Picker ----
+      async pickElement(siteId, url, loginId) {
+        const login = requireLogin(siteId, loginId);
+        return pickElement(siteId, url, login.id);
+      },
+      // ---- Ausführen ----
+      async runFlow(datasetId, siteId, flowId, opts) {
+        const normalizedDatasetId = typeof datasetId === "string" && datasetId.trim() ? datasetId.trim() : null;
+        const dataset = normalizedDatasetId ? requireDataset(normalizedDatasetId) : null;
+        return executeDatasetRun(dataset, siteId, flowId, opts);
+      },
+      async abortRun(runId) {
+        abortRun(runId);
+        pendingInputs.get(runId)?.("");
+        pendingConfirms.get(runId)?.("skip");
+        pendingInputs.delete(runId);
+        pendingConfirms.delete(runId);
+      },
+      // ---- Historie ----
+      async listRuns() {
+        return storage.listRuns();
+      },
+      async deleteRun(runId) {
+        storage.deleteRun(runId);
+      },
+      // ---- Einstellungen (lokale API / MCP / Headless) ----
+      // Server-Start/Stopp passiert live über den Settings-Listener im
+      // serverManager — diese Methoden müssen sich nicht selbst darum kümmern.
+      async getSettings() {
+        return loadSettings();
+      },
+      async updateSettings(patch) {
+        return updateSettings(patch);
+      },
+      async regenerateApiKey() {
+        return regenerateApiKey();
+      },
+      async getServerStatus() {
+        return getServerStatus();
+      },
+      // ---- Windows-Autostart ----
+      async getAutostartStatus() {
+        return getAutostartStatus();
+      },
+      async setAutostartEnabled(enabled) {
+        return setAutostartEnabled(enabled === true);
+      },
+      // ---- Zeitplan-Jobs für den App-Start ----
+      async listSchedulerJobs() {
+        return listSchedulerJobs();
+      },
+      async createSchedulerJob(input) {
+        const created = insertSchedulerJob(validateSchedulerJobInput(input));
+        rescheduleTimedJobs();
+        return created;
+      },
+      async updateSchedulerJob(job) {
+        if (!getSchedulerJob(job.id)) throw new Error(`Zeitplan-Job nicht gefunden: ${job.id}`);
+        const validated = validateSchedulerJobInput(job);
+        const updated = updateSchedulerJobRecord({ ...job, ...validated });
+        rescheduleTimedJobs();
+        return updated;
+      },
+      async deleteSchedulerJob(jobId) {
+        deleteSchedulerJobRecord(jobId);
+        rescheduleTimedJobs();
+      },
+      async runSchedulerJobNow(jobId) {
+        runSchedulerJobNow(jobId);
+      },
+      // ---- Eigene Sprachpakete ----
+      async listCustomLanguages() {
+        return storage.listCustomLanguages();
+      },
+      async saveCustomLanguage(language) {
+        return storage.saveCustomLanguage(language);
+      },
+      async deleteCustomLanguage(code) {
+        storage.deleteCustomLanguage(code);
+      },
+      async exportLanguagePackage(input) {
+        if (!input || typeof input.content !== "string" || input.content.trim().length === 0) {
+          throw new Error("Leeres Sprachpaket kann nicht exportiert werden");
+        }
+        if (Buffer.byteLength(input.content, "utf-8") > 2 * 1024 * 1024) {
+          throw new Error("Sprachpaket ist zu gro\xDF");
+        }
+        const win = import_electron3.BrowserWindow.getAllWindows()[0];
+        const requestedName = path4.basename(input.suggestedFileName || "sprachpaket.json");
+        const safeName = requestedName.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-");
+        const withExtension = safeName.toLowerCase().endsWith(".json") ? safeName : `${safeName}.json`;
+        const result = await import_electron3.dialog.showSaveDialog(win, {
+          title: typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 120) : "Sprache exportieren",
+          defaultPath: withExtension,
+          filters: [{ name: "JSON", extensions: ["json"] }]
+        });
+        if (result.canceled || !result.filePath) return { canceled: true };
+        let filePath = result.filePath;
+        if (!filePath.toLowerCase().endsWith(".json")) filePath += ".json";
+        fs4.writeFileSync(filePath, input.content, "utf-8");
+        return { canceled: false, filePath };
+      },
+      async pickLanguagePackageFile(title) {
+        const win = import_electron3.BrowserWindow.getAllWindows()[0];
+        const result = await import_electron3.dialog.showOpenDialog(win, {
+          title: typeof title === "string" && title.trim() ? title.trim().slice(0, 120) : "Sprachpaket importieren",
+          properties: ["openFile"],
+          filters: [{ name: "JSON", extensions: ["json"] }]
+        });
+        const filePath = result.filePaths[0];
+        if (result.canceled || !filePath) return { canceled: true };
+        const stat = fs4.statSync(filePath);
+        if (stat.size > 2 * 1024 * 1024) throw new Error("Sprachpaket ist zu gro\xDF");
+        return { canceled: false, filePath, content: fs4.readFileSync(filePath, "utf-8") };
+      },
+      // ---- Creations teilen (Export/Import portabler Dateien) ----
+      async exportSite(siteId) {
+        const site = requireSite(siteId);
+        const { file, warnings } = buildSiteExportFile(site);
+        return writeCreationExportWithDialog(file, warnings, site.name);
+      },
+      async exportForm(formId) {
+        const form = storage.getForm(formId);
+        if (!form) throw new Error(`Formular nicht gefunden: ${formId}`);
+        const { file, warnings } = buildFormExportFile(form);
+        return writeCreationExportWithDialog(file, warnings, form.name);
+      },
+      async importCreation() {
+        const win = import_electron3.BrowserWindow.getAllWindows()[0];
+        const result = await import_electron3.dialog.showOpenDialog(win, {
+          title: "Creation importieren",
+          properties: ["openFile"],
+          filters: [
+            { name: "MultiPublish-Export", extensions: ["json"] },
+            { name: "Alle Dateien", extensions: ["*"] }
+          ]
+        });
+        const filePath = result.filePaths[0];
+        if (result.canceled || !filePath) return null;
+        let content;
+        try {
+          const stat = fs4.statSync(filePath);
+          if (stat.size > MAX_CREATION_EXPORT_BYTES) {
+            throw new Error("too-big");
+          }
+          content = fs4.readFileSync(filePath, "utf-8");
+        } catch (err) {
+          if (err instanceof Error && err.message === "too-big") {
+            throw new Error("Die Exportdatei ist zu gro\xDF f\xFCr einen MultiPublish-Export (maximal 5 MB).");
+          }
+          throw new Error("Die Datei konnte nicht gelesen werden. Bitte pr\xFCfe, ob sie existiert und zug\xE4nglich ist.");
+        }
+        const parsed = parseCreationExport(content);
+        return importCreationPayload(parsed, storage);
+      },
+      // ---- Sonstiges ----
+      async openExternal(url) {
+        if (!/^https?:\/\//i.test(url)) throw new Error("Nur http(s)-URLs erlaubt");
+        await import_electron3.shell.openExternal(url);
+      }
+    };
+    setRunExecutor((datasetId, siteId, flowId, opts) => apiImpl.runFlow(datasetId, siteId, flowId, opts));
+    setStartupRunExecutor((dataset, siteId, flowId, opts) => executeDatasetRun(dataset, siteId, flowId, opts));
+  }
+});
+
+// scripts/test-export-import.ts
+var fs5 = __toESM(require("fs"));
+var os = __toESM(require("os"));
+var path5 = __toESM(require("path"));
+var passed = 0;
+var failed = 0;
+function expect(condition, name) {
+  if (condition) {
+    passed++;
+    console.log(`  \u2713 ${name}`);
+  } else {
+    failed++;
+    console.log(`  \u2717 ${name}`);
+  }
+}
+function expectThrows(fn, needle, name) {
+  try {
+    fn();
+    expect(false, `${name} (kein Fehler geworfen)`);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    expect(message.includes(needle), `${name} (Fehlertext: \u201E${message.slice(0, 90)}")`);
+  }
+}
+function findSensitiveKeyViolations(value, trail = "$") {
+  const violations = [];
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => violations.push(...findSensitiveKeyViolations(entry, `${trail}[${index}]`)));
+    return violations;
+  }
+  if (typeof value !== "object" || value === null) return violations;
+  for (const [key, entryValue] of Object.entries(value)) {
+    const location = `${trail}.${key}`;
+    if (/cookie|localstorage|sessionstorage|session|token|secret/i.test(key)) {
+      const isPlaceholder = typeof entryValue === "string" && entryValue.includes("{{");
+      if (!isPlaceholder) violations.push(location);
+    }
+    violations.push(...findSensitiveKeyViolations(entryValue, location));
+  }
+  return violations;
+}
+function stepsFingerprint(steps) {
+  return JSON.stringify(steps.map((step) => {
+    const clone = { ...step };
+    delete clone.id;
+    return clone;
+  }));
+}
+async function main() {
+  console.log("=== MultiPublish Export/Import-Rundreise ===\n");
+  const root = fs5.mkdtempSync(path5.join(os.tmpdir(), "mf-export-test-"));
+  const sourceDir = path5.join(root, "source-userdata");
+  const freshDir = path5.join(root, "fresh-userdata");
+  const exportDir = path5.join(root, "exports");
+  fs5.mkdirSync(path5.join(sourceDir, "data"), { recursive: true });
+  fs5.mkdirSync(exportDir, { recursive: true });
+  const realData = path5.join(os.homedir(), "AppData", "Roaming", "MultiPublish", "data");
+  if (!fs5.existsSync(path5.join(realData, "sites.json"))) {
+    console.error("Keine echten Daten unter %APPDATA%/MultiPublish/data gefunden \u2014 Test nicht m\xF6glich.");
+    process.exit(1);
+  }
+  for (const file of ["sites.json", "forms.json", "logins.json", "datasets.json"]) {
+    const source = path5.join(realData, file);
+    if (fs5.existsSync(source)) fs5.copyFileSync(source, path5.join(sourceDir, "data", file));
+  }
+  console.log("echte Daten gelesen (nur Kopie angelegt, Original unver\xE4ndert)");
+  process.env.MF_TEST_USERDATA = sourceDir;
+  const electronStub = require_electron_stub();
+  const { storage: storage2, Storage: Storage2 } = (init_storage(), __toCommonJS(storage_exports));
+  const { apiImpl: apiImpl2 } = (init_api(), __toCommonJS(api_exports));
+  const transfer = (init_creationTransfer(), __toCommonJS(creationTransfer_exports));
+  try {
+    const realSites = storage2.listSites();
+    const creality = realSites.find((site) => site.name === "Creality Cloud");
+    expect(!!creality, "echte Creality-Cloud-Seite in den Daten gefunden");
+    if (!creality) throw new Error("Creality-Site fehlt");
+    console.log("\n--- A: Export der echten Creality-Site ---");
+    const exportFile = path5.join(exportDir, "creality-export");
+    electronStub.__setDialog({ saveFilePath: exportFile });
+    const exportResult = await apiImpl2.exportSite(creality.id);
+    expect(exportResult !== null, "exportSite liefert ein Ergebnis (Dialog nicht abgebrochen)");
+    expect(!!exportResult && exportResult.filePath.endsWith(".multipublish.json"), `Endung .multipublish.json wird erzwungen (${exportResult?.filePath ?? "-"})`);
+    expect(!!exportResult && fs5.existsSync(exportResult.filePath), "Exportdatei existiert auf der Platte");
+    expect(Array.isArray(exportResult?.warnings), "Ergebnis tr\xE4gt eine (ggf. leere) Warnliste");
+    if (!exportResult) throw new Error("Export abgebrochen");
+    const rawText = fs5.readFileSync(exportResult.filePath, "utf-8");
+    const parsedRaw = JSON.parse(rawText);
+    expect(parsedRaw.format === "multipublish-export", "Format-Kennung stimmt");
+    expect(parsedRaw.version === 1, "Version ist 1");
+    expect(parsedRaw.kind === "site", 'kind ist \u201Esite"');
+    expect(parsedRaw.name === "Creality Cloud", "Name steht im Kopf der Datei");
+    expect(typeof parsedRaw.exportedAt === "string" && !Number.isNaN(Date.parse(parsedRaw.exportedAt)), "exportedAt ist ein ISO-Zeitstempel");
+    const exportedSite = parsedRaw.site;
+    expect(exportedSite.id === creality.id, "IDs bleiben im Export erhalten (Seiten-ID identisch)");
+    expect(exportedSite.flows.length === creality.flows.length, `alle ${creality.flows.length} Abl\xE4ufe sind im Export`);
+    const flowStepsEqual = creality.flows.every((flow) => {
+      const exportedFlow = exportedSite.flows.find((candidate) => candidate.id === flow.id);
+      return !!exportedFlow && exportedFlow.steps.length === flow.steps.length;
+    });
+    expect(flowStepsEqual, "Schritt-Zahlen aller Abl\xE4ufe stimmen \xFCberein");
+    expect(exportedSite.loginUrl === creality.loginUrl, "Login-URL ist im Export enthalten (nur eine URL, keine Zugangsdaten)");
+    console.log("\n--- A2: Keine Zugangsdaten/Profile/Logins im Export ---");
+    const violations = findSensitiveKeyViolations(JSON.parse(rawText));
+    expect(violations.length === 0, `keine sensitiven Keys ohne Platzhalter im Export${violations.length ? ` \u2014 gefunden: ${violations.slice(0, 3).join(", ")}` : ""}`);
+    expect(rawText.includes("{{cookie.model_token}}"), "Platzhalter-Verweise ({{cookie.\u2026}}) bleiben erhalten \u2014 der Ablauf braucht sie");
+    expect(!rawText.includes("profilePath"), "keine Profil-Pfade im Export");
+    expect(!rawText.includes("Standard-Login"), "keine Login-Namen im Export");
+    const realLogins = JSON.parse(fs5.readFileSync(path5.join(sourceDir, "data", "logins.json"), "utf-8"));
+    const leakedLogin = realLogins.find((login) => login.name.length > 3 && rawText.includes(login.name));
+    expect(!leakedLogin, `kein einziger echte Login-Name in der Datei${leakedLogin ? ` \u2014 LECK: ${leakedLogin.name}` : ""}`);
+    console.log("\n--- B: Import in einen FRISCHEN Datenstand ---");
+    process.env.MF_TEST_USERDATA = freshDir;
+    const freshStorage = new Storage2();
+    const parsedFile = transfer.parseCreationExport(rawText);
+    const importResult = transfer.importCreationPayload(parsedFile, freshStorage);
+    expect(importResult.kind === "site", 'Import meldet kind \u201Esite"');
+    expect(importResult.name === "Creality Cloud", "kein Namenskonflikt im frischen Stand \u2014 Name bleibt");
+    expect(importResult.id !== creality.id, "die importierte Seite bekommt eine NEUE ID");
+    const importedSites = freshStorage.listSites();
+    expect(importedSites.length === 1, "frischer Stand enth\xE4lt genau eine Seite");
+    const imported = importedSites[0];
+    expect(imported.flows.length === creality.flows.length, "Ablauf-Anzahl \xFCberlebt die Rundreise");
+    const allIdsFresh = /* @__PURE__ */ new Set();
+    let structureOk = true;
+    let idsAllNew = true;
+    let idsUnique = true;
+    for (const originalFlow of creality.flows) {
+      const importedFlow = imported.flows.find((candidate) => candidate.name === originalFlow.name);
+      if (!importedFlow) {
+        structureOk = false;
+        break;
+      }
+      if (importedFlow.id === originalFlow.id) idsAllNew = false;
+      if (allIdsFresh.has(importedFlow.id)) idsUnique = false;
+      allIdsFresh.add(importedFlow.id);
+      if (stepsFingerprint(importedFlow.steps) !== stepsFingerprint(originalFlow.steps)) structureOk = false;
+      for (let i = 0; i < originalFlow.steps.length; i++) {
+        if (importedFlow.steps[i].id === originalFlow.steps[i].id) idsAllNew = false;
+        if (allIdsFresh.has(importedFlow.steps[i].id)) idsUnique = false;
+        allIdsFresh.add(importedFlow.steps[i].id);
+      }
+    }
+    expect(structureOk, "Schritt-Struktur (Typen, Selektoren, Quellen) ist nach der Rundreise identisch");
+    expect(idsAllNew, "ALLE IDs (Seite, Abl\xE4ufe, Schritte) wurden neu generiert");
+    expect(idsUnique, "alle neuen IDs sind eindeutig");
+    expect(imported.id !== creality.id && imported.loginUrl === creality.loginUrl && imported.baseUrl === creality.baseUrl, "Fachdaten bleiben, IDs nicht");
+    const freshLogins = freshStorage.listLogins().filter((login) => login.siteId === imported.id);
+    expect(freshLogins.length === 1, "frischer (leerer) Standard-Login wird f\xFCr die importierte Seite angelegt");
+    console.log("\n--- C: Import in den Originalbestand (Namenskonflikt) \xFCber die API ---");
+    electronStub.__setDialog({ openFilePaths: [exportResult.filePath] });
+    const collision1 = await apiImpl2.importCreation();
+    expect(!!collision1 && collision1.kind === "site", "API-Import meldet eine Seite");
+    expect(collision1?.name === "Creality Cloud (importiert)", `Namenskonflikt wird mit Suffix gel\xF6st (\u201E${collision1?.name ?? "-"}")`);
+    expect(!!collision1 && collision1.id !== creality.id, "Kollisions-Import vergibt ebenfalls neue ID");
+    const collision2 = await apiImpl2.importCreation();
+    expect(collision2?.name === "Creality Cloud (importiert) (importiert)", "wiederholter Import bleibt eindeutig benannt");
+    expect(storage2.listSites().length === realSites.length + 2, "Originalbestand plus zwei Importe liegen sauber nebeneinander");
+    const originalAfter = storage2.getSite(creality.id);
+    expect(!!originalAfter && originalAfter.flows.length === creality.flows.length, "die Original-Seite bleibt unver\xE4ndert");
+    console.log("\n--- D: Sicherheits-Scan und Tiefen-Bereinigung (synthetisch) ---");
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const evilFlow = {
+      id: "evil-flow",
+      name: "B\xF6ser Ablauf",
+      startUrl: "https://example.com",
+      autoSubmit: false,
+      createdAt: now,
+      updatedAt: now,
+      steps: [
+        {
+          id: "s1",
+          type: "type",
+          target: { strategies: [{ kind: "placeholder", value: "Passwort eingeben", score: 90 }], label: "Passwort" },
+          source: { kind: "fixed", value: "geheim123" }
+        },
+        {
+          id: "s2",
+          type: "type",
+          target: { strategies: [{ kind: "css", value: 'input[name="title"]', score: 80 }], label: "Titel" },
+          source: { kind: "fixed", value: "Ganz normaler Titel" }
+        },
+        {
+          id: "s3",
+          type: "apiRequest",
+          method: "POST",
+          url: "https://example.com/api",
+          headers: {
+            authorization: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9-echt",
+            "x-xsrf-token": "{{cookie.xsrf}}"
+          }
+        },
+        {
+          id: "s4",
+          type: "upload",
+          target: { strategies: [{ kind: "css", value: "input[type=file]", score: 80 }] },
+          source: { kind: "fixedFiles", paths: ["C:\\Users\\stefa\\secret\\modell.stl"] }
+        }
+      ]
+    };
+    const pollutedFlow = { ...evilFlow, cookies: { model_token: "echtes-geheimnis" }, sessionData: "abc" };
+    const evilSite = {
+      id: "evil-site",
+      name: "Testseite",
+      baseUrl: "https://example.com",
+      loginUrl: "https://example.com/login",
+      createdAt: now,
+      flows: [pollutedFlow]
+    };
+    const { file: evilExport, warnings } = transfer.buildSiteExportFile(evilSite);
+    expect(warnings.some((warning) => warning.includes("Passwort")), "Passwort-artiger Festwert erzeugt eine Warnung");
+    expect(!warnings.some((warning) => warning.includes("Titel")), "normaler Festwert erzeugt KEINE Warnung");
+    expect(warnings.some((warning) => warning.includes("authorization")), "hart codierter Authorization-Header erzeugt eine Warnung");
+    expect(warnings.some((warning) => warning.includes("Dateipfade")), "feste Dateipfade erzeugen eine Warnung");
+    const evilText = JSON.stringify(evilExport);
+    expect(!evilText.includes("echtes-geheimnis"), "mitgeschleppte cookie-Metadaten werden entfernt");
+    expect(!evilText.includes("sessionData"), "session-Keys werden entfernt");
+    expect(evilText.includes("{{cookie.xsrf}}"), "Platzhalter-Header bleiben trotz token im Key-Namen erhalten");
+    expect(evilText.includes("geheim123"), "WARNUNG statt Zensur: der Festwert selbst bleibt erhalten (Nutzer wird gewarnt, nicht blockiert)");
+    expect(Array.isArray(evilExport.warnings) && evilExport.warnings.length === warnings.length, "Warnungen stehen auch in der Exportdatei");
+    console.log("\n--- E: Formular-Rundreise ---");
+    const forms = storage2.listForms();
+    const standardForm = forms.find((form) => form.name === "Standard-Formular") ?? forms[0];
+    expect(!!standardForm, "ein Formular existiert in den echten Daten");
+    const formExportPath = path5.join(exportDir, "formular-export.multipublish.json");
+    electronStub.__setDialog({ saveFilePath: formExportPath });
+    const formExportResult = await apiImpl2.exportForm(standardForm.id);
+    expect(!!formExportResult && fs5.existsSync(formExportResult.filePath), "Formular-Export schreibt eine Datei");
+    expect(formExportResult?.warnings.length === 0, "Formular-Exporte haben keine Sicherheitswarnungen");
+    const formParsed = transfer.parseCreationExport(fs5.readFileSync(formExportResult.filePath, "utf-8"));
+    expect(formParsed.kind === "form", 'Formular-Export hat kind \u201Eform"');
+    process.env.MF_TEST_USERDATA = path5.join(root, "fresh-forms-userdata");
+    const freshFormStoreClean = new Storage2();
+    const formImport = transfer.importCreationPayload(formParsed, freshFormStoreClean);
+    expect(formImport.kind === "form", 'Formular-Import meldet kind \u201Eform"');
+    expect(formImport.id !== standardForm.id, "importiertes Formular bekommt neue ID");
+    const importedForm = freshFormStoreClean.listForms().find((form) => form.id === formImport.id);
+    expect(!!importedForm, "importiertes Formular liegt im Storage");
+    expect(!!importedForm && JSON.stringify(importedForm.fields) === JSON.stringify(standardForm.fields), "Feldliste des Formulars \xFCberlebt die Rundreise exakt");
+    expect(!!importedForm && importedForm.name === standardForm.name, "kein Konflikt im frischen Stand \u2014 Formularname bleibt");
+    console.log("\n--- F: Validierung mit deutschen Fehlermeldungen ---");
+    expectThrows(() => transfer.parseCreationExport("das ist kein json"), "JSON", "kaputte JSON-Datei");
+    expectThrows(() => transfer.parseCreationExport('{"format":"fremdformat"}'), "MultiPublish-Export", "fremdes Format");
+    expectThrows(() => transfer.parseCreationExport(JSON.stringify({ format: "multipublish-export", version: 99, kind: "site", name: "x" })), "Version", "unbekannte Version");
+    expectThrows(() => transfer.parseCreationExport(JSON.stringify({ format: "multipublish-export", version: 1, kind: "site", name: "x" })), "Seitendaten", "fehlende Seitendaten");
+    expectThrows(() => transfer.parseCreationExport(JSON.stringify({
+      format: "multipublish-export",
+      version: 1,
+      kind: "site",
+      name: "x",
+      site: { name: "S", baseUrl: "https://x.de", loginUrl: "https://x.de/login", flows: [{ name: "F", startUrl: "https://x.de", steps: [{ type: "navigate" }] }] }
+    })), "Schritt 1", "Schemafehler nennt den Schritt");
+    expectThrows(() => transfer.parseCreationExport(JSON.stringify({
+      format: "multipublish-export",
+      version: 1,
+      kind: "site",
+      name: "x",
+      site: { name: "S", baseUrl: "https://x.de", loginUrl: "https://x.de/login", flows: [{ name: "F", startUrl: "https://x.de", steps: [{ type: "teleport" }] }] }
+    })), "unbekannten Typ", "unbekannter Schritt-Typ wird gemeldet");
+    const validMinimal = transfer.parseCreationExport(JSON.stringify({
+      format: "multipublish-export",
+      version: 1,
+      kind: "form",
+      name: "Mini",
+      form: { name: "Mini", fields: [] }
+    }));
+    expect(validMinimal.kind === "form", "leeres g\xFCltiges Formular wird akzeptiert (leere Feldliste ist erlaubt)");
+    const noLoginUrl = transfer.parseCreationExport(JSON.stringify({
+      format: "multipublish-export",
+      version: 1,
+      kind: "site",
+      name: "Handgemacht",
+      site: { name: "Handgemacht", baseUrl: "https://example.com", flows: [] }
+    }));
+    process.env.MF_TEST_USERDATA = path5.join(root, "fresh-handmade-userdata");
+    const handmadeStore = new Storage2();
+    const handmadeImport = transfer.importCreationPayload(noLoginUrl, handmadeStore);
+    const handmadeSite = handmadeStore.getSite(handmadeImport.id);
+    expect(!!handmadeSite && handmadeSite.loginUrl === "https://example.com", "fehlende Login-URL f\xE4llt auf die Basis-URL zur\xFCck");
+    electronStub.__setDialog({ saveFilePath: null });
+    const canceled = await apiImpl2.exportSite(creality.id);
+    expect(canceled === null, "Abbruch des Speicherdialogs liefert null");
+    electronStub.__setDialog({ openFilePaths: null });
+    const canceledImport = await apiImpl2.importCreation();
+    expect(canceledImport === null, "Abbruch des \xD6ffnendialogs liefert null");
+  } finally {
+    fs5.rmSync(root, { recursive: true, force: true });
+  }
+  console.log(`
+=== Ergebnis: ${passed} bestanden, ${failed} fehlgeschlagen ===`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+main().catch((err) => {
+  console.error("Export/Import-Test abgest\xFCrzt:", err);
+  process.exit(1);
+});

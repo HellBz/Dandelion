@@ -182,6 +182,8 @@ Erwartung: msg = ok`}</pre>
             </NoteItem>
             <NoteItem title={t('docs.sessionData.title')}>
               {t('docs.sessionData.text')}</NoteItem>
+            <NoteItem title={t('docs.sharing.title')}>
+              {t('docs.sharing.text')}</NoteItem>
             <NoteItem title={t('docs.apiUsage.title')}>
               {t('docs.apiUsage.text')}
               <pre className="settings-code mt-8">{`# Alle Seiten auflisten

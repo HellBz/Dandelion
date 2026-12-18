@@ -31,10 +31,20 @@ const NAV_BOTTOM: { view: Route['view']; labelKey: TranslationKey; icon: string 
 ];
 
 export function App() {
-  const [theme, setTheme] = React.useState<string>(() => localStorage.getItem('multipublish-theme') ?? 'dark');
+  // Drei Modi: light/dark/system. Bei system folgt die App dem OS und
+  // reagiert live auf Umstellungen, solange der Modus aktiv ist.
+  const [theme, setTheme] = React.useState<string>(() => localStorage.getItem('multipublish-theme') ?? 'system');
   React.useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const resolved = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
+      document.documentElement.dataset.theme = resolved;
+    };
+    apply();
     localStorage.setItem('multipublish-theme', theme);
+    if (theme !== 'system') return;
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
   }, [theme]);
   const t = useT();
   const [route, setRoute] = useState<Route>({ view: 'dashboard' });
@@ -109,11 +119,11 @@ export function App() {
         ))}
         <button
           className="nav-item nav-theme-toggle"
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          title={t(theme === 'dark' ? 'nav.themeLight' : 'nav.themeDark')}
+          onClick={() => setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')}
+          title={t(`nav.theme.${theme}` as TranslationKey)}
         >
-          <span className="icon">{theme === 'dark' ? '☀️' : '🌙'}</span>
-          {t(theme === 'dark' ? 'nav.themeLight' : 'nav.themeDark')}
+          <span className="icon">{theme === 'light' ? '☀️' : theme === 'dark' ? '🌙' : '🖥️'}</span>
+          {t(`nav.theme.${theme}` as TranslationKey)}
         </button>
       </nav>
       <main className="app-main">
