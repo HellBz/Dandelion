@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AppSettings, AutostartStatus, CustomLanguagePackage, ServerStatus } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, ErrorBox, Spinner, Toggle } from '../components';
-import { SchedulerSettings } from './SchedulerSettings';
 import {
   LANGUAGE_CODES,
   TRANSLATION_KEYS,
@@ -536,10 +535,6 @@ export function SettingsView({ nav: _nav }: ViewProps) {
             <strong>{t('settings.headless.notesTitle')}</strong> {t('settings.headless.notes')}</div>
         )}
       </div>
-
-      {/* -------------------------------------------------- Zeitplan für App-Start und Uhrzeiten */}
-      {/* Der Autostart-Hinweis im Zeitplan verweist auf den direkt darunter liegenden Schalter. */}
-      <SchedulerSettings />
 
       {/* -------------------------------------------------- Windows-Autostart */}
       <div className="card">
