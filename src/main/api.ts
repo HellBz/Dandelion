@@ -26,6 +26,7 @@ import type {
   SchedulerJob,
   SchedulerJobInput,
   ServerStatus,
+  SessionKeysPreview,
   Site,
   SiteLogin,
   SiteSessionStatus,
@@ -48,7 +49,7 @@ import {
   regenerateApiKey as regenerateApiKeyInStore,
   updateSettings as updateSettingsInStore,
 } from './server/settings';
-import { notifyRunEvent, sendTestNotification } from './notifier';
+import { notifyRunEvent, sendTestNotification, type NotifyDeps, type SessionKeyValueData } from './notifier';
 import { getServerStatus } from './server/serverManager';
 import { setRunExecutor } from './server/publishService';
 import { getAutostartStatus, setAutostartEnabled } from './autostart';
@@ -93,6 +94,39 @@ function requireLogin(siteId: string, loginId?: string): SiteLogin {
   const login = storage.resolveLogin(siteId, loginId);
   if (!login) throw new Error(`Login nicht gefunden: ${loginId ?? '(Standard)'}`);
   return login;
+}
+
+/**
+ * Profil-Zugriff für die cookie./localStorage.-Platzhalter des custom-
+ * Benachrichtigungskanals: Liest (über den sessionManager gecacht) die
+ * Profil-Daten des gewählten Logins und formt sie in schlüsselzugreifbare
+ * Maps um. Wird dem Notifier injiziert, damit dieser electron-/browser-frei
+ * bleibt; der Zugriff erfolgt lazy — nur wenn eine Vorlage Profil-Platzhalter
+ * tatsächlich referenziert, wird überhaupt ein Profil gelesen.
+ */
+async function notificationSessionAccessor(siteId: string, loginId?: string): Promise<SessionKeyValueData> {
+  const site = requireSite(siteId);
+  const login = requireLogin(siteId, loginId);
+  const snapshot = await sessionManager.readSessionData(siteId, login.id, site.baseUrl);
+  const cookies: Record<string, string> = {};
+  for (const cookie of snapshot.cookies) cookies[cookie.name] = cookie.value;
+  const localStorageData: Record<string, string> = {};
+  for (const entry of snapshot.localStorage) localStorageData[entry.key] = entry.value;
+  return { cookies, localStorage: localStorageData };
+}
+
+const NOTIFY_DEPS: NotifyDeps = { sessionAccessor: notificationSessionAccessor };
+
+/**
+ * Maskierung für die Platzhalter-Vorschau — spiegelt bewusst die Session-
+ * Daten-Anzeige der Oberfläche: leer als „(leer)", kurze Werte vollständig
+ * verborgen, längere auf erste 4 + … + letzte 2 Zeichen gekürzt. Der IPC
+ * previewSessionKeys gibt niemals vollständige Werte heraus.
+ */
+export function maskPreviewValue(value: string): string {
+  if (!value) return '(leer)';
+  if (value.length <= 8) return '••••••';
+  return `${value.slice(0, 4)}…${value.slice(-2)}`;
 }
 
 /**
@@ -162,6 +196,7 @@ async function executeDatasetRun(
           triggeredBy: trigger,
         },
         loadSettings(),
+        NOTIFY_DEPS,
       );
     } catch (err) {
       console.error('[notifier] Benachrichtigung konnte nicht ausgelöst werden:', err);
@@ -640,12 +675,25 @@ export const apiImpl = {
   },
 
   async sendTestNotification(service: NotificationServiceKind): Promise<void> {
-    if (service !== 'telegram' && service !== 'ntfy' && service !== 'discord') {
+    if (service !== 'telegram' && service !== 'ntfy' && service !== 'discord' && service !== 'custom') {
       throw new Error(`Unbekannter Benachrichtigungsdienst: ${String(service)}`);
     }
     // Fehler propagieren hier bewusst bis in die Oberfläche — der Nutzer
     // soll am Test-Knopf sofort sehen, warum der Versand nicht klappt.
-    await sendTestNotification(service, loadSettings());
+    await sendTestNotification(service, loadSettings(), NOTIFY_DEPS);
+  },
+
+  async previewSessionKeys(siteId: string, loginId?: string): Promise<SessionKeysPreview> {
+    const site = requireSite(siteId);
+    const login = requireLogin(siteId, loginId);
+    const snapshot = await sessionManager.readSessionData(siteId, login.id, site.baseUrl);
+    return {
+      loginId: login.id,
+      loginName: login.name,
+      cookies: snapshot.cookies.map((cookie) => ({ key: cookie.name, maskedValue: maskPreviewValue(cookie.value) })),
+      localStorage: snapshot.localStorage.map((entry) => ({ key: entry.key, maskedValue: maskPreviewValue(entry.value) })),
+      readAt: new Date().toISOString(),
+    };
   },
 
   // ---- Windows-Autostart ----

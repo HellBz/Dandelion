@@ -403,6 +403,43 @@ export interface DiscordNotificationSettings {
   webhookUrl: string;
 }
 
+/**
+ * Benutzerdefinierter HTTP-Aufruf als vierter Benachrichtigungs-Kanal:
+ * URL, Header und Body sind frei wählbar und dürfen Platzhalter enthalten.
+ *
+ * Platzhalter-Syntax {{...}} in url/headers/bodyTemplate:
+ *   {{run.site}}          Seitenname des Laufs
+ *   {{run.flow}}          Ablaufname
+ *   {{run.login}}         Login-Name (leer, wenn unbekannt)
+ *   {{run.status}}        'success' oder 'error'
+ *   {{run.error}}         Fehlertext (leer bei Erfolg)
+ *   {{run.duration}}      Lauf-Dauer in Sekunden
+ *   {{run.triggeredBy}}   Auslöser, z. B. „Zeitplan" (leer, wenn unbekannt)
+ *   {{cookie.NAME}}       Cookie aus dem Browser-Profil des gewählten Logins
+ *   {{localStorage.KEY}}  localStorage-Wert aus dem Browser-Profil
+ *   {{uuid}}              zufällige UUID pro Vorkommen
+ *   {{unixtime}}          aktuelle Unix-Zeit in Sekunden
+ *
+ * cookie./localStorage.-Platzhalter beziehen sich auf das Profil des unter
+ * loginSiteId/loginId gewählten Logins. Ohne Wahl bleiben sie ungelöst
+ * stehen und eine Warnung landet im Log — der Versand selbst läuft weiter.
+ */
+export interface CustomNotificationSettings {
+  enabled: boolean;
+  /** Ziel-URL, Platzhalter erlaubt */
+  url: string;
+  /** HTTP-Methode (Standard: POST) */
+  method: 'POST' | 'PUT';
+  /** Zusätzliche Header; Werte dürfen Platzhalter enthalten */
+  headers?: Record<string, string>;
+  /** Text-/JSON-Vorlage mit Platzhaltern. Leer = Standard-Nachricht als JSON. */
+  bodyTemplate?: string;
+  /** Seite, aus deren Browser-Profil cookie/localStorage-Platzhalter kommen */
+  loginSiteId?: string;
+  /** Login innerhalb der Seite; fehlt er, gilt der Standard-Login der Seite */
+  loginId?: string;
+}
+
 export interface NotificationSettings {
   /** Bei fehlgeschlagenen Läufen benachrichtigen (Standard: an) */
   onFailure: boolean;
@@ -411,10 +448,11 @@ export interface NotificationSettings {
   telegram: TelegramNotificationSettings;
   ntfy: NtfyNotificationSettings;
   discord: DiscordNotificationSettings;
+  custom: CustomNotificationSettings;
 }
 
 /** Dienste, für die Test-Benachrichtigungen verschickt werden können */
-export type NotificationServiceKind = 'telegram' | 'ntfy' | 'discord';
+export type NotificationServiceKind = 'telegram' | 'ntfy' | 'discord' | 'custom';
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   onFailure: true,
@@ -422,6 +460,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   telegram: { enabled: false, botToken: '', chatId: '' },
   ntfy: { enabled: false, server: 'https://ntfy.sh', topic: '' },
   discord: { enabled: false, webhookUrl: '' },
+  custom: { enabled: false, url: '', method: 'POST' },
 };
 
 export interface AppSettings {
@@ -656,6 +695,28 @@ export interface LoginSessionData {
   readAt: string;
 }
 
+// ---------------------------------------------------------------------------
+// Platzhalter-Vorschau für den custom-Benachrichtigungskanal: NUR Schlüssel
+// und maskierte Kurzwerte — die IPC-Schnittstelle gibt hier grundsätzlich
+// keine vollständigen Werte heraus.
+// ---------------------------------------------------------------------------
+
+export interface SessionKeyPreviewEntry {
+  /** Schlüsselname, wie er im Platzhalter verwendet wird, z. B. „session_token“ */
+  key: string;
+  /** Maskierter Kurzwert (erste 4 + … + letzte 2 Zeichen; kurze Werte nur •••) */
+  maskedValue: string;
+}
+
+export interface SessionKeysPreview {
+  loginId: string;
+  loginName: string;
+  cookies: SessionKeyPreviewEntry[];
+  localStorage: SessionKeyPreviewEntry[];
+  /** ISO-Zeitpunkt des Auslesens */
+  readAt: string;
+}
+
 export interface RecorderEvent {
   kind: 'click' | 'type' | 'press' | 'upload' | 'navigate' | 'select' | 'check';
   target?: ElementRef;
@@ -709,6 +770,12 @@ export interface MultiFileApi {
    * Sensible Account-Schlüssel — die Oberfläche zeigt Werte maskiert an.
    */
   readSessionData(siteId: string, loginId?: string): Promise<LoginSessionData>;
+  /**
+   * Schlüssel-Vorschau für die Platzhalter-Auswahl des custom-Benachrichtigungs-
+   * kanals: liefert NUR die Schlüsselnamen plus maskierte Kurzwerte
+   * (erste 4 + … + letzte 2 Zeichen) — niemals vollständige Werte.
+   */
+  previewSessionKeys(siteId: string, loginId?: string): Promise<SessionKeysPreview>;
 
   // Recorder
   startRecording(siteId: string, startUrl: string, loginId?: string): Promise<void>;

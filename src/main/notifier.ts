@@ -1,11 +1,13 @@
 import type {
   AppSettings,
+  CustomNotificationSettings,
   DiscordNotificationSettings,
   NotificationServiceKind,
   NotificationSettings,
   NtfyNotificationSettings,
   TelegramNotificationSettings,
 } from '@shared/types';
+import { builtinPlaceholderValue, interpolatePlaceholders, referencesSessionPlaceholders } from './placeholders';
 
 /**
  * Push-Benachrichtigungen bei Lauf-Ereignissen über externe Dienste
@@ -197,6 +199,211 @@ async function sendDiscord(cfg: DiscordNotificationSettings, text: string): Prom
 }
 
 // ---------------------------------------------------------------------------
+// Custom-Kanal: benutzerdefinierter HTTP-Aufruf mit Platzhalter-Interpolation
+// ---------------------------------------------------------------------------
+
+/** Profil-Daten eines Logins als schlüsselzugreifbare Maps (für cookie./localStorage.-Platzhalter) */
+export interface SessionKeyValueData {
+  cookies: Record<string, string>;
+  localStorage: Record<string, string>;
+}
+
+/**
+ * Zugang zu Browser-Profil-Daten für cookie./localStorage.-Platzhalter.
+ * Wird von außen injiziert (api.ts verdrahtet sessionManager + storage),
+ * damit der Notifier selbst electron- und browser-frei testbar bleibt.
+ */
+export type NotificationSessionAccessor = (siteId: string, loginId?: string) => Promise<SessionKeyValueData>;
+
+export interface NotifyDeps {
+  sessionAccessor?: NotificationSessionAccessor;
+}
+
+/**
+ * Lauf-Variablen für {{run.*}}-Platzhalter. duration ist bewusst in
+ * Sekunden (nicht Millisekunden), damit Vorlagen menschenlesbare Werte
+ * bekommen; fehlende Angaben werden zu leeren Strings statt zu „undefined".
+ */
+function buildRunVars(event: RunNotificationEvent): Record<string, string> {
+  return {
+    site: event.siteName,
+    flow: event.flowName,
+    login: event.loginName ?? '',
+    status: event.status,
+    error: event.errorMessage ?? '',
+    duration: String(Math.max(0, Math.round(event.durationMs / 1000))),
+    triggeredBy: event.triggeredBy ?? '',
+  };
+}
+
+/** Leere Lauf-Variablen für Versände ohne Lauf-Kontext (direkte sendNotifications-Aufrufe) */
+const EMPTY_RUN_VARS: Record<string, string> = {
+  site: '',
+  flow: '',
+  login: '',
+  status: '',
+  error: '',
+  duration: '',
+  triggeredBy: '',
+};
+
+interface CustomInterpolationState {
+  cfg: CustomNotificationSettings;
+  runVars: Record<string, string>;
+  deps?: NotifyDeps;
+  /** Bereits gemeldete Warnungen — Dedupe, damit z. B. ein fehlendes Login nicht pro Platzhalter warnt */
+  warningSet: Set<string>;
+  sessionRequested: boolean;
+  session: SessionKeyValueData | null;
+}
+
+/**
+ * Warnung ins Log. Benachrichtigungen sind fire-and-forget — Probleme bei
+ * der Platzhalter-Auflösung dürfen den Versand nicht verhindern, müssen
+ * aber sichtbar sein, sonst rätselt man warum „{{cookie.x}}" wörtlich
+ * beim Empfänger ankommt.
+ */
+function addCustomWarning(state: CustomInterpolationState, message: string): void {
+  if (state.warningSet.has(message)) return;
+  state.warningSet.add(message);
+  console.warn(`[notifier] custom: ${message}`);
+}
+
+/**
+ * Liest die Profil-Daten des in den custom-Einstellungen gewählten Logins —
+ * genau einmal pro Versand und nur, wenn eine Vorlage sie auch referenziert.
+ * Ohne Login-Wahl oder bei Lesefehlern: Warnung ins Log, null zurück —
+ * die Platzhalter bleiben dann ungelöst stehen statt den Versand zu killen.
+ */
+async function loadCustomSession(state: CustomInterpolationState): Promise<SessionKeyValueData | null> {
+  if (state.sessionRequested) return state.session;
+  state.sessionRequested = true;
+  if (!state.cfg.loginSiteId) {
+    addCustomWarning(
+      state,
+      'Die Vorlage verwendet cookie./localStorage.-Platzhalter, aber es ist kein Login als Profil-Quelle gewählt — die Platzhalter bleiben ungelöst stehen.',
+    );
+    return null;
+  }
+  if (!state.deps?.sessionAccessor) {
+    addCustomWarning(state, 'Kein Profil-Zugriff verfügbar — cookie./localStorage.-Platzhalter bleiben ungelöst stehen.');
+    return null;
+  }
+  try {
+    state.session = await state.deps.sessionAccessor(state.cfg.loginSiteId, state.cfg.loginId);
+  } catch (err) {
+    addCustomWarning(
+      state,
+      `Session-Daten des gewählten Profils konnten nicht gelesen werden: ${err instanceof Error ? err.message : String(err)} — die Platzhalter bleiben ungelöst stehen.`,
+    );
+  }
+  return state.session;
+}
+
+/**
+ * Ersetzt die Platzhalter einer custom-Vorlage. Nachsichtig statt streng:
+ * Was nicht auflösbar ist, bleibt wörtlich stehen und landet als Warnung
+ * im Log — eine Push-Nachricht darf an einem Tippfehler nicht sterben.
+ */
+async function interpolateCustomTemplate(template: string, state: CustomInterpolationState): Promise<string> {
+  const session = referencesSessionPlaceholders(template) ? await loadCustomSession(state) : null;
+
+  return interpolatePlaceholders(template, {
+    unresolved: 'keep',
+    resolve: (expr) => {
+      const builtin = builtinPlaceholderValue(expr);
+      if (builtin !== undefined) return builtin;
+
+      const dot = expr.indexOf('.');
+      const prefix = dot > 0 ? expr.slice(0, dot) : '';
+      const name = dot > 0 ? expr.slice(dot + 1) : '';
+
+      if (prefix === 'run') return state.runVars[name];
+      if (prefix === 'cookie') return session?.cookies[name];
+      if (prefix === 'localStorage') return session?.localStorage[name];
+      return undefined;
+    },
+    onUnresolved: (expr) => {
+      const dot = expr.indexOf('.');
+      const prefix = dot > 0 ? expr.slice(0, dot) : '';
+      const name = dot > 0 ? expr.slice(dot + 1) : '';
+      if ((prefix === 'cookie' || prefix === 'localStorage') && session) {
+        addCustomWarning(
+          state,
+          `${prefix === 'cookie' ? 'Cookie' : 'localStorage-Schlüssel'} „${name}“ nicht im Profil des gewählten Logins gefunden — der Platzhalter bleibt stehen.`,
+        );
+        return;
+      }
+      if (prefix === 'cookie' || prefix === 'localStorage') {
+        // Ursache (kein Login / Lesefehler) wurde bereits in loadCustomSession gemeldet.
+        return;
+      }
+      if (prefix === 'run') {
+        addCustomWarning(
+          state,
+          `Unbekannter Lauf-Platzhalter „{{${expr}}}“ — erlaubt: run.site, run.flow, run.login, run.status, run.error, run.duration, run.triggeredBy.`,
+        );
+        return;
+      }
+      addCustomWarning(state, `Unbekannter Platzhalter „{{${expr}}}“ — bleibt ungelöst stehen.`);
+    },
+  });
+}
+
+/**
+ * Versendet den benutzerdefinierten HTTP-Aufruf:
+ *  1. Platzhalter in URL/Headern/Body interpolieren (nachsichtig, s. o.)
+ *  2. ohne Body-Vorlage: Standard-Nachricht als JSON {"title","text"}
+ *  3. content-type application/json als Vorgabe, eigene Header gewinnen
+ * Wirft bei Fehlern — der Aufrufer entscheidet (fire-and-forget vs. Test-Knopf).
+ */
+async function sendCustom(
+  cfg: CustomNotificationSettings,
+  text: string,
+  title: string,
+  event?: RunNotificationEvent,
+  deps?: NotifyDeps,
+): Promise<void> {
+  if (!cfg.url.trim()) {
+    throw new Error('Der eigene HTTP-Aufruf ist unvollständig konfiguriert: Eine URL wird benötigt.');
+  }
+
+  const state: CustomInterpolationState = {
+    cfg,
+    runVars: event ? buildRunVars(event) : { ...EMPTY_RUN_VARS },
+    deps,
+    warningSet: new Set(),
+    sessionRequested: false,
+    session: null,
+  };
+
+  const url = (await interpolateCustomTemplate(cfg.url, state)).trim();
+  if (!isHttpUrl(url)) {
+    throw new Error(`Die URL des eigenen HTTP-Aufrufs ist keine gültige http(s)-URL: „${url.slice(0, 120)}“`);
+  }
+
+  const headers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(cfg.headers ?? {})) {
+    if (!key.trim()) continue;
+    headers[key.trim()] = await interpolateCustomTemplate(value, state);
+  }
+  if (!Object.keys(headers).some((key) => key.toLowerCase() === 'content-type')) {
+    headers['content-type'] = 'application/json';
+  }
+
+  const body = cfg.bodyTemplate?.trim()
+    ? await interpolateCustomTemplate(cfg.bodyTemplate, state)
+    : JSON.stringify({ title, text });
+
+  const response = await fetchWithTimeout(
+    url,
+    { method: cfg.method, headers, body },
+    NOTIFY_REQUEST_TIMEOUT_MS,
+  );
+  await ensure2xx(response, 'Eigener HTTP-Aufruf');
+}
+
+// ---------------------------------------------------------------------------
 // Verteilung an alle aktivierten Dienste
 // ---------------------------------------------------------------------------
 
@@ -205,7 +412,18 @@ interface SendTask {
   run: () => Promise<void>;
 }
 
-function collectSendTasks(notifications: NotificationSettings, text: string, title: string): SendTask[] {
+/** Zusatzkontext für den custom-Kanal: Lauf-Daten für run.*-Platzhalter + Profil-Zugriff */
+export interface SendNotificationsOptions {
+  event?: RunNotificationEvent;
+  deps?: NotifyDeps;
+}
+
+function collectSendTasks(
+  notifications: NotificationSettings,
+  text: string,
+  title: string,
+  options?: SendNotificationsOptions,
+): SendTask[] {
   const tasks: SendTask[] = [];
   if (notifications.telegram.enabled) {
     tasks.push({ service: 'telegram', run: () => sendTelegram(notifications.telegram, text) });
@@ -215,6 +433,12 @@ function collectSendTasks(notifications: NotificationSettings, text: string, tit
   }
   if (notifications.discord.enabled) {
     tasks.push({ service: 'discord', run: () => sendDiscord(notifications.discord, text) });
+  }
+  // Defensiv optional verkettet: Handeditierte/überalterte settings.json-Stände
+  // könnten den custom-Schlüssel theoretisch vermissen — der Versandpfad darf
+  // an so etwas niemals sterben.
+  if (notifications.custom?.enabled === true) {
+    tasks.push({ service: 'custom', run: () => sendCustom(notifications.custom, text, title, options?.event, options?.deps) });
   }
   return tasks;
 }
@@ -228,8 +452,9 @@ export async function sendNotifications(
   notifications: NotificationSettings,
   text: string,
   title: string,
+  options?: SendNotificationsOptions,
 ): Promise<NotificationSendResult[]> {
-  const tasks = collectSendTasks(notifications, text, title);
+  const tasks = collectSendTasks(notifications, text, title, options);
   return Promise.all(
     tasks.map(async (task) => {
       try {
@@ -252,7 +477,7 @@ export async function sendNotifications(
  * aktivierten Dienste parallel. NIEMALS werfen: Jeder Fehler wird geloggt,
  * damit der Lauf-Pfad unter keinen Umständen beeinflusst wird.
  */
-export function notifyRunEvent(event: RunNotificationEvent, settings: AppSettings): void {
+export function notifyRunEvent(event: RunNotificationEvent, settings: AppSettings, deps?: NotifyDeps): void {
   try {
     const cfg = settings.notifications;
     if (!cfg) return;
@@ -263,7 +488,7 @@ export function notifyRunEvent(event: RunNotificationEvent, settings: AppSetting
     // ASCII-Titel für den ntfy-Title-Header; Emoji stehen im Nachrichtentext.
     const title = event.status === 'success' ? 'MultiPublish: Lauf erfolgreich' : 'MultiPublish: Lauf fehlgeschlagen';
 
-    void sendNotifications(cfg, text, title)
+    void sendNotifications(cfg, text, title, { event, deps })
       .then((results) => {
         for (const result of results) {
           if (!result.ok) {
@@ -285,7 +510,7 @@ export function notifyRunEvent(event: RunNotificationEvent, settings: AppSetting
  * Aktivieren prüfen) und wirft Fehler weiter, damit die Oberfläche die
  * Ursache direkt anzeigen kann.
  */
-export async function sendTestNotification(service: NotificationServiceKind, settings: AppSettings): Promise<void> {
+export async function sendTestNotification(service: NotificationServiceKind, settings: AppSettings, deps?: NotifyDeps): Promise<void> {
   const cfg = settings.notifications;
   if (!cfg) throw new Error('Benachrichtigungen sind noch nicht konfiguriert.');
   const text = 'MultiPublish Test-Benachrichtigung ✅';
@@ -300,6 +525,20 @@ export async function sendTestNotification(service: NotificationServiceKind, set
     case 'discord':
       await sendDiscord(cfg.discord, text);
       return;
+    case 'custom': {
+      if (!cfg.custom) throw new Error('Der eigene HTTP-Aufruf ist noch nicht konfiguriert.');
+      // Beispielwerte, damit run.*-Platzhalter beim Test realistisch gefüllt sind.
+      const testEvent: RunNotificationEvent = {
+        siteName: 'TestSite',
+        flowName: 'TestFlow',
+        loginName: 'TestLogin',
+        status: 'success',
+        durationMs: 42_000,
+        triggeredBy: 'Test',
+      };
+      await sendCustom(cfg.custom, text, title, testEvent, deps);
+      return;
+    }
     default:
       throw new Error(`Unbekannter Benachrichtigungsdienst: ${String(service)}`);
   }

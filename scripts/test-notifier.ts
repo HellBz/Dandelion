@@ -140,6 +140,7 @@ function notificationsFixture(mock: MockServer): NotificationSettings {
     telegram: { enabled: true, botToken: 'TESTTOKEN', chatId: '424242' },
     ntfy: { enabled: true, server: mock.url, topic: 'mein-topic', token: 'ntfy-geheim' },
     discord: { enabled: true, webhookUrl: `${mock.url}/discord-webhook` },
+    custom: { enabled: false, url: '', method: 'POST' },
   };
 }
 
@@ -260,6 +261,7 @@ async function main(): Promise<void> {
       telegram: { enabled: false, botToken: 'T', chatId: '1' },
       ntfy: { enabled: false, server: mock.url, topic: 'x' },
       discord: { enabled: false, webhookUrl: `${mock.url}/discord-webhook` },
+      custom: { enabled: false, url: '', method: 'POST' },
     };
     const beforeDisabled = mock.requests.length;
     const disabledResults = await notifier.sendNotifications(disabledAll, 'sollte nicht ankommen', 'T');
@@ -286,6 +288,7 @@ async function main(): Promise<void> {
       telegram: { enabled: false, botToken: '', chatId: '' },
       ntfy: { enabled: true, server: `${mock.url}/fail500`, topic: 'x' },
       discord: { enabled: true, webhookUrl: `${mock.url}/discord-webhook` },
+      custom: { enabled: false, url: '', method: 'POST' },
     };
     const failResults = await notifier.sendNotifications(failing, 'x', 'T');
     const ntfyFail = failResults.find((r) => r.service === 'ntfy');
@@ -344,6 +347,7 @@ async function main(): Promise<void> {
       telegram: { enabled: true, botToken: 'x', chatId: 'y' }, // zeigt auf Mock, aber /botx existiert trotzdem — echte Robustheit folgt
       ntfy: { enabled: true, server: 'http://127.0.0.1:1', topic: 'down' }, // Port 1: Verbindung verweigert
       discord: { enabled: true, webhookUrl: 'keine-url' },
+      custom: { enabled: false, url: '', method: 'POST' },
     };
     let threw = false;
     try {
@@ -362,6 +366,7 @@ async function main(): Promise<void> {
       telegram: { enabled: false, botToken: '', chatId: '' },
       ntfy: { enabled: true, server: mock.url, topic: 'hang' },
       discord: { enabled: false, webhookUrl: '' },
+      custom: { enabled: false, url: '', method: 'POST' },
     };
     const hangStart = Date.now();
     const hangResults = await notifier.sendNotifications(hanging, 'x', 'T');
@@ -495,6 +500,7 @@ async function main(): Promise<void> {
       telegram: { enabled: false, botToken: '', chatId: '' },
       ntfy: { enabled: true, server: 'http://127.0.0.1:1', topic: 'tot' },
       discord: { enabled: true, webhookUrl: 'http://127.0.0.1:1/webhook' },
+      custom: { enabled: false, url: '', method: 'POST' },
     }));
     const surviveRun = await apiImpl.runFlow(null, site.id, okFlow.id, { loginId: login.id });
     expect(surviveRun.status === 'success', `Lauf überlebt tote Benachrichtigungs-Server (${surviveRun.errorMessage ?? surviveRun.status})`);

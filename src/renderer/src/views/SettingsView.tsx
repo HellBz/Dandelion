@@ -3,12 +3,17 @@ import type {
   AppSettings,
   AutostartStatus,
   CustomLanguagePackage,
+  CustomNotificationSettings,
   NotificationServiceKind,
   NotificationSettings,
   ServerStatus,
+  SessionKeysPreview,
+  Site,
+  SiteLogin,
 } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ConfirmDialog, ErrorBox, Spinner, Toggle } from '../components';
+import { headersToLines, linesToHeaders } from '../headerLines';
 import {
   LANGUAGE_CODES,
   TRANSLATION_KEYS,
@@ -128,6 +133,332 @@ function TextSettingField(props: {
         }}
       />
       {props.hint && <div className="hint">{props.hint}</div>}
+    </div>
+  );
+}
+
+/**
+ * Mehrzeilige Texteinstellung: speichert bei Blur (Enter wäre hier ja ein
+ * Zeilenumbruch). Für Header-Zeilen und Body-Vorlagen des custom-Kanals.
+ */
+function TextAreaSettingField(props: {
+  label: string;
+  value: string;
+  onSave: (value: string) => Promise<void>;
+  placeholder?: string;
+  hint?: string;
+  minHeight?: number;
+}) {
+  const [text, setText] = useState(props.value);
+
+  useEffect(() => {
+    setText(props.value);
+  }, [props.value]);
+
+  const commit = async () => {
+    if (text !== props.value) await props.onSave(text);
+  };
+
+  return (
+    <div className="field grow">
+      <label>{props.label}</label>
+      <textarea
+        className="textarea mono"
+        style={{ minHeight: props.minHeight ?? 72, fontSize: 12 }}
+        value={text}
+        placeholder={props.placeholder}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => void commit()}
+      />
+      {props.hint && <div className="hint">{props.hint}</div>}
+    </div>
+  );
+}
+
+/**
+ * Aufklappbare Platzhalter-Vorschau des custom-Benachrichtigungskanals.
+ * Lädt beim Öffnen die Schlüssel des gewählten Login-Profils über den IPC
+ * previewSessionKeys — der liefert bewusst nur Schlüsselnamen und maskierte
+ * Kurzwerte, niemals vollständige Werte. Klick auf eine Zeile kopiert den
+ * Platzhalter in die Zwischenablage. Darunter steht statisch die Referenz
+ * der immer verfügbaren run.*-Platzhalter.
+ */
+function CustomPlaceholderPreview(props: { siteId?: string; loginId?: string }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [data, setData] = useState<SessionKeysPreview | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !props.siteId) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    window.multifile
+      .previewSessionKeys(props.siteId, props.loginId || undefined)
+      .then((preview) => {
+        if (!cancelled) setData(preview);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setData(null);
+          setError(errorMessage(err));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, props.siteId, props.loginId]);
+
+  const copyPlaceholder = async (id: string, placeholder: string) => {
+    try {
+      await navigator.clipboard.writeText(placeholder);
+      setCopiedKey(id);
+      window.setTimeout(() => setCopiedKey((current) => (current === id ? null : current)), 1500);
+    } catch {
+      // Zwischenablage nicht verfügbar — dann eben ohne Kopie.
+    }
+  };
+
+  const renderRow = (prefix: 'cookie' | 'localStorage', entry: { key: string; maskedValue: string }) => {
+    const id = `${prefix}:${entry.key}`;
+    const placeholder = `{{${prefix}.${entry.key}}}`;
+    return (
+      <div key={id} className="flex-center gap-8" style={{ padding: '2px 0' }}>
+        <button
+          type="button"
+          className="btn ghost small mono"
+          style={{ padding: '0 6px', fontSize: 12, minWidth: 220, textAlign: 'left' }}
+          title={t('settings.notifications.custom.previewCopyHint')}
+          onClick={() => void copyPlaceholder(id, placeholder)}
+        >
+          {copiedKey === id ? t('settings.notifications.custom.copied') : placeholder}
+        </button>
+        <span className="faint mono" style={{ fontSize: 12 }}>{entry.maskedValue}</span>
+      </div>
+    );
+  };
+
+  return (
+    <div className="mt-8">
+      <button type="button" className="btn small ghost" onClick={() => setOpen((current) => !current)}>
+        {open ? '▾' : '▸'} {t('settings.notifications.custom.previewTitle')}
+      </button>
+      {open && (
+        <div className="mt-8" style={{ fontSize: 13 }}>
+          {props.siteId ? (
+            <>
+              {loading && (
+                <div className="flex-center gap-8 mt-8">
+                  <Spinner />
+                  <span className="faint">{t('settings.notifications.custom.previewLoading')}</span>
+                </div>
+              )}
+              {!loading && error && (
+                <div className="hint" style={{ color: 'var(--red)' }}>
+                  {t('settings.notifications.custom.previewError', { error })}
+                </div>
+              )}
+              {!loading && !error && data && (
+                <>
+                  {data.cookies.length === 0 && data.localStorage.length === 0 ? (
+                    <div className="faint">{t('settings.notifications.custom.previewEmpty')}</div>
+                  ) : (
+                    <>
+                      {data.cookies.length > 0 && (
+                        <>
+                          <div className="faint mt-8 mb-8">
+                            <strong>{t('settings.notifications.custom.previewCookies')}</strong> ({data.cookies.length})
+                          </div>
+                          <div style={{ maxHeight: 160, overflowY: 'auto' }}>
+                            {data.cookies.map((entry) => renderRow('cookie', entry))}
+                          </div>
+                        </>
+                      )}
+                      {data.localStorage.length > 0 && (
+                        <>
+                          <div className="faint mt-8 mb-8">
+                            <strong>{t('settings.notifications.custom.previewStorage')}</strong> ({data.localStorage.length})
+                          </div>
+                          <div style={{ maxHeight: 160, overflowY: 'auto' }}>
+                            {data.localStorage.map((entry) => renderRow('localStorage', entry))}
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            <div className="faint">{t('settings.notifications.custom.previewNoSite')}</div>
+          )}
+
+          {/* Statische Referenz der immer verfügbaren Lauf-Platzhalter */}
+          <div className="faint mt-8 mb-8">
+            <strong>{t('settings.notifications.custom.previewRun')}</strong>
+          </div>
+          <div className="mono" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>
+            {'{{run.site}} · {{run.flow}} · {{run.login}} · {{run.status}} · {{run.error}} · {{run.duration}} · {{run.triggeredBy}} · {{uuid}} · {{unixtime}}'}
+          </div>
+          <div className="hint mt-8">{t('settings.notifications.custom.runHint')}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Felder des custom-Benachrichtigungskanals: URL, Methode, Header-Zeilen,
+ * Body-Vorlage sowie die Profil-Auswahl für cookie./localStorage.-Platzhalter.
+ * Textfelder speichern bei Blur, Dropdowns sofort — wie im übrigen Einstellungs-
+ * dialog. Beim Seitenwechsel wird der Login zurückgesetzt, weil er zur
+ * vorherigen Seite gehörte.
+ */
+function CustomNotificationFields(props: {
+  custom: CustomNotificationSettings;
+  disabled?: boolean;
+  onSave: (patch: Partial<CustomNotificationSettings>) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const { custom } = props;
+  const [sites, setSites] = useState<Site[]>([]);
+  const [logins, setLogins] = useState<SiteLogin[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    window.multifile
+      .listSites()
+      .then((list) => {
+        if (!cancelled) setSites(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!custom.loginSiteId) {
+      setLogins([]);
+      return;
+    }
+    let cancelled = false;
+    window.multifile
+      .listLogins(custom.loginSiteId)
+      .then((list) => {
+        if (!cancelled) setLogins(list);
+      })
+      .catch(() => {
+        if (!cancelled) setLogins([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [custom.loginSiteId]);
+
+  // Leer-Strings statt undefined beim Löschen: Sie überstehen jede
+  // IPC-Serialisierung und werden in Main zu undefined normalisiert.
+  const changeSite = async (siteId: string) => {
+    // Der Login gehört zur alten Seite — nur zurücksetzen, wenn die Seite
+    // wirklich wechselt (ein erneutes Wählen derselben Seite behält ihn).
+    if (siteId === (custom.loginSiteId ?? '')) return;
+    await props.onSave({ loginSiteId: siteId, loginId: '' });
+  };
+
+  return (
+    <div>
+      <div className="form-row">
+        <TextSettingField
+          label={t('settings.notifications.custom.url')}
+          value={custom.url}
+          placeholder="https://example.com/webhook"
+          onSave={(url) => props.onSave({ url })}
+        />
+        <div className="field">
+          <label>{t('settings.notifications.custom.method')}</label>
+          <select
+            className="select"
+            value={custom.method}
+            disabled={props.disabled}
+            onChange={(e) => void props.onSave({ method: e.target.value as 'POST' | 'PUT' })}
+          >
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+          </select>
+        </div>
+      </div>
+
+      <TextAreaSettingField
+        label={t('settings.notifications.custom.headers')}
+        value={headersToLines(custom.headers)}
+        hint={t('settings.notifications.custom.headersHint')}
+        placeholder={'x-webhook-token={{cookie.session_token}}\nx-event={{run.status}}'}
+        onSave={(text) => {
+          const headers = linesToHeaders(text);
+          return props.onSave({ headers: Object.keys(headers).length > 0 ? headers : {} });
+        }}
+      />
+
+      <TextAreaSettingField
+        label={t('settings.notifications.custom.body')}
+        value={custom.bodyTemplate ?? ''}
+        hint={t('settings.notifications.custom.bodyHint')}
+        placeholder={'{"text": "{{run.site}}: {{run.status}}", "ts": {{unixtime}}}'}
+        minHeight={88}
+        onSave={(bodyTemplate) => props.onSave({ bodyTemplate })}
+      />
+
+      <div className="form-row mt-8">
+        <div className="field grow">
+          <label>{t('settings.notifications.custom.loginSite')}</label>
+          <select
+            className="select"
+            value={custom.loginSiteId ?? ''}
+            disabled={props.disabled}
+            onChange={(e) => void changeSite(e.target.value)}
+          >
+            <option value="">{t('settings.notifications.custom.noLoginSite')}</option>
+            {sites.map((site) => (
+              <option key={site.id} value={site.id}>
+                {site.name}
+              </option>
+            ))}
+            {custom.loginSiteId && !sites.some((site) => site.id === custom.loginSiteId) && (
+              <option value={custom.loginSiteId}>{custom.loginSiteId}</option>
+            )}
+          </select>
+        </div>
+        <div className="field grow">
+          <label>{t('settings.notifications.custom.login')}</label>
+          <select
+            className="select"
+            value={custom.loginId ?? ''}
+            disabled={props.disabled || !custom.loginSiteId}
+            onChange={(e) => void props.onSave({ loginId: e.target.value })}
+          >
+            <option value="">{t('settings.notifications.custom.loginAuto')}</option>
+            {logins.map((login) => (
+              <option key={login.id} value={login.id}>
+                {login.name}
+              </option>
+            ))}
+            {custom.loginId && !logins.some((login) => login.id === custom.loginId) && (
+              <option value={custom.loginId}>{custom.loginId}</option>
+            )}
+          </select>
+        </div>
+      </div>
+      <div className="hint">{t('settings.notifications.custom.loginHint')}</div>
+
+      <CustomPlaceholderPreview siteId={custom.loginSiteId} loginId={custom.loginId} />
     </div>
   );
 }
@@ -315,7 +646,7 @@ export function SettingsView({ nav: _nav }: ViewProps) {
     await apply({ notifications: { ...settings.notifications, ...patch } });
   };
 
-  const applyNotificationService = async <K extends 'telegram' | 'ntfy' | 'discord'>(
+  const applyNotificationService = async <K extends 'telegram' | 'ntfy' | 'discord' | 'custom'>(
     service: K,
     patch: Partial<NotificationSettings[K]>,
   ) => {
@@ -762,6 +1093,22 @@ export function SettingsView({ nav: _nav }: ViewProps) {
               />
             </div>
             <div className="hint">{t('settings.notifications.discord.hint')}</div>
+          </NotificationServiceSection>
+
+          <NotificationServiceSection
+            title={t('settings.notifications.custom.title')}
+            service="custom"
+            enableLabel={t('settings.notifications.custom.enable')}
+            enabled={settings.notifications.custom.enabled}
+            disabled={saving}
+            onToggle={(enabled) => applyNotificationService('custom', { enabled })}
+          >
+            <CustomNotificationFields
+              custom={settings.notifications.custom}
+              disabled={saving}
+              onSave={(patch) => applyNotificationService('custom', patch)}
+            />
+            <div className="hint mt-8">{t('settings.notifications.custom.hint')}</div>
           </NotificationServiceSection>
         </div>
       </div>

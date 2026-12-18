@@ -46,6 +46,7 @@ const api: MultiFileApi = {
   closeBrowser: (siteId, loginId) => invoke('closeBrowser', siteId, loginId),
   sessionStatus: (siteId, loginId) => invoke('sessionStatus', siteId, loginId),
   readSessionData: (siteId, loginId) => invoke('readSessionData', siteId, loginId),
+  previewSessionKeys: (siteId, loginId) => invoke('previewSessionKeys', siteId, loginId),
 
   startRecording: (siteId, startUrl, loginId) => invoke('startRecording', siteId, startUrl, loginId),
   stopRecording: (siteId, loginId) => invoke('stopRecording', siteId, loginId),

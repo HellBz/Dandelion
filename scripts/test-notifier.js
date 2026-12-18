@@ -65,7 +65,8 @@ var init_types = __esm({
       onSuccess: false,
       telegram: { enabled: false, botToken: "", chatId: "" },
       ntfy: { enabled: false, server: "https://ntfy.sh", topic: "" },
-      discord: { enabled: false, webhookUrl: "" }
+      discord: { enabled: false, webhookUrl: "" },
+      custom: { enabled: false, url: "", method: "POST" }
     };
     DEFAULT_SETTINGS = {
       apiEnabled: false,
@@ -80,6 +81,37 @@ var init_types = __esm({
     CREATION_EXPORT_FORMAT = "multipublish-export";
     CREATION_EXPORT_VERSION = 1;
     CREATION_EXPORT_EXTENSION = ".multipublish.json";
+  }
+});
+
+// src/main/placeholders.ts
+function builtinPlaceholderValue(expr) {
+  if (expr === "uuid") return (0, import_crypto.randomUUID)();
+  if (expr === "unixtime") return String(Math.floor(Date.now() / 1e3));
+  if (expr === "unixtimeMinus90d") return String(Math.floor(Date.now() / 1e3) - 90 * 86400);
+  if (expr === "unixtimeTodayUtc") return String(Math.floor(Date.now() / 864e5) * 86400);
+  return void 0;
+}
+function interpolatePlaceholders(template, options) {
+  return template.replace(PLACEHOLDER_PATTERN, (match, expr) => {
+    const value = options.resolve(expr);
+    if (value !== void 0) return value;
+    if (options.unresolved === "keep") {
+      options.onUnresolved?.(expr);
+      return match;
+    }
+    throw new Error(`Unbekannter Platzhalter \u201E{{${expr}}}\u201C`);
+  });
+}
+function referencesSessionPlaceholders(template) {
+  return /\{\{\s*(cookie|localStorage)\./.test(template);
+}
+var import_crypto, PLACEHOLDER_PATTERN;
+var init_placeholders = __esm({
+  "src/main/placeholders.ts"() {
+    "use strict";
+    import_crypto = require("crypto");
+    PLACEHOLDER_PATTERN = /\{\{\s*([^{}\s]+)\s*\}\}/g;
   }
 });
 
@@ -200,7 +232,119 @@ async function sendDiscord(cfg, text) {
   );
   await ensure2xx(response, "Discord");
 }
-function collectSendTasks(notifications, text, title) {
+function buildRunVars(event) {
+  return {
+    site: event.siteName,
+    flow: event.flowName,
+    login: event.loginName ?? "",
+    status: event.status,
+    error: event.errorMessage ?? "",
+    duration: String(Math.max(0, Math.round(event.durationMs / 1e3))),
+    triggeredBy: event.triggeredBy ?? ""
+  };
+}
+function addCustomWarning(state, message) {
+  if (state.warningSet.has(message)) return;
+  state.warningSet.add(message);
+  console.warn(`[notifier] custom: ${message}`);
+}
+async function loadCustomSession(state) {
+  if (state.sessionRequested) return state.session;
+  state.sessionRequested = true;
+  if (!state.cfg.loginSiteId) {
+    addCustomWarning(
+      state,
+      "Die Vorlage verwendet cookie./localStorage.-Platzhalter, aber es ist kein Login als Profil-Quelle gew\xE4hlt \u2014 die Platzhalter bleiben ungel\xF6st stehen."
+    );
+    return null;
+  }
+  if (!state.deps?.sessionAccessor) {
+    addCustomWarning(state, "Kein Profil-Zugriff verf\xFCgbar \u2014 cookie./localStorage.-Platzhalter bleiben ungel\xF6st stehen.");
+    return null;
+  }
+  try {
+    state.session = await state.deps.sessionAccessor(state.cfg.loginSiteId, state.cfg.loginId);
+  } catch (err) {
+    addCustomWarning(
+      state,
+      `Session-Daten des gew\xE4hlten Profils konnten nicht gelesen werden: ${err instanceof Error ? err.message : String(err)} \u2014 die Platzhalter bleiben ungel\xF6st stehen.`
+    );
+  }
+  return state.session;
+}
+async function interpolateCustomTemplate(template, state) {
+  const session = referencesSessionPlaceholders(template) ? await loadCustomSession(state) : null;
+  return interpolatePlaceholders(template, {
+    unresolved: "keep",
+    resolve: (expr) => {
+      const builtin = builtinPlaceholderValue(expr);
+      if (builtin !== void 0) return builtin;
+      const dot = expr.indexOf(".");
+      const prefix = dot > 0 ? expr.slice(0, dot) : "";
+      const name = dot > 0 ? expr.slice(dot + 1) : "";
+      if (prefix === "run") return state.runVars[name];
+      if (prefix === "cookie") return session?.cookies[name];
+      if (prefix === "localStorage") return session?.localStorage[name];
+      return void 0;
+    },
+    onUnresolved: (expr) => {
+      const dot = expr.indexOf(".");
+      const prefix = dot > 0 ? expr.slice(0, dot) : "";
+      const name = dot > 0 ? expr.slice(dot + 1) : "";
+      if ((prefix === "cookie" || prefix === "localStorage") && session) {
+        addCustomWarning(
+          state,
+          `${prefix === "cookie" ? "Cookie" : "localStorage-Schl\xFCssel"} \u201E${name}\u201C nicht im Profil des gew\xE4hlten Logins gefunden \u2014 der Platzhalter bleibt stehen.`
+        );
+        return;
+      }
+      if (prefix === "cookie" || prefix === "localStorage") {
+        return;
+      }
+      if (prefix === "run") {
+        addCustomWarning(
+          state,
+          `Unbekannter Lauf-Platzhalter \u201E{{${expr}}}\u201C \u2014 erlaubt: run.site, run.flow, run.login, run.status, run.error, run.duration, run.triggeredBy.`
+        );
+        return;
+      }
+      addCustomWarning(state, `Unbekannter Platzhalter \u201E{{${expr}}}\u201C \u2014 bleibt ungel\xF6st stehen.`);
+    }
+  });
+}
+async function sendCustom(cfg, text, title, event, deps) {
+  if (!cfg.url.trim()) {
+    throw new Error("Der eigene HTTP-Aufruf ist unvollst\xE4ndig konfiguriert: Eine URL wird ben\xF6tigt.");
+  }
+  const state = {
+    cfg,
+    runVars: event ? buildRunVars(event) : { ...EMPTY_RUN_VARS },
+    deps,
+    warningSet: /* @__PURE__ */ new Set(),
+    sessionRequested: false,
+    session: null
+  };
+  const url = (await interpolateCustomTemplate(cfg.url, state)).trim();
+  if (!isHttpUrl(url)) {
+    throw new Error(`Die URL des eigenen HTTP-Aufrufs ist keine g\xFCltige http(s)-URL: \u201E${url.slice(0, 120)}\u201C`);
+  }
+  const headers = {};
+  for (const [key, value] of Object.entries(cfg.headers ?? {})) {
+    if (!key.trim()) continue;
+    headers[key.trim()] = await interpolateCustomTemplate(value, state);
+  }
+  if (!Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) {
+    headers["content-type"] = "application/json";
+  }
+  const body = cfg.bodyTemplate?.trim() ? await interpolateCustomTemplate(cfg.bodyTemplate, state) : JSON.stringify({ title, text });
+  const response = await fetchWithTimeout(
+    url,
+    { method: cfg.method, headers, body },
+    NOTIFY_REQUEST_TIMEOUT_MS
+  );
+  await ensure2xx(response, "Eigener HTTP-Aufruf");
+}
+function collectSendTasks(notifications, text, title, options) {
   const tasks = [];
   if (notifications.telegram.enabled) {
     tasks.push({ service: "telegram", run: () => sendTelegram(notifications.telegram, text) });
@@ -211,10 +355,13 @@ function collectSendTasks(notifications, text, title) {
   if (notifications.discord.enabled) {
     tasks.push({ service: "discord", run: () => sendDiscord(notifications.discord, text) });
   }
+  if (notifications.custom?.enabled === true) {
+    tasks.push({ service: "custom", run: () => sendCustom(notifications.custom, text, title, options?.event, options?.deps) });
+  }
   return tasks;
 }
-async function sendNotifications(notifications, text, title) {
-  const tasks = collectSendTasks(notifications, text, title);
+async function sendNotifications(notifications, text, title, options) {
+  const tasks = collectSendTasks(notifications, text, title, options);
   return Promise.all(
     tasks.map(async (task) => {
       try {
@@ -230,7 +377,7 @@ async function sendNotifications(notifications, text, title) {
     })
   );
 }
-function notifyRunEvent(event, settings) {
+function notifyRunEvent(event, settings, deps) {
   try {
     const cfg = settings.notifications;
     if (!cfg) return;
@@ -238,7 +385,7 @@ function notifyRunEvent(event, settings) {
     if (event.status === "error" && !cfg.onFailure) return;
     const text = buildRunNotificationText(event);
     const title = event.status === "success" ? "MultiPublish: Lauf erfolgreich" : "MultiPublish: Lauf fehlgeschlagen";
-    void sendNotifications(cfg, text, title).then((results) => {
+    void sendNotifications(cfg, text, title, { event, deps }).then((results) => {
       for (const result of results) {
         if (!result.ok) {
           console.error(`[notifier] ${result.service}-Benachrichtigung fehlgeschlagen: ${result.error ?? "unbekannter Fehler"}`);
@@ -251,7 +398,7 @@ function notifyRunEvent(event, settings) {
     console.error("[notifier] Benachrichtigung konnte nicht vorbereitet werden:", err);
   }
 }
-async function sendTestNotification(service, settings) {
+async function sendTestNotification(service, settings, deps) {
   const cfg = settings.notifications;
   if (!cfg) throw new Error("Benachrichtigungen sind noch nicht konfiguriert.");
   const text = "MultiPublish Test-Benachrichtigung \u2705";
@@ -266,17 +413,40 @@ async function sendTestNotification(service, settings) {
     case "discord":
       await sendDiscord(cfg.discord, text);
       return;
+    case "custom": {
+      if (!cfg.custom) throw new Error("Der eigene HTTP-Aufruf ist noch nicht konfiguriert.");
+      const testEvent = {
+        siteName: "TestSite",
+        flowName: "TestFlow",
+        loginName: "TestLogin",
+        status: "success",
+        durationMs: 42e3,
+        triggeredBy: "Test"
+      };
+      await sendCustom(cfg.custom, text, title, testEvent, deps);
+      return;
+    }
     default:
       throw new Error(`Unbekannter Benachrichtigungsdienst: ${String(service)}`);
   }
 }
-var NOTIFY_REQUEST_TIMEOUT_MS, DISCORD_CONTENT_LIMIT, ERROR_TEXT_LIMIT;
+var NOTIFY_REQUEST_TIMEOUT_MS, DISCORD_CONTENT_LIMIT, ERROR_TEXT_LIMIT, EMPTY_RUN_VARS;
 var init_notifier = __esm({
   "src/main/notifier.ts"() {
     "use strict";
+    init_placeholders();
     NOTIFY_REQUEST_TIMEOUT_MS = 1e4;
     DISCORD_CONTENT_LIMIT = 1900;
     ERROR_TEXT_LIMIT = 600;
+    EMPTY_RUN_VARS = {
+      site: "",
+      flow: "",
+      login: "",
+      status: "",
+      error: "",
+      duration: "",
+      triggeredBy: ""
+    };
   }
 });
 
@@ -321,16 +491,16 @@ __export(storage_exports, {
   storage: () => storage
 });
 function newId() {
-  return (0, import_crypto.randomUUID)();
+  return (0, import_crypto2.randomUUID)();
 }
-var import_electron, fs, path, import_crypto, Storage, storage;
+var import_electron, fs, path, import_crypto2, Storage, storage;
 var init_storage = __esm({
   "src/main/storage.ts"() {
     "use strict";
     import_electron = __toESM(require_electron_stub());
     fs = __toESM(require("fs"));
     path = __toESM(require("path"));
-    import_crypto = require("crypto");
+    import_crypto2 = require("crypto");
     init_types();
     Storage = class {
       root;
@@ -412,7 +582,7 @@ var init_storage = __esm({
         if (hadFile) return logins;
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const migrated = this.listSites().map((site) => ({
-          id: (0, import_crypto.randomUUID)(),
+          id: (0, import_crypto2.randomUUID)(),
           siteId: site.id,
           name: "Standard-Login",
           createdAt: now,
@@ -448,7 +618,7 @@ var init_storage = __esm({
         if (existing.length > 0) return existing.find((login2) => login2.isDefault) ?? existing[0];
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const login = {
-          id: (0, import_crypto.randomUUID)(),
+          id: (0, import_crypto2.randomUUID)(),
           siteId,
           name: "Standard-Login",
           createdAt: now,
@@ -556,7 +726,7 @@ var init_storage = __esm({
       createStandardForm() {
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const form = {
-          id: (0, import_crypto.randomUUID)(),
+          id: (0, import_crypto2.randomUUID)(),
           name: "Standard-Formular",
           description: "Alle Felder \u2014 gut als Startpunkt zum Anpassen",
           fields: [
@@ -765,11 +935,22 @@ function sanitizePort(value, fallback) {
 function asString(value, fallback) {
   return typeof value === "string" ? value : fallback;
 }
+function normalizeHeaders(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return void 0;
+  const headers = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof key === "string" && key.trim() && typeof value === "string") {
+      headers[key.trim()] = value;
+    }
+  }
+  return Object.keys(headers).length > 0 ? headers : void 0;
+}
 function normalizeNotifications(raw) {
   const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const telegram = r.telegram && typeof r.telegram === "object" ? r.telegram : void 0;
   const ntfy = r.ntfy && typeof r.ntfy === "object" ? r.ntfy : void 0;
   const discord = r.discord && typeof r.discord === "object" ? r.discord : void 0;
+  const custom = r.custom && typeof r.custom === "object" ? r.custom : void 0;
   return {
     onFailure: r.onFailure !== false,
     onSuccess: r.onSuccess === true,
@@ -787,6 +968,15 @@ function normalizeNotifications(raw) {
     discord: {
       enabled: discord?.enabled === true,
       webhookUrl: asString(discord?.webhookUrl, "")
+    },
+    custom: {
+      enabled: custom?.enabled === true,
+      url: asString(custom?.url, ""),
+      method: custom?.method === "PUT" ? "PUT" : "POST",
+      headers: normalizeHeaders(custom?.headers),
+      bodyTemplate: typeof custom?.bodyTemplate === "string" && custom.bodyTemplate ? custom.bodyTemplate : void 0,
+      loginSiteId: typeof custom?.loginSiteId === "string" && custom.loginSiteId ? custom.loginSiteId : void 0,
+      loginId: typeof custom?.loginId === "string" && custom.loginId ? custom.loginId : void 0
     }
   };
 }
@@ -840,7 +1030,8 @@ function updateSettings(patch) {
     ...patch.notifications,
     telegram: { ...current.notifications.telegram, ...patch.notifications.telegram },
     ntfy: { ...current.notifications.ntfy, ...patch.notifications.ntfy },
-    discord: { ...current.notifications.discord, ...patch.notifications.discord }
+    discord: { ...current.notifications.discord, ...patch.notifications.discord },
+    custom: { ...current.notifications.custom, ...patch.notifications.custom }
   } : current.notifications;
   const next = normalize2({ ...current, ...patch, notifications: mergedNotifications });
   if (patch.apiPort !== void 0 && sanitizePort(patch.apiPort, -1) === -1) {
@@ -850,7 +1041,7 @@ function updateSettings(patch) {
     throw new Error("Ung\xFCltiger MCP-Port (erlaubt: 1024\u201365535)");
   }
   if ((next.apiEnabled || next.mcpEnabled) && !next.apiKey) {
-    next.apiKey = (0, import_crypto2.randomUUID)();
+    next.apiKey = (0, import_crypto3.randomUUID)();
   }
   if (next.apiEnabled && next.mcpEnabled && next.apiPort === next.mcpPort) {
     throw new Error("API- und MCP-Port d\xFCrfen nicht identisch sein.");
@@ -861,17 +1052,17 @@ function updateSettings(patch) {
 }
 function regenerateApiKey() {
   const current = loadSettings();
-  const saved = saveSettings({ ...current, apiKey: (0, import_crypto2.randomUUID)() });
+  const saved = saveSettings({ ...current, apiKey: (0, import_crypto3.randomUUID)() });
   notifySettingsChanged(saved);
   return saved;
 }
-var fs2, path2, import_crypto2, listeners;
+var fs2, path2, import_crypto3, listeners;
 var init_settings = __esm({
   "src/main/server/settings.ts"() {
     "use strict";
     fs2 = __toESM(require("fs"));
     path2 = __toESM(require("path"));
-    import_crypto2 = require("crypto");
+    import_crypto3 = require("crypto");
     init_types();
     init_storage();
     listeners = [];
@@ -1247,7 +1438,7 @@ function remapIds(value, idMap) {
   const result = {};
   for (const [key, entryValue] of Object.entries(value)) {
     if (key === "id" && typeof entryValue === "string" && entryValue) {
-      const mapped = idMap.get(entryValue) ?? (0, import_crypto3.randomUUID)();
+      const mapped = idMap.get(entryValue) ?? (0, import_crypto4.randomUUID)();
       idMap.set(entryValue, mapped);
       result[key] = mapped;
       continue;
@@ -1304,11 +1495,11 @@ function importCreationPayload(file, store) {
   const saved = store.saveForm(form);
   return { kind: "form", name: saved.name, id: saved.id, warnings: rescanWarnings(file) };
 }
-var import_crypto3, SENSITIVE_KEY_PATTERN, CREDENTIAL_HINT_PATTERN, CREDENTIAL_HEADER_PATTERN, STEP_TYPES;
+var import_crypto4, SENSITIVE_KEY_PATTERN, CREDENTIAL_HINT_PATTERN, CREDENTIAL_HEADER_PATTERN, STEP_TYPES;
 var init_creationTransfer = __esm({
   "src/main/creationTransfer.ts"() {
     "use strict";
-    import_crypto3 = require("crypto");
+    import_crypto4 = require("crypto");
     init_types();
     SENSITIVE_KEY_PATTERN = /cookie|localstorage|sessionstorage|session|token|secret/i;
     CREDENTIAL_HINT_PATTERN = /passw|passwort|kennwort|pwd|token|secret|geheim|api[-_]?key/i;
@@ -2541,40 +2732,40 @@ function datasetFieldValue(dataset, field) {
   return dataset[field] ?? "";
 }
 async function interpolateTemplate(template, accessor) {
-  const needsSession = /\{\{\s*(cookie|localStorage)\./.test(template);
-  const session = needsSession ? await accessor.getSessionData() : null;
-  return template.replace(/\{\{\s*([^{}\s]+)\s*\}\}/g, (_match, expr) => {
-    if (expr === "uuid") return (0, import_crypto4.randomUUID)();
-    if (expr === "unixtime") return String(Math.floor(Date.now() / 1e3));
-    if (expr === "unixtimeMinus90d") return String(Math.floor(Date.now() / 1e3) - 90 * 86400);
-    if (expr === "unixtimeTodayUtc") return String(Math.floor(Date.now() / 864e5) * 86400);
-    const dot = expr.indexOf(".");
-    const prefix = dot > 0 ? expr.slice(0, dot) : "";
-    const name = dot > 0 ? expr.slice(dot + 1) : "";
-    if (prefix === "cookie") {
-      const value = session?.cookies[name];
-      if (value === void 0) throw new Error(`Cookie \u201E${name}\u201C nicht im Browser-Profil gefunden`);
-      return value;
+  const session = referencesSessionPlaceholders(template) ? await accessor.getSessionData() : null;
+  return interpolatePlaceholders(template, {
+    unresolved: "throw",
+    resolve: (expr) => {
+      const builtin = builtinPlaceholderValue(expr);
+      if (builtin !== void 0) return builtin;
+      const dot = expr.indexOf(".");
+      const prefix = dot > 0 ? expr.slice(0, dot) : "";
+      const name = dot > 0 ? expr.slice(dot + 1) : "";
+      if (prefix === "cookie") {
+        const value = session?.cookies[name];
+        if (value === void 0) throw new Error(`Cookie \u201E${name}\u201C nicht im Browser-Profil gefunden`);
+        return value;
+      }
+      if (prefix === "localStorage") {
+        const value = session?.localStorage[name];
+        if (value === void 0) throw new Error(`localStorage-Schl\xFCssel \u201E${name}\u201C nicht im Browser-Profil gefunden`);
+        return value;
+      }
+      if (prefix === "field") {
+        return datasetFieldValue(accessor.dataset, name);
+      }
+      if (prefix === "var") {
+        const value = accessor.vars[name];
+        if (value === void 0) throw new Error(`Lauf-Variable \u201E${name}\u201C nicht gefunden \u2014 wird sie vorher per extract gelegt?`);
+        return value;
+      }
+      return void 0;
     }
-    if (prefix === "localStorage") {
-      const value = session?.localStorage[name];
-      if (value === void 0) throw new Error(`localStorage-Schl\xFCssel \u201E${name}\u201C nicht im Browser-Profil gefunden`);
-      return value;
-    }
-    if (prefix === "field") {
-      return datasetFieldValue(accessor.dataset, name);
-    }
-    if (prefix === "var") {
-      const value = accessor.vars[name];
-      if (value === void 0) throw new Error(`Lauf-Variable \u201E${name}\u201C nicht gefunden \u2014 wird sie vorher per extract gelegt?`);
-      return value;
-    }
-    throw new Error(`Unbekannter Platzhalter \u201E{{${expr}}}\u201C`);
   });
 }
 function apiRequestNeedsSession(step) {
   const texts = [step.url, step.bodyTemplate ?? "", ...Object.values(step.headers ?? {})];
-  return texts.some((text) => /\{\{\s*(cookie|localStorage)\./.test(text));
+  return texts.some((text) => referencesSessionPlaceholders(text));
 }
 function looksBlocked(raw) {
   if (raw.status === 403 || raw.status === 503) return true;
@@ -2715,11 +2906,11 @@ function maskForLog(value) {
   if (value.length <= 24) return value;
   return `${value.slice(0, 4)}\u2026${value.slice(-2)}`;
 }
-var import_crypto4, DATASET_REQUIRED, BROWSER_LIKE_UA;
+var DATASET_REQUIRED, BROWSER_LIKE_UA;
 var init_apiRequestStep = __esm({
   "src/main/browser/apiRequestStep.ts"() {
     "use strict";
-    import_crypto4 = require("crypto");
+    init_placeholders();
     init_sessionManager();
     DATASET_REQUIRED = "Dieser Schritt braucht einen Eintrag \u2014 die Vorlage verwendet {{field.\u2026}}, der Lauf hat aber keinen Eintrag.";
     BROWSER_LIKE_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
@@ -4434,6 +4625,7 @@ var init_startupScheduler = __esm({
 var api_exports = {};
 __export(api_exports, {
   apiImpl: () => apiImpl,
+  maskPreviewValue: () => maskPreviewValue,
   registerIpc: () => registerIpc
 });
 function broadcast(channel, ...args) {
@@ -4456,6 +4648,21 @@ function requireLogin(siteId, loginId) {
   const login = storage.resolveLogin(siteId, loginId);
   if (!login) throw new Error(`Login nicht gefunden: ${loginId ?? "(Standard)"}`);
   return login;
+}
+async function notificationSessionAccessor(siteId, loginId) {
+  const site = requireSite(siteId);
+  const login = requireLogin(siteId, loginId);
+  const snapshot = await sessionManager.readSessionData(siteId, login.id, site.baseUrl);
+  const cookies = {};
+  for (const cookie of snapshot.cookies) cookies[cookie.name] = cookie.value;
+  const localStorageData = {};
+  for (const entry of snapshot.localStorage) localStorageData[entry.key] = entry.value;
+  return { cookies, localStorage: localStorageData };
+}
+function maskPreviewValue(value) {
+  if (!value) return "(leer)";
+  if (value.length <= 8) return "\u2022\u2022\u2022\u2022\u2022\u2022";
+  return `${value.slice(0, 4)}\u2026${value.slice(-2)}`;
 }
 async function executeDatasetRun(dataset, siteId, flowId, opts, trigger) {
   const site = requireSite(siteId);
@@ -4497,7 +4704,8 @@ async function executeDatasetRun(dataset, siteId, flowId, opts, trigger) {
           errorMessage: run.errorMessage,
           triggeredBy: trigger
         },
-        loadSettings()
+        loadSettings(),
+        NOTIFY_DEPS
       );
     } catch (err) {
       console.error("[notifier] Benachrichtigung konnte nicht ausgel\xF6st werden:", err);
@@ -4611,7 +4819,7 @@ function registerIpc() {
     pendingConfirms.delete(runId);
   });
 }
-var import_electron3, fs4, path4, pendingInputs, pendingConfirms, MAX_CREATION_EXPORT_BYTES, apiImpl;
+var import_electron3, fs4, path4, pendingInputs, pendingConfirms, NOTIFY_DEPS, MAX_CREATION_EXPORT_BYTES, apiImpl;
 var init_api = __esm({
   "src/main/api.ts"() {
     "use strict";
@@ -4634,6 +4842,7 @@ var init_api = __esm({
     init_startupScheduler();
     pendingInputs = /* @__PURE__ */ new Map();
     pendingConfirms = /* @__PURE__ */ new Map();
+    NOTIFY_DEPS = { sessionAccessor: notificationSessionAccessor };
     MAX_CREATION_EXPORT_BYTES = 5 * 1024 * 1024;
     apiImpl = {
       // ---- Sites ----
@@ -4912,10 +5121,22 @@ var init_api = __esm({
         return getServerStatus();
       },
       async sendTestNotification(service) {
-        if (service !== "telegram" && service !== "ntfy" && service !== "discord") {
+        if (service !== "telegram" && service !== "ntfy" && service !== "discord" && service !== "custom") {
           throw new Error(`Unbekannter Benachrichtigungsdienst: ${String(service)}`);
         }
-        await sendTestNotification(service, loadSettings());
+        await sendTestNotification(service, loadSettings(), NOTIFY_DEPS);
+      },
+      async previewSessionKeys(siteId, loginId) {
+        const site = requireSite(siteId);
+        const login = requireLogin(siteId, loginId);
+        const snapshot = await sessionManager.readSessionData(siteId, login.id, site.baseUrl);
+        return {
+          loginId: login.id,
+          loginName: login.name,
+          cookies: snapshot.cookies.map((cookie) => ({ key: cookie.name, maskedValue: maskPreviewValue(cookie.value) })),
+          localStorage: snapshot.localStorage.map((entry) => ({ key: entry.key, maskedValue: maskPreviewValue(entry.value) })),
+          readAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
       },
       // ---- Windows-Autostart ----
       async getAutostartStatus() {
@@ -5125,7 +5346,8 @@ function notificationsFixture(mock) {
     onSuccess: false,
     telegram: { enabled: true, botToken: "TESTTOKEN", chatId: "424242" },
     ntfy: { enabled: true, server: mock.url, topic: "mein-topic", token: "ntfy-geheim" },
-    discord: { enabled: true, webhookUrl: `${mock.url}/discord-webhook` }
+    discord: { enabled: true, webhookUrl: `${mock.url}/discord-webhook` },
+    custom: { enabled: false, url: "", method: "POST" }
   };
 }
 function settingsWith(notifications) {
@@ -5227,7 +5449,8 @@ async function main() {
       onSuccess: true,
       telegram: { enabled: false, botToken: "T", chatId: "1" },
       ntfy: { enabled: false, server: mock.url, topic: "x" },
-      discord: { enabled: false, webhookUrl: `${mock.url}/discord-webhook` }
+      discord: { enabled: false, webhookUrl: `${mock.url}/discord-webhook` },
+      custom: { enabled: false, url: "", method: "POST" }
     };
     const beforeDisabled = mock.requests.length;
     const disabledResults = await notifier.sendNotifications(disabledAll, "sollte nicht ankommen", "T");
@@ -5250,7 +5473,8 @@ async function main() {
       onSuccess: true,
       telegram: { enabled: false, botToken: "", chatId: "" },
       ntfy: { enabled: true, server: `${mock.url}/fail500`, topic: "x" },
-      discord: { enabled: true, webhookUrl: `${mock.url}/discord-webhook` }
+      discord: { enabled: true, webhookUrl: `${mock.url}/discord-webhook` },
+      custom: { enabled: false, url: "", method: "POST" }
     };
     const failResults = await notifier.sendNotifications(failing, "x", "T");
     const ntfyFail = failResults.find((r) => r.service === "ntfy");
@@ -5304,7 +5528,8 @@ async function main() {
       // zeigt auf Mock, aber /botx existiert trotzdem — echte Robustheit folgt
       ntfy: { enabled: true, server: "http://127.0.0.1:1", topic: "down" },
       // Port 1: Verbindung verweigert
-      discord: { enabled: true, webhookUrl: "keine-url" }
+      discord: { enabled: true, webhookUrl: "keine-url" },
+      custom: { enabled: false, url: "", method: "POST" }
     };
     let threw = false;
     try {
@@ -5320,7 +5545,8 @@ async function main() {
       onSuccess: true,
       telegram: { enabled: false, botToken: "", chatId: "" },
       ntfy: { enabled: true, server: mock.url, topic: "hang" },
-      discord: { enabled: false, webhookUrl: "" }
+      discord: { enabled: false, webhookUrl: "" },
+      custom: { enabled: false, url: "", method: "POST" }
     };
     const hangStart = Date.now();
     const hangResults = await notifier.sendNotifications(hanging, "x", "T");
@@ -5436,7 +5662,8 @@ async function main() {
       onSuccess: true,
       telegram: { enabled: false, botToken: "", chatId: "" },
       ntfy: { enabled: true, server: "http://127.0.0.1:1", topic: "tot" },
-      discord: { enabled: true, webhookUrl: "http://127.0.0.1:1/webhook" }
+      discord: { enabled: true, webhookUrl: "http://127.0.0.1:1/webhook" },
+      custom: { enabled: false, url: "", method: "POST" }
     }));
     const surviveRun = await apiImpl2.runFlow(null, site.id, okFlow.id, { loginId: login.id });
     expect(surviveRun.status === "success", `Lauf \xFCberlebt tote Benachrichtigungs-Server (${surviveRun.errorMessage ?? surviveRun.status})`);

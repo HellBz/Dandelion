@@ -1,6 +1,6 @@
-import { randomUUID } from 'crypto';
 import type { Dataset, Step } from '@shared/types';
 import type { Page } from 'playwright-core';
+import { builtinPlaceholderValue, interpolatePlaceholders, referencesSessionPlaceholders } from '../placeholders';
 import { sessionManager } from './sessionManager';
 
 /**
@@ -82,48 +82,51 @@ function datasetFieldValue(dataset: Dataset | null, field: string): string {
  * Vorlage sie auch referenziert (cookie./localStorage.) — so bleiben einfache
  * Aufrufe frei von Profil-Zugriffen. Fehlende Schlüssel sind ein harter
  * Fehler mit klarem Hinweis statt eines stillen Leerstrings.
+ * Die eigentliche Ersetzungsmechanik liegt im gemeinsamen Modul
+ * src/main/placeholders.ts (geteilt mit dem custom-Benachrichtigungskanal).
  */
 export async function interpolateTemplate(template: string, accessor: SessionDataAccessor): Promise<string> {
-  const needsSession = /\{\{\s*(cookie|localStorage)\./.test(template);
-  const session = needsSession ? await accessor.getSessionData() : null;
+  const session = referencesSessionPlaceholders(template) ? await accessor.getSessionData() : null;
 
-  return template.replace(/\{\{\s*([^{}\s]+)\s*\}\}/g, (_match, expr: string) => {
-    if (expr === 'uuid') return randomUUID();
-    if (expr === 'unixtime') return String(Math.floor(Date.now() / 1000));
-    if (expr === 'unixtimeMinus90d') return String(Math.floor(Date.now() / 1000) - 90 * 86400);
-    if (expr === 'unixtimeTodayUtc') return String(Math.floor(Date.now() / 86400000) * 86400);
+  return interpolatePlaceholders(template, {
+    unresolved: 'throw',
+    resolve: (expr) => {
+      const builtin = builtinPlaceholderValue(expr);
+      if (builtin !== undefined) return builtin;
 
-    const dot = expr.indexOf('.');
-    const prefix = dot > 0 ? expr.slice(0, dot) : '';
-    const name = dot > 0 ? expr.slice(dot + 1) : '';
+      const dot = expr.indexOf('.');
+      const prefix = dot > 0 ? expr.slice(0, dot) : '';
+      const name = dot > 0 ? expr.slice(dot + 1) : '';
 
-    if (prefix === 'cookie') {
-      const value = session?.cookies[name];
-      if (value === undefined) throw new Error(`Cookie „${name}“ nicht im Browser-Profil gefunden`);
-      return value;
-    }
-    if (prefix === 'localStorage') {
-      const value = session?.localStorage[name];
-      if (value === undefined) throw new Error(`localStorage-Schlüssel „${name}“ nicht im Browser-Profil gefunden`);
-      return value;
-    }
-    if (prefix === 'field') {
-      return datasetFieldValue(accessor.dataset, name);
-    }
-    if (prefix === 'var') {
-      const value = accessor.vars[name];
-      if (value === undefined) throw new Error(`Lauf-Variable „${name}“ nicht gefunden — wird sie vorher per extract gelegt?`);
-      return value;
-    }
-    // Unbekannte Platzhalter bleiben sichtbar stehen statt still zu verschwinden.
-    throw new Error(`Unbekannter Platzhalter „{{${expr}}}“`);
+      if (prefix === 'cookie') {
+        const value = session?.cookies[name];
+        if (value === undefined) throw new Error(`Cookie „${name}“ nicht im Browser-Profil gefunden`);
+        return value;
+      }
+      if (prefix === 'localStorage') {
+        const value = session?.localStorage[name];
+        if (value === undefined) throw new Error(`localStorage-Schlüssel „${name}“ nicht im Browser-Profil gefunden`);
+        return value;
+      }
+      if (prefix === 'field') {
+        return datasetFieldValue(accessor.dataset, name);
+      }
+      if (prefix === 'var') {
+        const value = accessor.vars[name];
+        if (value === undefined) throw new Error(`Lauf-Variable „${name}“ nicht gefunden — wird sie vorher per extract gelegt?`);
+        return value;
+      }
+      // undefined → der Kern wirft „Unbekannter Platzhalter" — unbekannte
+      // Platzhalter bleiben so sichtbar statt still zu verschwinden.
+      return undefined;
+    },
   });
 }
 
 /** true, wenn irgendeine Vorlage des Schritts Session-Daten referenziert */
 export function apiRequestNeedsSession(step: ApiStep): boolean {
   const texts = [step.url, step.bodyTemplate ?? '', ...Object.values(step.headers ?? {})];
-  return texts.some((text) => /\{\{\s*(cookie|localStorage)\./.test(text));
+  return texts.some((text) => referencesSessionPlaceholders(text));
 }
 
 // ---------------------------------------------------------------------------

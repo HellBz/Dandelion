@@ -28,6 +28,18 @@ function asString(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value : fallback;
 }
 
+/** Header-Objekt des custom-Kanals: nur String-Schlüssel/-Werte durchlassen */
+function normalizeHeaders(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const headers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof key === 'string' && key.trim() && typeof value === 'string') {
+      headers[key.trim()] = value;
+    }
+  }
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
 /**
  * Normalisiert die Benachrichtigungs-Einstellungen. Alt-Dateien ohne den
  * Schlüssel bekommen die Standardwerte; teilweise befüllte Objekte (z. B.
@@ -41,6 +53,7 @@ function normalizeNotifications(raw: unknown): NotificationSettings {
   const telegram = r.telegram && typeof r.telegram === 'object' ? r.telegram : undefined;
   const ntfy = r.ntfy && typeof r.ntfy === 'object' ? r.ntfy : undefined;
   const discord = r.discord && typeof r.discord === 'object' ? r.discord : undefined;
+  const custom = r.custom && typeof r.custom === 'object' ? r.custom : undefined;
   return {
     onFailure: r.onFailure !== false,
     onSuccess: r.onSuccess === true,
@@ -58,6 +71,15 @@ function normalizeNotifications(raw: unknown): NotificationSettings {
     discord: {
       enabled: discord?.enabled === true,
       webhookUrl: asString(discord?.webhookUrl, ''),
+    },
+    custom: {
+      enabled: custom?.enabled === true,
+      url: asString(custom?.url, ''),
+      method: custom?.method === 'PUT' ? 'PUT' : 'POST',
+      headers: normalizeHeaders(custom?.headers),
+      bodyTemplate: typeof custom?.bodyTemplate === 'string' && custom.bodyTemplate ? custom.bodyTemplate : undefined,
+      loginSiteId: typeof custom?.loginSiteId === 'string' && custom.loginSiteId ? custom.loginSiteId : undefined,
+      loginId: typeof custom?.loginId === 'string' && custom.loginId ? custom.loginId : undefined,
     },
   };
 }
@@ -139,6 +161,7 @@ export function updateSettings(patch: Partial<AppSettings>): AppSettings {
         telegram: { ...current.notifications.telegram, ...patch.notifications.telegram },
         ntfy: { ...current.notifications.ntfy, ...patch.notifications.ntfy },
         discord: { ...current.notifications.discord, ...patch.notifications.discord },
+        custom: { ...current.notifications.custom, ...patch.notifications.custom },
       }
     : current.notifications;
   const next = normalize({ ...current, ...patch, notifications: mergedNotifications });
