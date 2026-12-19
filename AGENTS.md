@@ -232,3 +232,9 @@ Der Chat-Server unter http://127.0.0.1:4611/ ist Stefans Live-Protokoll. Jeder A
 - bei Arbeitsbeginn: eine Zeile mit Auftrag + Agentenname
 - bei Abschluss: Ergebnis, Commit-Hash, Verifikationsstatus
 Posting: POST http://127.0.0.1:4611/post mit JSON {"agent": "<name>", "text": "<status>"} (content-type: application/json). Kurz und sachlich, keine Romane. Der Server laeuft lokal und muss nicht gestartet werden — wenn er nicht antwortet, einfach weiterarbeiten (nie blockieren lassen).
+
+## Falle: ELECTRON_RUN_AS_NODE in Agenten-Shells (2026-12-19)
+
+Die Devin-/Test-Shells exportieren ELECTRON_RUN_AS_NODE=1 (die electron-stub-Testskripte nutzen die Electron-Binary als Node-Laufzeit). Jede aus so einer Shell gestartete App-Instanz — auch die gepackte Production-exe — erbt die Variable und stirbt lautlos beim Boot (require('electron').app ist undefined, GUI-Apps zeigen keinen Fehler). Diagnose-Falle: sieht exakt wie ein Main-Prozess-Defekt aus, ist aber keiner.
+REGEL: Vor dem Starten der App (Test oder Produktiv) immer 'unset ELECTRON_RUN_AS_NODE' bzw. mit 'env -i' starten. Startversuche ohne diese Hygiene sind ungueltige Tests.
+
