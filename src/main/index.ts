@@ -2,8 +2,15 @@ import { app, BrowserWindow, Menu, shell } from 'electron';
 import * as path from 'path';
 import { migrateLegacyUserData } from './userDataMigration';
 import { destroyTray, initTray, wireCloseToTray } from './tray';
+import { APP_USER_MODEL_ID, BRAND_NAME, brandingAssetPath } from './branding';
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL;
+
+// Der Produktname steuert unter Windows auch den userData-Pfad. Er wird hier
+// bewusst zentral gesetzt, damit Entwicklungs- und gepackte Starts identisch
+// nach %APPDATA%/Dandelion zeigen.
+app.setName(BRAND_NAME);
+if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 
 // Wird in startApp mit dem echten Settings-Zugriff verdrahtet — bis dahin
 // konservativ „kein Close-to-Tray", damit die Migration nie blockiert wird.
@@ -19,7 +26,8 @@ function createWindow(): void {
     height: 840,
     minWidth: 960,
     minHeight: 600,
-    title: 'MultiPublish',
+    title: BRAND_NAME,
+    icon: brandingAssetPath('icon-256.png'),
     backgroundColor: '#0f1117',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

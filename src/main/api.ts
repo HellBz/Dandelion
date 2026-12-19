@@ -301,7 +301,7 @@ function sanitizeExportFileName(name: string): string {
 }
 
 /**
- * Erzwingt die Doppelendung `.multipublish.json`, ohne eine bereits korrekte
+ * Erzwingt die Doppelendung `.dandelion.json`, ohne eine bereits korrekte
  * oder eine schlichte `.json`-Eingabe des Nutzers zu verstümmeln.
  */
 function ensureCreationExportExtension(filePath: string): string {
@@ -326,7 +326,7 @@ async function writeCreationExportWithDialog(
   const result = await dialog.showSaveDialog(win, {
     title: 'Creation exportieren',
     defaultPath: `${sanitizeExportFileName(name)}${CREATION_EXPORT_EXTENSION}`,
-    filters: [{ name: 'MultiPublish-Export', extensions: ['json'] }],
+    filters: [{ name: 'Dandelion-Export', extensions: ['json'] }],
   });
   if (result.canceled || !result.filePath) return null;
   const filePath = ensureCreationExportExtension(result.filePath);
@@ -824,7 +824,7 @@ export const apiImpl = {
       title: 'Creation importieren',
       properties: ['openFile'],
       filters: [
-        { name: 'MultiPublish-Export', extensions: ['json'] },
+        { name: 'Dandelion-Export', extensions: ['json'] },
         { name: 'Alle Dateien', extensions: ['*'] },
       ],
     });
@@ -840,7 +840,7 @@ export const apiImpl = {
       content = fs.readFileSync(filePath, 'utf-8');
     } catch (err) {
       if (err instanceof Error && err.message === 'too-big') {
-        throw new Error('Die Exportdatei ist zu groß für einen MultiPublish-Export (maximal 5 MB).');
+        throw new Error('Die Exportdatei ist zu groß für einen Dandelion-Export (maximal 5 MB).');
       }
       throw new Error('Die Datei konnte nicht gelesen werden. Bitte prüfe, ob sie existiert und zugänglich ist.');
     }

@@ -12,7 +12,7 @@ import {
 } from './publishService';
 
 /**
- * Lokale HTTP-API von MultiFile — bewusst ohne Framework, nur node:http.
+ * Lokale HTTP-API von Dandelion — bewusst ohne Framework, nur node:http.
  *
  * Sicherheit:
  *  - Bindet ausschließlich auf 127.0.0.1 (kein Zugriff aus dem Netzwerk).
@@ -83,7 +83,7 @@ export class ApiServer {
         srv.removeListener('error', onError);
         const actual = (srv.address() as AddressInfo)?.port ?? port;
         this.listenPort = actual;
-        console.log(`[MultiFile] Lokale API läuft auf http://127.0.0.1:${actual}/api/status`);
+        console.log(`[Dandelion] Lokale API läuft auf http://127.0.0.1:${actual}/api/status`);
         resolve();
       });
     });
@@ -96,7 +96,7 @@ export class ApiServer {
     this.lastError = undefined;
     if (srv) {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
-      console.log('[MultiFile] Lokale API gestoppt');
+      console.log('[Dandelion] Lokale API gestoppt');
     }
   }
 
@@ -123,8 +123,8 @@ export class ApiServer {
     try {
       if (method === 'GET' && path === '/api/status') {
         sendJson(res, 200, {
-          name: 'MultiPublish API',
-          server: 'multifile-api',
+          name: 'Dandelion API',
+          server: 'dandelion-api',
           apiVersion: 1,
           uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
           publishQueueLength: publishQueueLength(),

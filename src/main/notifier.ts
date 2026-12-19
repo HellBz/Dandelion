@@ -499,7 +499,7 @@ export function notifyRunEvent(event: RunNotificationEvent, settings: AppSetting
 
     const text = buildRunNotificationText(event);
     // ASCII-Titel für den ntfy-Title-Header; Emoji stehen im Nachrichtentext.
-    const title = event.status === 'success' ? 'MultiPublish: Lauf erfolgreich' : 'MultiPublish: Lauf fehlgeschlagen';
+    const title = event.status === 'success' ? 'Dandelion: Lauf erfolgreich' : 'Dandelion: Lauf fehlgeschlagen';
 
     void sendNotifications(cfg, text, title, { event, deps })
       .then((results) => {
@@ -526,8 +526,8 @@ export function notifyRunEvent(event: RunNotificationEvent, settings: AppSetting
 export async function sendTestNotification(service: NotificationServiceKind, settings: AppSettings, deps?: NotifyDeps): Promise<void> {
   const cfg = settings.notifications;
   if (!cfg) throw new Error('Benachrichtigungen sind noch nicht konfiguriert.');
-  const text = 'MultiPublish Test-Benachrichtigung ✅';
-  const title = 'MultiPublish: Test';
+  const text = 'Dandelion Test-Benachrichtigung ✅';
+  const title = 'Dandelion: Test';
   switch (service) {
     case 'telegram':
       await sendTelegram(cfg.telegram, text);

@@ -16,6 +16,18 @@ import { SettingsView } from './views/SettingsView';
 import { DocsView } from './views/DocsView';
 import { SchedulerSettings } from './views/SchedulerSettings';
 import { useT, type TranslationKey } from './i18n';
+import wordmarkUrl from './assets/dandelion-wordmark.png';
+
+const THEME_STORAGE_KEY = 'dandelion-theme';
+const LEGACY_THEME_STORAGE_KEY = 'multipublish-theme';
+
+function initialTheme(): string {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) ?? localStorage.getItem(LEGACY_THEME_STORAGE_KEY) ?? 'system';
+  } catch {
+    return 'system';
+  }
+}
 
 const NAV_ITEMS: { view: Route['view']; labelKey: TranslationKey; icon: string }[] = [
   { view: 'dashboard', labelKey: 'nav.dashboard', icon: '⌂' },
@@ -35,7 +47,7 @@ const NAV_BOTTOM: { view: Route['view']; labelKey: TranslationKey; icon: string 
 export function App() {
   // Drei Modi: light/dark/system. Bei system folgt die App dem OS und
   // reagiert live auf Umstellungen, solange der Modus aktiv ist.
-  const [theme, setTheme] = React.useState<string>(() => localStorage.getItem('multipublish-theme') ?? 'system');
+  const [theme, setTheme] = React.useState<string>(initialTheme);
   React.useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
@@ -43,7 +55,7 @@ export function App() {
       document.documentElement.dataset.theme = resolved;
     };
     apply();
-    localStorage.setItem('multipublish-theme', theme);
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
     if (theme !== 'system') return;
     media.addEventListener('change', apply);
     return () => media.removeEventListener('change', apply);
@@ -96,8 +108,8 @@ export function App() {
   return (
     <div className="app-shell">
       <nav className="app-nav">
-        <div className="brand">
-          Multi<span>File</span>
+        <div className="brand" aria-label="Dandelion">
+          <img className="brand-wordmark" src={wordmarkUrl} alt="Dandelion" />
         </div>
         {NAV_ITEMS.map((item) => (
           <button

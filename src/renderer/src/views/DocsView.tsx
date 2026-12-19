@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { ViewProps } from '../nav';
 import { Badge } from '../components';
 import { staticT as t, useI18n } from '../i18n';
+import mascotLeapingUrl from '../assets/dandelion-mascot-leaping-4pods.jpg';
 
 function QuickStep(props: { number: number; title: string; children: ReactNode }) {
   const { t, tp, locale } = useI18n();
@@ -59,18 +60,24 @@ export function DocsView({ nav }: ViewProps) {
       </div>
 
       <div className="card docs-intro">
-        <div className="flex-between wrap gap-16">
+        <div className="docs-intro-layout">
           <div className="grow">
             <div className="card-title">{t('docs.intro.title')}</div>
             <div className="card-meta">
               {t('docs.intro.text')}</div>
+            <div className="card-actions docs-intro-actions">
+              <button type="button" className="btn" onClick={() => nav.go({ view: 'sites' })}>
+                {t('docs.intro.openSites')}</button>
+              <button type="button" className="btn primary" onClick={() => nav.go({ view: 'publish' })}>
+                {t('nav.publish')}</button>
+            </div>
           </div>
-          <div className="card-actions">
-            <button type="button" className="btn" onClick={() => nav.go({ view: 'sites' })}>
-              {t('docs.intro.openSites')}</button>
-            <button type="button" className="btn primary" onClick={() => nav.go({ view: 'publish' })}>
-              {t('nav.publish')}</button>
-          </div>
+          <img
+            className="docs-hero-mascot"
+            src={mascotLeapingUrl}
+            alt=""
+            aria-hidden="true"
+          />
         </div>
       </div>
 

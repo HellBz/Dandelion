@@ -1,5 +1,5 @@
 /* ============================================================
-   MultiFile Design-System (Dark Theme)
+   Dandelion Design-System (Dark Theme)
    Alle Views nutzen diese Klassen — keine Inline-Styles nötig.
    ============================================================ */
 
@@ -83,12 +83,20 @@ body {
 .nav-spacer { flex: 1; }
 
 .app-nav .brand {
-  font-size: 18px;
-  font-weight: 700;
-  padding: 6px 12px 18px;
-  letter-spacing: 0.3px;
+  padding: 2px 8px 15px;
 }
-.app-nav .brand span { color: var(--accent-text); }
+.brand-wordmark {
+  display: block;
+  width: 100%;
+  max-width: 172px;
+  margin: 0 auto;
+  padding: 5px 7px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: #070a12;
+  border: 1px solid rgba(240, 180, 91, 0.16);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+}
 
 .nav-item {
   display: flex;
@@ -487,6 +495,28 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .docs-intro {
   border-color: var(--accent);
   background: linear-gradient(135deg, var(--accent-dim), var(--bg-raised) 65%);
+  overflow: hidden;
+}
+.docs-intro-layout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.docs-intro-actions { margin-top: 14px; }
+.docs-hero-mascot {
+  width: min(218px, 100%);
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+  border-radius: 14px;
+  border: 1px solid rgba(240, 180, 91, 0.24);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.34);
+}
+@media (max-width: 760px) {
+  .docs-hero-mascot { width: 168px; }
 }
 .docs-step-list { display: flex; flex-direction: column; gap: 12px; }
 .docs-step { display: flex; align-items: flex-start; gap: 12px; }

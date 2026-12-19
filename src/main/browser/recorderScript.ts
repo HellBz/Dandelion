@@ -123,7 +123,7 @@ export const PICKER_SCRIPT_SOURCE = `
 
   var banner = document.createElement('div');
   banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#1a1a2e;color:#fff;padding:8px 14px;font:13px sans-serif;text-align:center;pointer-events:none;';
-  banner.textContent = 'MultiPublish Picker: Klicke auf das gewünschte Element (ESC = Abbrechen)';
+  banner.textContent = 'Dandelion Picker: Klicke auf das gewünschte Element (ESC = Abbrechen)';
   document.documentElement.appendChild(banner);
 
   var current = null;

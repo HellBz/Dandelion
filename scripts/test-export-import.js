@@ -67,7 +67,7 @@ var require_electron_stub = __commonJS({
 });
 
 // src/shared/types.ts
-var BUILT_IN_LANGUAGE_CODES, DEFAULT_NOTIFICATION_SETTINGS, DEFAULT_SETTINGS, CREATION_EXPORT_FORMAT, CREATION_EXPORT_VERSION, CREATION_EXPORT_EXTENSION;
+var BUILT_IN_LANGUAGE_CODES, DEFAULT_NOTIFICATION_SETTINGS, DEFAULT_SETTINGS, CREATION_EXPORT_FORMAT, LEGACY_CREATION_EXPORT_FORMATS, CREATION_EXPORT_VERSION, CREATION_EXPORT_EXTENSION;
 var init_types = __esm({
   "src/shared/types.ts"() {
     "use strict";
@@ -111,9 +111,10 @@ var init_types = __esm({
       closeToTray: true,
       notifications: DEFAULT_NOTIFICATION_SETTINGS
     };
-    CREATION_EXPORT_FORMAT = "multipublish-export";
+    CREATION_EXPORT_FORMAT = "dandelion-export";
+    LEGACY_CREATION_EXPORT_FORMATS = ["multipublish-export"];
     CREATION_EXPORT_VERSION = 1;
-    CREATION_EXPORT_EXTENSION = ".multipublish.json";
+    CREATION_EXPORT_EXTENSION = ".dandelion.json";
   }
 });
 
@@ -1075,9 +1076,11 @@ function parseCreationExport(text) {
   } catch {
     return fail("Die Datei ist keine g\xFCltige JSON-Datei und kann nicht importiert werden.");
   }
-  if (!isPlainObject(parsed)) fail("Die Datei enth\xE4lt kein g\xFCltiges MultiPublish-Export-Objekt.");
-  if (parsed.format !== CREATION_EXPORT_FORMAT) {
-    fail('Die Datei ist kein MultiPublish-Export (die Format-Kennung \u201Emultipublish-export" fehlt).');
+  if (!isPlainObject(parsed)) fail("Die Datei enth\xE4lt kein g\xFCltiges Dandelion-Export-Objekt.");
+  const format = parsed.format;
+  const isAcceptedFormat = format === CREATION_EXPORT_FORMAT || typeof format === "string" && LEGACY_CREATION_EXPORT_FORMATS.includes(format);
+  if (!isAcceptedFormat) {
+    fail("Die Datei ist kein Dandelion-Export (die erwartete Format-Kennung fehlt).");
   }
   if (parsed.version !== CREATION_EXPORT_VERSION) {
     fail(
@@ -2089,7 +2092,7 @@ var init_recorderScript = __esm({
 
   var banner = document.createElement('div');
   banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#1a1a2e;color:#fff;padding:8px 14px;font:13px sans-serif;text-align:center;pointer-events:none;';
-  banner.textContent = 'MultiPublish Picker: Klicke auf das gew\xFCnschte Element (ESC = Abbrechen)';
+  banner.textContent = 'Dandelion Picker: Klicke auf das gew\xFCnschte Element (ESC = Abbrechen)';
   document.documentElement.appendChild(banner);
 
   var current = null;
@@ -3648,7 +3651,7 @@ function notifyRunEvent(event, settings, deps) {
     if (event.status === "success" && !cfg.onSuccess) return;
     if (event.status === "error" && !cfg.onFailure) return;
     const text = buildRunNotificationText(event);
-    const title = event.status === "success" ? "MultiPublish: Lauf erfolgreich" : "MultiPublish: Lauf fehlgeschlagen";
+    const title = event.status === "success" ? "Dandelion: Lauf erfolgreich" : "Dandelion: Lauf fehlgeschlagen";
     void sendNotifications(cfg, text, title, { event, deps }).then((results) => {
       for (const result of results) {
         if (!result.ok) {
@@ -3665,8 +3668,8 @@ function notifyRunEvent(event, settings, deps) {
 async function sendTestNotification(service, settings, deps) {
   const cfg = settings.notifications;
   if (!cfg) throw new Error("Benachrichtigungen sind noch nicht konfiguriert.");
-  const text = "MultiPublish Test-Benachrichtigung \u2705";
-  const title = "MultiPublish: Test";
+  const text = "Dandelion Test-Benachrichtigung \u2705";
+  const title = "Dandelion: Test";
   switch (service) {
     case "telegram":
       await sendTelegram(cfg.telegram, text);
@@ -3939,7 +3942,7 @@ var init_apiServer = __esm({
             srv.removeListener("error", onError);
             const actual = srv.address()?.port ?? port;
             this.listenPort = actual;
-            console.log(`[MultiFile] Lokale API l\xE4uft auf http://127.0.0.1:${actual}/api/status`);
+            console.log(`[Dandelion] Lokale API l\xE4uft auf http://127.0.0.1:${actual}/api/status`);
             resolve2();
           });
         });
@@ -3951,7 +3954,7 @@ var init_apiServer = __esm({
         this.lastError = void 0;
         if (srv) {
           await new Promise((resolve2) => srv.close(() => resolve2()));
-          console.log("[MultiFile] Lokale API gestoppt");
+          console.log("[Dandelion] Lokale API gestoppt");
         }
       }
       // -------------------------------------------------------------------------
@@ -3972,8 +3975,8 @@ var init_apiServer = __esm({
         try {
           if (method === "GET" && path7 === "/api/status") {
             sendJson(res, 200, {
-              name: "MultiPublish API",
-              server: "multifile-api",
+              name: "Dandelion API",
+              server: "dandelion-api",
               apiVersion: 1,
               uptimeSeconds: Math.round((Date.now() - startedAt) / 1e3),
               publishQueueLength: publishQueueLength(),
@@ -4257,8 +4260,8 @@ function dispatch(msg) {
       return rpcResult(id, {
         protocolVersion: version,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "multifile", version: "1.0.0" },
-        instructions: "MultiPublish ver\xF6ffentlicht Eintr\xE4ge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, dann publish_model mit datasetId + siteIds. list_sites enth\xE4lt auch die Login-IDs pro Seite; optional steuern loginIds oder allLogins die verwendeten Konten. L\xE4ufe laufen nacheinander asynchron; Status \xFCber get_run_status (runId aus der App/REST-API, neueste L\xE4ufe zuerst)."
+        serverInfo: { name: "dandelion", version: "1.0.0" },
+        instructions: "Dandelion ver\xF6ffentlicht Eintr\xE4ge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, dann publish_model mit datasetId + siteIds. list_sites enth\xE4lt auch die Login-IDs pro Seite; optional steuern loginIds oder allLogins die verwendeten Konten. L\xE4ufe laufen nacheinander asynchron; Status \xFCber get_run_status (runId aus der App/REST-API, neueste L\xE4ufe zuerst)."
       });
     }
     case "ping":
@@ -4403,7 +4406,7 @@ var init_mcpServer = __esm({
             srv.removeListener("error", onError);
             const actual = srv.address()?.port ?? port;
             this.listenPort = actual;
-            console.log(`[MultiFile] MCP-Server l\xE4uft auf http://127.0.0.1:${actual}/mcp`);
+            console.log(`[Dandelion] MCP-Server l\xE4uft auf http://127.0.0.1:${actual}/mcp`);
             resolve2();
           });
         });
@@ -4415,7 +4418,7 @@ var init_mcpServer = __esm({
         this.lastError = void 0;
         if (srv) {
           await new Promise((resolve2) => srv.close(() => resolve2()));
-          console.log("[MultiFile] MCP-Server gestoppt");
+          console.log("[Dandelion] MCP-Server gestoppt");
         }
       }
       // -------------------------------------------------------------------------
@@ -5008,7 +5011,7 @@ async function writeCreationExportWithDialog(file, warnings, name) {
   const result = await import_electron4.dialog.showSaveDialog(win, {
     title: "Creation exportieren",
     defaultPath: `${sanitizeExportFileName(name)}${CREATION_EXPORT_EXTENSION}`,
-    filters: [{ name: "MultiPublish-Export", extensions: ["json"] }]
+    filters: [{ name: "Dandelion-Export", extensions: ["json"] }]
   });
   if (result.canceled || !result.filePath) return null;
   const filePath = ensureCreationExportExtension(result.filePath);
@@ -5462,7 +5465,7 @@ var init_api = __esm({
           title: "Creation importieren",
           properties: ["openFile"],
           filters: [
-            { name: "MultiPublish-Export", extensions: ["json"] },
+            { name: "Dandelion-Export", extensions: ["json"] },
             { name: "Alle Dateien", extensions: ["*"] }
           ]
         });
@@ -5477,7 +5480,7 @@ var init_api = __esm({
           content = fs5.readFileSync(filePath, "utf-8");
         } catch (err) {
           if (err instanceof Error && err.message === "too-big") {
-            throw new Error("Die Exportdatei ist zu gro\xDF f\xFCr einen MultiPublish-Export (maximal 5 MB).");
+            throw new Error("Die Exportdatei ist zu gro\xDF f\xFCr einen Dandelion-Export (maximal 5 MB).");
           }
           throw new Error("Die Datei konnte nicht gelesen werden. Bitte pr\xFCfe, ob sie existiert und zug\xE4nglich ist.");
         }
@@ -5544,7 +5547,7 @@ function stepsFingerprint(steps) {
   }));
 }
 async function main() {
-  console.log("=== MultiPublish Export/Import-Rundreise ===\n");
+  console.log("=== Dandelion Export/Import-Rundreise ===\n");
   const root = fs6.mkdtempSync(path6.join(os.tmpdir(), "mf-export-test-"));
   const sourceDir = path6.join(root, "source-userdata");
   const freshDir = path6.join(root, "fresh-userdata");
@@ -5576,13 +5579,13 @@ async function main() {
     electronStub.__setDialog({ saveFilePath: exportFile });
     const exportResult = await apiImpl2.exportSite(creality.id);
     expect(exportResult !== null, "exportSite liefert ein Ergebnis (Dialog nicht abgebrochen)");
-    expect(!!exportResult && exportResult.filePath.endsWith(".multipublish.json"), `Endung .multipublish.json wird erzwungen (${exportResult?.filePath ?? "-"})`);
+    expect(!!exportResult && exportResult.filePath.endsWith(".dandelion.json"), `Endung .dandelion.json wird erzwungen (${exportResult?.filePath ?? "-"})`);
     expect(!!exportResult && fs6.existsSync(exportResult.filePath), "Exportdatei existiert auf der Platte");
     expect(Array.isArray(exportResult?.warnings), "Ergebnis tr\xE4gt eine (ggf. leere) Warnliste");
     if (!exportResult) throw new Error("Export abgebrochen");
     const rawText = fs6.readFileSync(exportResult.filePath, "utf-8");
     const parsedRaw = JSON.parse(rawText);
-    expect(parsedRaw.format === "multipublish-export", "Format-Kennung stimmt");
+    expect(parsedRaw.format === "dandelion-export", "Format-Kennung stimmt");
     expect(parsedRaw.version === 1, "Version ist 1");
     expect(parsedRaw.kind === "site", 'kind ist \u201Esite"');
     expect(parsedRaw.name === "Creality Cloud", "Name steht im Kopf der Datei");
@@ -5718,7 +5721,7 @@ async function main() {
     const forms = storage2.listForms();
     const standardForm = forms.find((form) => form.name === "Standard-Formular") ?? forms[0];
     expect(!!standardForm, "ein Formular existiert in den echten Daten");
-    const formExportPath = path6.join(exportDir, "formular-export.multipublish.json");
+    const formExportPath = path6.join(exportDir, "formular-export.dandelion.json");
     electronStub.__setDialog({ saveFilePath: formExportPath });
     const formExportResult = await apiImpl2.exportForm(standardForm.id);
     expect(!!formExportResult && fs6.existsSync(formExportResult.filePath), "Formular-Export schreibt eine Datei");
@@ -5736,18 +5739,18 @@ async function main() {
     expect(!!importedForm && importedForm.name === standardForm.name, "kein Konflikt im frischen Stand \u2014 Formularname bleibt");
     console.log("\n--- F: Validierung mit deutschen Fehlermeldungen ---");
     expectThrows(() => transfer.parseCreationExport("das ist kein json"), "JSON", "kaputte JSON-Datei");
-    expectThrows(() => transfer.parseCreationExport('{"format":"fremdformat"}'), "MultiPublish-Export", "fremdes Format");
-    expectThrows(() => transfer.parseCreationExport(JSON.stringify({ format: "multipublish-export", version: 99, kind: "site", name: "x" })), "Version", "unbekannte Version");
-    expectThrows(() => transfer.parseCreationExport(JSON.stringify({ format: "multipublish-export", version: 1, kind: "site", name: "x" })), "Seitendaten", "fehlende Seitendaten");
+    expectThrows(() => transfer.parseCreationExport('{"format":"fremdformat"}'), "Dandelion-Export", "fremdes Format");
+    expectThrows(() => transfer.parseCreationExport(JSON.stringify({ format: "dandelion-export", version: 99, kind: "site", name: "x" })), "Version", "unbekannte Version");
+    expectThrows(() => transfer.parseCreationExport(JSON.stringify({ format: "dandelion-export", version: 1, kind: "site", name: "x" })), "Seitendaten", "fehlende Seitendaten");
     expectThrows(() => transfer.parseCreationExport(JSON.stringify({
-      format: "multipublish-export",
+      format: "dandelion-export",
       version: 1,
       kind: "site",
       name: "x",
       site: { name: "S", baseUrl: "https://x.de", loginUrl: "https://x.de/login", flows: [{ name: "F", startUrl: "https://x.de", steps: [{ type: "navigate" }] }] }
     })), "Schritt 1", "Schemafehler nennt den Schritt");
     expectThrows(() => transfer.parseCreationExport(JSON.stringify({
-      format: "multipublish-export",
+      format: "dandelion-export",
       version: 1,
       kind: "site",
       name: "x",
@@ -5760,9 +5763,9 @@ async function main() {
       name: "Mini",
       form: { name: "Mini", fields: [] }
     }));
-    expect(validMinimal.kind === "form", "leeres g\xFCltiges Formular wird akzeptiert (leere Feldliste ist erlaubt)");
+    expect(validMinimal.kind === "form", "Legacy-Format multipublish-export wird weiterhin akzeptiert");
     const noLoginUrl = transfer.parseCreationExport(JSON.stringify({
-      format: "multipublish-export",
+      format: "dandelion-export",
       version: 1,
       kind: "site",
       name: "Handgemacht",

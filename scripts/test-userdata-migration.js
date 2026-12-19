@@ -38,6 +38,7 @@ var require_electron_stub = __commonJS({
   "scripts/electron-stub.js"(exports2, module2) {
     "use strict";
     var loginItemState = { openAtLogin: false };
+    var dialogState = { saveFilePath: null, openFilePaths: null };
     module2.exports = {
       app: {
         getPath: (name) => {
@@ -53,7 +54,12 @@ var require_electron_stub = __commonJS({
         }
       },
       BrowserWindow: { getAllWindows: () => [] },
-      dialog: {},
+      dialog: {
+        showSaveDialog: async (_win, _opts) => dialogState.saveFilePath ? { canceled: false, filePath: dialogState.saveFilePath } : { canceled: true, filePath: void 0 },
+        showOpenDialog: async (_win, _opts) => dialogState.openFilePaths && dialogState.openFilePaths.length > 0 ? { canceled: false, filePaths: [...dialogState.openFilePaths] } : { canceled: true, filePaths: [] }
+      },
+      /** Test-Hilfe: Dialog-Antworten setzen (null = Nutzer bricht ab) */
+      __setDialog: (patch) => Object.assign(dialogState, patch),
       ipcMain: { handle: () => void 0 },
       shell: { openPath: async () => "", openExternal: async () => void 0 }
     };
@@ -531,8 +537,11 @@ var path3 = __toESM(require("path"));
 var import_electron = __toESM(require_electron_stub());
 var fs = __toESM(require("fs"));
 var path = __toESM(require("path"));
-var USERDATA_MIGRATION_MARKER = ".migrated-from-multifile";
+var USERDATA_MIGRATION_MARKER = ".migrated-to-dandelion";
+var LEGACY_DIRECTORY_NAMES = ["MultiPublish", "multifile"];
 var APP_DIRECTORIES = ["data", "profiles", "datasets", "languages"];
+var MIGRATION_STAGING_SUFFIX = ".migration-tmp";
+var MIGRATION_BACKUP_SUFFIX = ".before-dandelion-migration";
 var CHROME_CACHE_DIR_NAMES = /* @__PURE__ */ new Set([
   "cache",
   "code cache",
@@ -616,8 +625,128 @@ function copyDirectory(source, target, appDirectory, result) {
     result.copiedBytes += size;
   }
 }
-function defaultLegacyRoot() {
-  return path.join(import_electron.app.getPath("appData"), "multifile");
+function defaultLegacyRoots() {
+  return LEGACY_DIRECTORY_NAMES.map((name) => path.join(import_electron.app.getPath("appData"), name));
+}
+function configuredLegacyRoots(options) {
+  const configured = options.legacyRoots ?? (options.legacyRoot ? [options.legacyRoot] : defaultLegacyRoots());
+  const seen = /* @__PURE__ */ new Set();
+  const roots = [];
+  for (const root of configured) {
+    const resolved = path.resolve(root);
+    if (seen.has(resolved)) continue;
+    seen.add(resolved);
+    roots.push(resolved);
+  }
+  return roots;
+}
+function selectLegacySource(candidates) {
+  const first = candidates[0] ?? "";
+  let firstExisting = null;
+  for (const root of candidates) {
+    if (!fs.existsSync(root)) continue;
+    const scan = scanAppDirectories(root);
+    if (!firstExisting) firstExisting = { root, scan };
+    if (scan.meaningfulFiles > 0) return { kind: "meaningful", root, scan };
+  }
+  if (firstExisting) return { kind: "empty", root: firstExisting.root, scan: firstExisting.scan };
+  return { kind: "missing", root: first };
+}
+function migrationStagingRoot(targetRoot) {
+  return `${targetRoot}${MIGRATION_STAGING_SUFFIX}`;
+}
+function migrationBackupRoot(targetRoot) {
+  return `${targetRoot}${MIGRATION_BACKUP_SUFFIX}`;
+}
+function removeArtifactDirectory(directory, expectedSuffix) {
+  if (!path.basename(directory).endsWith(expectedSuffix)) {
+    throw new Error(`Sicherheitsabbruch: kein Migrations-Artefakt: ${directory}`);
+  }
+  fs.rmSync(directory, { recursive: true, force: true });
+}
+function readMarkerStats(stagingRoot) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(stagingRoot, USERDATA_MIGRATION_MARKER), "utf-8"));
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const copiedFiles = parsed.copiedFiles;
+    const copiedBytes = parsed.copiedBytes;
+    if (typeof copiedFiles !== "number" || !Number.isFinite(copiedFiles) || copiedFiles < 0 || typeof copiedBytes !== "number" || !Number.isFinite(copiedBytes) || copiedBytes < 0) {
+      return null;
+    }
+    return { copiedFiles, copiedBytes };
+  } catch {
+    return null;
+  }
+}
+function writeMigrationMarker(stagingRoot, sourceRoot, result) {
+  const marker = {
+    migratedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    sourceRoot,
+    targetProduct: "Dandelion",
+    copiedFiles: result.copiedFiles,
+    copiedBytes: result.copiedBytes,
+    note: "Bestandsmigration MultiPublish/multifile \u2192 Dandelion; Quelle wurde aus Sicherheitsgr\xFCnden nur kopiert."
+  };
+  fs.writeFileSync(path.join(stagingRoot, USERDATA_MIGRATION_MARKER), JSON.stringify(marker, null, 2), "utf-8");
+}
+function prepareStagedCopy(sourceRoot, sourceScan, stagingRoot, result) {
+  if (fs.existsSync(stagingRoot)) {
+    const stats = readMarkerStats(stagingRoot);
+    if (stats) {
+      result.copiedFiles = stats.copiedFiles;
+      result.copiedBytes = stats.copiedBytes;
+      result.skippedCacheDirs = sourceScan.skippedCacheDirs;
+      return;
+    }
+    removeArtifactDirectory(stagingRoot, MIGRATION_STAGING_SUFFIX);
+  }
+  fs.mkdirSync(stagingRoot, { recursive: true });
+  for (const directory of APP_DIRECTORIES) {
+    copyDirectory(path.join(sourceRoot, directory), path.join(stagingRoot, directory), directory, result);
+  }
+  writeMigrationMarker(stagingRoot, sourceRoot, result);
+}
+function removeBackupIfPresent(backupRoot, strict) {
+  if (!fs.existsSync(backupRoot)) return;
+  const backupScan = scanAppDirectories(backupRoot);
+  if (backupScan.meaningfulFiles > 0) {
+    const message = `Sicherheitsabbruch: Migrations-Backup enth\xE4lt unerwartet Nutzerdaten: ${backupRoot}`;
+    if (strict) throw new Error(message);
+    console.error(`[userDataMigration] ${message} \u2014 Backup wird nicht entfernt.`);
+    return;
+  }
+  try {
+    removeArtifactDirectory(backupRoot, MIGRATION_BACKUP_SUFFIX);
+  } catch (err) {
+    if (strict) throw err;
+    console.error(`[userDataMigration] Migrations-Backup konnte nicht aufger\xE4umt werden: ${backupRoot}`, err);
+  }
+}
+function finalizeStagedCopy(stagingRoot, targetRoot) {
+  const backupRoot = migrationBackupRoot(targetRoot);
+  const targetExists = fs.existsSync(targetRoot);
+  let targetMovedAside = false;
+  try {
+    if (targetExists) {
+      removeBackupIfPresent(backupRoot, true);
+      fs.renameSync(targetRoot, backupRoot);
+      targetMovedAside = true;
+    }
+    fs.renameSync(stagingRoot, targetRoot);
+    targetMovedAside = false;
+    removeBackupIfPresent(backupRoot, false);
+  } catch (err) {
+    if (targetMovedAside && !fs.existsSync(targetRoot) && fs.existsSync(backupRoot)) {
+      try {
+        fs.renameSync(backupRoot, targetRoot);
+      } catch (rollbackErr) {
+        throw new Error(
+          `Finalisierung fehlgeschlagen (${err instanceof Error ? err.message : String(err)}); Rollback ebenfalls fehlgeschlagen (${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)})`
+        );
+      }
+    }
+    throw err;
+  }
 }
 function formatBytes(bytes) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
@@ -625,13 +754,15 @@ function formatBytes(bytes) {
 }
 function migrateLegacyUserData(options = {}) {
   const targetRoot = path.resolve(options.targetRoot ?? import_electron.app.getPath("userData"));
-  const sourceRoot = path.resolve(options.legacyRoot ?? defaultLegacyRoot());
+  const allCandidates = configuredLegacyRoots(options);
+  const candidates = allCandidates.filter((candidate) => candidate !== targetRoot);
+  const firstCandidate = allCandidates[0] ?? candidates[0] ?? targetRoot;
   const log = options.log !== false;
   const result = {
     attempted: false,
     migrated: false,
     reason: "error",
-    sourceRoot,
+    sourceRoot: firstCandidate,
     targetRoot,
     copiedFiles: 0,
     copiedBytes: 0,
@@ -644,7 +775,7 @@ function migrateLegacyUserData(options = {}) {
     if (log) {
       if (result.migrated) {
         console.log(
-          `[userDataMigration] Bestandsdaten kopiert: ${result.copiedFiles} Dateien (${formatBytes(result.copiedBytes)}) von ${sourceRoot} nach ${targetRoot}; ${result.skippedCacheDirs} Cache-Ordner \xFCbersprungen.`
+          `[userDataMigration] Bestandsdaten nach Dandelion kopiert: ${result.copiedFiles} Dateien (${formatBytes(result.copiedBytes)}) von ${result.sourceRoot} nach ${targetRoot}; ${result.skippedCacheDirs} Cache-Ordner \xFCbersprungen.`
         );
       } else if (reason === "error") {
         console.error(`[userDataMigration] Migration fehlgeschlagen: ${result.error}`);
@@ -655,28 +786,27 @@ function migrateLegacyUserData(options = {}) {
     return result;
   };
   try {
-    if (sourceRoot === targetRoot) return finish("same-root");
-    if (fs.existsSync(path.join(targetRoot, USERDATA_MIGRATION_MARKER))) return finish("already-migrated");
-    if (!fs.existsSync(sourceRoot)) return finish("legacy-missing");
-    const legacyScan = scanAppDirectories(sourceRoot);
-    if (legacyScan.meaningfulFiles === 0) return finish("legacy-empty");
+    if (candidates.length === 0) return finish("same-root");
+    const stagingRoot = migrationStagingRoot(targetRoot);
+    const backupRoot = migrationBackupRoot(targetRoot);
+    if (fs.existsSync(path.join(targetRoot, USERDATA_MIGRATION_MARKER))) {
+      removeBackupIfPresent(backupRoot, false);
+      if (fs.existsSync(stagingRoot) && !readMarkerStats(stagingRoot)) {
+        removeArtifactDirectory(stagingRoot, MIGRATION_STAGING_SUFFIX);
+      }
+      return finish("already-migrated");
+    }
+    const selection = selectLegacySource(candidates);
+    if (selection.kind === "missing") return finish("legacy-missing");
+    result.sourceRoot = selection.root;
+    if (selection.kind === "empty") return finish("legacy-empty");
     if (fs.existsSync(targetRoot)) {
       const targetScan = scanAppDirectories(targetRoot);
       if (targetScan.meaningfulFiles > 0) return finish("target-not-empty");
     }
     result.attempted = true;
-    fs.mkdirSync(targetRoot, { recursive: true });
-    for (const directory of APP_DIRECTORIES) {
-      copyDirectory(path.join(sourceRoot, directory), path.join(targetRoot, directory), directory, result);
-    }
-    const marker = {
-      migratedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      sourceRoot,
-      copiedFiles: result.copiedFiles,
-      copiedBytes: result.copiedBytes,
-      note: "Bestandsmigration MultiFile \u2192 MultiPublish; Quelle wurde aus Sicherheitsgr\xFCnden nur kopiert."
-    };
-    fs.writeFileSync(path.join(targetRoot, USERDATA_MIGRATION_MARKER), JSON.stringify(marker, null, 2), "utf-8");
+    prepareStagedCopy(selection.root, selection.scan, stagingRoot, result);
+    finalizeStagedCopy(stagingRoot, targetRoot);
     return finish("migrated");
   } catch (err) {
     return finish("error", err);
@@ -699,12 +829,23 @@ function writeJson(file, value) {
   fs3.mkdirSync(path3.dirname(file), { recursive: true });
   fs3.writeFileSync(file, JSON.stringify(value, null, 2), "utf-8");
 }
+function writeTestSite(file, siteId, name) {
+  writeJson(file, [{
+    id: siteId,
+    name,
+    baseUrl: "https://example.com",
+    loginUrl: "https://example.com/login",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    flows: []
+  }]);
+}
 async function main() {
-  console.log("=== userData-Migrationstest MultiFile \u2192 MultiPublish ===\n");
-  const root = fs3.mkdtempSync(path3.join(os.tmpdir(), "mf-userdata-migration-"));
+  console.log("=== userData-Migrationstest MultiPublish/multifile \u2192 Dandelion ===\n");
+  const root = fs3.mkdtempSync(path3.join(os.tmpdir(), "dandelion-userdata-migration-"));
   const appData = path3.join(root, "appdata");
+  const multiPublish = path3.join(appData, "MultiPublish");
   const legacy = path3.join(appData, "multifile");
-  const target = path3.join(appData, "MultiPublish");
+  const target = path3.join(appData, "Dandelion");
   process.env.MF_TEST_APPDATA = appData;
   process.env.MF_TEST_USERDATA = target;
   try {
@@ -713,15 +854,9 @@ async function main() {
     }
     const siteId = "11111111-2222-4333-8444-555555555555";
     const datasetId = "dataset-1";
-    writeJson(path3.join(legacy, "data", "sites.json"), [{
-      id: siteId,
-      name: "Migrierte Seite",
-      baseUrl: "https://example.com",
-      loginUrl: "https://example.com/login",
-      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-      flows: []
-    }]);
-    writeJson(path3.join(legacy, "data", "datasets.json"), [{
+    writeTestSite(path3.join(legacy, "data", "sites.json"), "alt-multifile", "Nicht bevorzugter Altbestand");
+    writeTestSite(path3.join(multiPublish, "data", "sites.json"), siteId, "Migrierte Seite");
+    writeJson(path3.join(multiPublish, "data", "datasets.json"), [{
       id: datasetId,
       title: "Migrierter Eintrag",
       description: "",
@@ -731,34 +866,57 @@ async function main() {
       createdAt: (/* @__PURE__ */ new Date()).toISOString(),
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     }]);
-    fs3.mkdirSync(path3.join(legacy, "datasets", datasetId), { recursive: true });
-    fs3.writeFileSync(path3.join(legacy, "datasets", datasetId, "modell.stl"), "solid test\nendsolid test\n");
-    fs3.mkdirSync(path3.join(legacy, "languages"), { recursive: true });
-    fs3.writeFileSync(path3.join(legacy, "languages", "de-custom.json"), JSON.stringify({ name: "Test", code: "de-custom", keys: {} }));
-    const cookies = path3.join(legacy, "profiles", siteId, "Default", "Network", "Cookies");
+    fs3.mkdirSync(path3.join(multiPublish, "datasets", datasetId), { recursive: true });
+    fs3.writeFileSync(path3.join(multiPublish, "datasets", datasetId, "modell.stl"), "solid test\nendsolid test\n");
+    fs3.mkdirSync(path3.join(multiPublish, "languages"), { recursive: true });
+    fs3.writeFileSync(path3.join(multiPublish, "languages", "de-custom.json"), JSON.stringify({ name: "Test", code: "de-custom", keys: {} }));
+    const cookies = path3.join(multiPublish, "profiles", siteId, "Default", "Network", "Cookies");
     fs3.mkdirSync(path3.dirname(cookies), { recursive: true });
     fs3.writeFileSync(cookies, Buffer.from([83, 81, 76, 105, 116, 101, 1, 2, 3, 4]));
-    const cacheFile = path3.join(legacy, "profiles", siteId, "Default", "Cache", "cache-entry.bin");
+    const cacheFile = path3.join(multiPublish, "profiles", siteId, "Default", "Cache", "cache-entry.bin");
     fs3.mkdirSync(path3.dirname(cacheFile), { recursive: true });
     fs3.writeFileSync(cacheFile, "cache");
     const result = migrateLegacyUserData();
     expect(result.migrated && result.reason === "migrated", "Migration wird ausgef\xFChrt");
-    expect(fs3.existsSync(path3.join(target, USERDATA_MIGRATION_MARKER)), "Marker-Datei .migrated-from-multifile existiert");
+    expect(path3.resolve(result.sourceRoot) === path3.resolve(multiPublish), "MultiPublish wird gegen\xFCber multifile bevorzugt");
+    expect(fs3.existsSync(path3.join(target, USERDATA_MIGRATION_MARKER)), `Marker-Datei ${USERDATA_MIGRATION_MARKER} existiert`);
     expect(fs3.existsSync(path3.join(target, "data", "sites.json")), "data/sites.json wurde kopiert");
+    expect(JSON.parse(fs3.readFileSync(path3.join(target, "data", "sites.json"), "utf-8"))[0].id === siteId, "Inhalt stammt aus dem neueren MultiPublish-Bestand");
     expect(fs3.existsSync(path3.join(target, "datasets", datasetId, "modell.stl")), "Dataset-Datei wurde kopiert");
     expect(fs3.existsSync(path3.join(target, "languages", "de-custom.json")), "Sprachpaket wurde kopiert");
     expect(fs3.existsSync(path3.join(target, "profiles", siteId, "Default", "Network", "Cookies")), "Chrome-Cookies-Datei wurde kopiert");
     expect(!fs3.existsSync(path3.join(target, "profiles", siteId, "Default", "Cache", "cache-entry.bin")), "Chrome-Cache wurde \xFCbersprungen");
     expect(fs3.existsSync(cookies), "Quelle bleibt erhalten (kopiert, nicht verschoben)");
     expect(result.skippedCacheDirs >= 1, `mindestens ein Cache-Ordner wurde gez\xE4hlt (${result.skippedCacheDirs})`);
+    expect(!fs3.existsSync(`${target}.migration-tmp`), "kein Staging-Verzeichnis bleibt zur\xFCck");
+    expect(!fs3.existsSync(`${target}.before-dandelion-migration`), "leere Zielh\xFCllen-Sicherung wurde aufger\xE4umt");
     const { storage: storage2 } = (init_storage(), __toCommonJS(storage_exports));
     expect(storage2.root === target, "Storage verwendet den migrierten MF_TEST_USERDATA-Zielpfad");
     expect(storage2.listSites().some((site) => site.id === siteId), "Storage liest die migrierte Seite");
     expect(storage2.listDatasets().some((dataset) => dataset.id === datasetId), "Storage liest den migrierten Eintrag");
-    fs3.writeFileSync(path3.join(legacy, "data", "spaeter.txt"), "nicht erneut kopieren");
+    fs3.writeFileSync(path3.join(multiPublish, "data", "spaeter.txt"), "nicht erneut kopieren");
     const second = migrateLegacyUserData({ log: false });
     expect(second.reason === "already-migrated" && !second.migrated, "Marker verhindert eine Wiederholung");
     expect(!fs3.existsSync(path3.join(target, "data", "spaeter.txt")), "sp\xE4tere Altdateien werden nicht erneut kopiert");
+    const fallbackLegacy = path3.join(root, "fallback-multifile");
+    const fallbackPreferred = path3.join(root, "fallback-preferred");
+    const fallbackTarget = path3.join(root, "fallback-target");
+    writeTestSite(path3.join(fallbackLegacy, "data", "sites.json"), "fallback-site", "Fallback");
+    fs3.mkdirSync(path3.join(fallbackPreferred, "data"), { recursive: true });
+    fs3.writeFileSync(path3.join(fallbackPreferred, "data", "sites.json"), "[]");
+    const fallback = migrateLegacyUserData({ legacyRoots: [fallbackPreferred, fallbackLegacy], targetRoot: fallbackTarget, log: false });
+    expect(fallback.migrated && path3.resolve(fallback.sourceRoot) === path3.resolve(fallbackLegacy), "leeres bevorzugtes Verzeichnis \xFCberspringt die Migration nicht");
+    expect(fs3.existsSync(path3.join(fallbackTarget, "data", "sites.json")), "Fallback-Bestand wurde migriert");
+    const crashLegacy = path3.join(root, "crash-legacy");
+    const crashTarget = path3.join(root, "crash-target");
+    writeTestSite(path3.join(crashLegacy, "data", "sites.json"), "crash-site", "Crash-Recovery");
+    const partialStaging = `${crashTarget}.migration-tmp`;
+    fs3.mkdirSync(path3.join(partialStaging, "data"), { recursive: true });
+    fs3.writeFileSync(path3.join(partialStaging, "data", "partial.txt"), "halber Kopiervorgang");
+    const crashRecovery = migrateLegacyUserData({ legacyRoot: crashLegacy, targetRoot: crashTarget, log: false });
+    expect(crashRecovery.migrated, "unvollst\xE4ndiges Staging wird erneut migriert");
+    expect(!fs3.existsSync(path3.join(crashTarget, "data", "partial.txt")), "unvollst\xE4ndige Staging-Dateien landen nicht im Ziel");
+    expect(fs3.existsSync(path3.join(crashTarget, "data", "sites.json")), "Crash-Recovery kopiert den vollst\xE4ndigen Bestand");
     const otherLegacy = path3.join(root, "other-legacy");
     const otherTarget = path3.join(root, "other-target");
     writeJson(path3.join(otherLegacy, "data", "sites.json"), [{ id: "alt" }]);

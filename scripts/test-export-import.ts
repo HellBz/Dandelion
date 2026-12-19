@@ -2,7 +2,8 @@
  * Rundreise-Test für den Creation-Export/Import.
  *
  * Ablauf:
- *  1. Stefans echte Daten (sites.json/forms.json/logins.json aus %APPDATA%/MultiPublish)
+ *  1. Stefans echte Daten (sites.json/forms.json/logins.json aus %APPDATA%/Dandelion,
+ *     mit Fallback auf den Altbestand %APPDATA%/MultiPublish)
  *     werden NUR GELESEN und in ein Temp-Verzeichnis kopiert — alle Schritte danach
  *     arbeiten ausschließlich auf der Kopie, das echte Profil bleibt unangetastet.
  *  2. Export der echten Creality-Site über apiImpl.exportSite (Dialoge per Stub)
@@ -79,7 +80,7 @@ function stepsFingerprint(steps: Step[]): string {
 }
 
 async function main(): Promise<void> {
-  console.log('=== MultiPublish Export/Import-Rundreise ===\n');
+  console.log('=== Dandelion Export/Import-Rundreise ===\n');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-export-test-'));
   const sourceDir = path.join(root, 'source-userdata');
   const freshDir = path.join(root, 'fresh-userdata');
@@ -122,7 +123,7 @@ async function main(): Promise<void> {
     electronStub.__setDialog({ saveFilePath: exportFile });
     const exportResult = await apiImpl.exportSite(creality.id);
     expect(exportResult !== null, 'exportSite liefert ein Ergebnis (Dialog nicht abgebrochen)');
-    expect(!!exportResult && exportResult.filePath.endsWith('.multipublish.json'), `Endung .multipublish.json wird erzwungen (${exportResult?.filePath ?? '-'})`);
+    expect(!!exportResult && exportResult.filePath.endsWith('.dandelion.json'), `Endung .dandelion.json wird erzwungen (${exportResult?.filePath ?? '-'})`);
     expect(!!exportResult && fs.existsSync(exportResult.filePath), 'Exportdatei existiert auf der Platte');
     expect(Array.isArray(exportResult?.warnings), 'Ergebnis trägt eine (ggf. leere) Warnliste');
     if (!exportResult) throw new Error('Export abgebrochen');
@@ -132,7 +133,7 @@ async function main(): Promise<void> {
       format?: string; version?: number; kind?: string; name?: string; exportedAt?: string;
       warnings?: string[]; site?: Site;
     };
-    expect(parsedRaw.format === 'multipublish-export', 'Format-Kennung stimmt');
+    expect(parsedRaw.format === 'dandelion-export', 'Format-Kennung stimmt');
     expect(parsedRaw.version === 1, 'Version ist 1');
     expect(parsedRaw.kind === 'site', 'kind ist „site"');
     expect(parsedRaw.name === 'Creality Cloud', 'Name steht im Kopf der Datei');
@@ -264,7 +265,7 @@ async function main(): Promise<void> {
     const forms = storage.listForms();
     const standardForm = forms.find((form) => form.name === 'Standard-Formular') ?? forms[0];
     expect(!!standardForm, 'ein Formular existiert in den echten Daten');
-    const formExportPath = path.join(exportDir, 'formular-export.multipublish.json');
+    const formExportPath = path.join(exportDir, 'formular-export.dandelion.json');
     electronStub.__setDialog({ saveFilePath: formExportPath });
     const formExportResult = await apiImpl.exportForm(standardForm.id);
     expect(!!formExportResult && fs.existsSync(formExportResult.filePath), 'Formular-Export schreibt eine Datei');
@@ -286,26 +287,27 @@ async function main(): Promise<void> {
     // ------------------------------------------------------------------
     console.log('\n--- F: Validierung mit deutschen Fehlermeldungen ---');
     expectThrows(() => transfer.parseCreationExport('das ist kein json'), 'JSON', 'kaputte JSON-Datei');
-    expectThrows(() => transfer.parseCreationExport('{"format":"fremdformat"}'), 'MultiPublish-Export', 'fremdes Format');
-    expectThrows(() => transfer.parseCreationExport(JSON.stringify({ format: 'multipublish-export', version: 99, kind: 'site', name: 'x' })), 'Version', 'unbekannte Version');
-    expectThrows(() => transfer.parseCreationExport(JSON.stringify({ format: 'multipublish-export', version: 1, kind: 'site', name: 'x' })), 'Seitendaten', 'fehlende Seitendaten');
+    expectThrows(() => transfer.parseCreationExport('{"format":"fremdformat"}'), 'Dandelion-Export', 'fremdes Format');
+    expectThrows(() => transfer.parseCreationExport(JSON.stringify({ format: 'dandelion-export', version: 99, kind: 'site', name: 'x' })), 'Version', 'unbekannte Version');
+    expectThrows(() => transfer.parseCreationExport(JSON.stringify({ format: 'dandelion-export', version: 1, kind: 'site', name: 'x' })), 'Seitendaten', 'fehlende Seitendaten');
     expectThrows(() => transfer.parseCreationExport(JSON.stringify({
-      format: 'multipublish-export', version: 1, kind: 'site', name: 'x',
+      format: 'dandelion-export', version: 1, kind: 'site', name: 'x',
       site: { name: 'S', baseUrl: 'https://x.de', loginUrl: 'https://x.de/login', flows: [{ name: 'F', startUrl: 'https://x.de', steps: [{ type: 'navigate' }] }] },
     })), 'Schritt 1', 'Schemafehler nennt den Schritt');
     expectThrows(() => transfer.parseCreationExport(JSON.stringify({
-      format: 'multipublish-export', version: 1, kind: 'site', name: 'x',
+      format: 'dandelion-export', version: 1, kind: 'site', name: 'x',
       site: { name: 'S', baseUrl: 'https://x.de', loginUrl: 'https://x.de/login', flows: [{ name: 'F', startUrl: 'https://x.de', steps: [{ type: 'teleport' }] }] },
     })), 'unbekannten Typ', 'unbekannter Schritt-Typ wird gemeldet');
+    // Altdateien aus der MultiPublish-Zeit müssen weiterhin importierbar bleiben.
     const validMinimal = transfer.parseCreationExport(JSON.stringify({
       format: 'multipublish-export', version: 1, kind: 'form', name: 'Mini',
       form: { name: 'Mini', fields: [] },
     }));
-    expect(validMinimal.kind === 'form', 'leeres gültiges Formular wird akzeptiert (leere Feldliste ist erlaubt)');
+    expect(validMinimal.kind === 'form', 'Legacy-Format multipublish-export wird weiterhin akzeptiert');
 
     // Handgeschriebene Dateien nach dem Formatgerüst dürfen die Login-URL weglassen
     const noLoginUrl = transfer.parseCreationExport(JSON.stringify({
-      format: 'multipublish-export', version: 1, kind: 'site', name: 'Handgemacht',
+      format: 'dandelion-export', version: 1, kind: 'site', name: 'Handgemacht',
       site: { name: 'Handgemacht', baseUrl: 'https://example.com', flows: [] },
     }));
     process.env.MF_TEST_USERDATA = path.join(root, 'fresh-handmade-userdata');

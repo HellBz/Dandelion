@@ -1,4 +1,5 @@
 import { app, BrowserWindow, Menu, nativeImage, Tray } from 'electron';
+import { BRAND_NAME, brandingAssetPath } from './branding';
 
 /**
  * System-Tray: Wenn „Beim Schließen im Hintergrund weiterlaufen" aktiv ist,
@@ -18,6 +19,11 @@ export function isRealQuit(): boolean {
 }
 
 async function trayIcon(): Promise<Electron.NativeImage> {
+  // Das freistehende Pusteblumen-Motiv bleibt auch in 16 px auf dem
+  // Windows-Tray-Hintergrund erkennbar; die Squircle-Version würde dort
+  // dagegen fast mit dem dunklen Hintergrund verschmelzen.
+  const branded = nativeImage.createFromPath(brandingAssetPath('tray-32.png'));
+  if (!branded.isEmpty()) return branded;
   try {
     const icon = await app.getFileIcon(process.execPath, { size: 'small' });
     if (!icon.isEmpty()) return icon;
@@ -42,9 +48,9 @@ export async function initTray(): Promise<void> {
   if (tray) return;
   try {
     tray = new Tray(await trayIcon());
-    tray.setToolTip('MultiPublish');
+    tray.setToolTip(BRAND_NAME);
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'MultiPublish öffnen', click: showMainWindow },
+      { label: `${BRAND_NAME} öffnen`, click: showMainWindow },
       { type: 'separator' },
       {
         label: 'Beenden',

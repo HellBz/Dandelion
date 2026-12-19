@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import {
   CREATION_EXPORT_FORMAT,
   CREATION_EXPORT_VERSION,
+  LEGACY_CREATION_EXPORT_FORMATS,
 } from '@shared/types';
 import type {
   CreationExportFile,
@@ -343,10 +344,14 @@ export function parseCreationExport(text: string): CreationExportFile {
   } catch {
     return fail('Die Datei ist keine gültige JSON-Datei und kann nicht importiert werden.');
   }
-  if (!isPlainObject(parsed)) fail('Die Datei enthält kein gültiges MultiPublish-Export-Objekt.');
+  if (!isPlainObject(parsed)) fail('Die Datei enthält kein gültiges Dandelion-Export-Objekt.');
 
-  if (parsed.format !== CREATION_EXPORT_FORMAT) {
-    fail('Die Datei ist kein MultiPublish-Export (die Format-Kennung „multipublish-export" fehlt).');
+  const format = parsed.format;
+  const isAcceptedFormat =
+    format === CREATION_EXPORT_FORMAT ||
+    (typeof format === 'string' && (LEGACY_CREATION_EXPORT_FORMATS as readonly string[]).includes(format));
+  if (!isAcceptedFormat) {
+    fail('Die Datei ist kein Dandelion-Export (die erwartete Format-Kennung fehlt).');
   }
   if (parsed.version !== CREATION_EXPORT_VERSION) {
     fail(

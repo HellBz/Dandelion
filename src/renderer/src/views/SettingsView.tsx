@@ -968,7 +968,7 @@ export function SettingsView({ nav }: ViewProps) {
               <div className="settings-endpoints-title">{t('settings.mcp.clientExample')}</div>
               <pre className="settings-code">{`{
   "mcpServers": {
-    "multifile": {
+    "dandelion": {
       "type": "http",
       "url": "http://127.0.0.1:${settings.mcpPort}/mcp",
       "headers": { "x-api-key": "${settings.apiKey}" }

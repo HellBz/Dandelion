@@ -146,7 +146,7 @@ function seedData(): { site: Site; flow: Flow; dataset: Dataset } {
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-  console.log('=== MultiFile API/MCP End-to-End-Test ===\n');
+  console.log('=== Dandelion API/MCP End-to-End-Test ===\n');
 
   // 1) Einstellungen: beide Server aktiv, Headless an, fester Testschlüssel
   saveSettings({
@@ -195,7 +195,7 @@ async function main(): Promise<void> {
   const st = await apiFetch('/api/status');
   expect(st.status === 200, 'GET /api/status → 200');
   const stJson = st.json as { server?: string; endpoints?: unknown[] };
-  expect(stJson.server === 'multifile-api', 'Status meldet multifile-api');
+  expect(stJson.server === 'dandelion-api', 'Status meldet dandelion-api');
   expect(Array.isArray(stJson.endpoints) && stJson.endpoints.length >= 6, 'Status listet Endpunkte');
 
   const sites = await apiFetch('/api/sites');
@@ -294,7 +294,7 @@ async function main(): Promise<void> {
     params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } },
   });
   const initResult = (init.json as { result?: { protocolVersion?: string; serverInfo?: { name?: string }; capabilities?: { tools?: unknown } } });
-  expect(init.status === 200 && initResult.result?.serverInfo?.name === 'multifile', 'initialize → serverInfo multifile');
+  expect(init.status === 200 && initResult.result?.serverInfo?.name === 'dandelion', 'initialize → serverInfo dandelion');
   expect(initResult.result?.protocolVersion === '2025-03-26', 'initialize echo’ed Client-Protokollversion');
   expect(!!initResult.result?.capabilities?.tools, 'initialize meldet tools-Capability');
 

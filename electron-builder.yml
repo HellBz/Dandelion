@@ -1,5 +1,5 @@
-appId: de.multifile.app
-productName: MultiPublish
+appId: de.dandelion.app
+productName: Dandelion
 
 directories:
   output: dist-installer
@@ -9,6 +9,13 @@ files:
   - out/**/*
   - package.json
 
+# Branding-Laufzeitdateien (Fenster- und Tray-Icon) werden außerhalb des
+# ASAR-Archivs unter resources/branding abgelegt, damit Windows sie direkt
+# als echte Dateien lesen kann. Der Installer verwendet resources/icon.ico.
+extraResources:
+  - from: resources/branding
+    to: branding
+
 # playwright-core enthält viele einzelne Dateien und dynamische Requires.
 # Das Paket funktioniert aus einem Electron-ASAR-Archiv heraus nicht zuverlässig,
 # daher wird es unverpackt nach resources/app.asar.unpacked gelegt.
@@ -16,13 +23,21 @@ asarUnpack:
   - "**/node_modules/playwright-core/**"
 
 win:
+  executableName: Dandelion
+  icon: resources/icon.ico
   target:
     - nsis
     - portable
 
+portable:
+  artifactName: "${productName}-Portable-${version}.${ext}"
+
 nsis:
+  artifactName: "${productName}-Setup-${version}.${ext}"
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  shortcutName: MultiFile
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+  shortcutName: Dandelion
   createDesktopShortcut: true

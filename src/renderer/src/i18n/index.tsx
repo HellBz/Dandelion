@@ -22,7 +22,8 @@ import da from './lang/da';
 import fi from './lang/fi';
 import el from './lang/el';
 
-export const LANGUAGE_STORAGE_KEY = 'multipublish-language';
+export const LANGUAGE_STORAGE_KEY = 'dandelion-language';
+const LEGACY_LANGUAGE_STORAGE_KEY = 'multipublish-language';
 
 export const LANGUAGE_CODES = BUILT_IN_LANGUAGE_CODES;
 
@@ -177,6 +178,8 @@ function initialLanguage(): LanguageCode {
   try {
     const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
     if (isValidLanguageCode(stored)) return stored;
+    const legacyStored = window.localStorage.getItem(LEGACY_LANGUAGE_STORAGE_KEY);
+    if (isValidLanguageCode(legacyStored)) return legacyStored;
   } catch {
     // localStorage kann in eingeschränkten Kontexten fehlen; Deutsch ist der sichere Default.
   }

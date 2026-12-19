@@ -1,5 +1,5 @@
 /**
- * MultiFile – zentrales Datenmodell.
+ * Dandelion – zentrales Datenmodell.
  *
  * Konzepte:
  *  - Site:      Eine Webseite mit Login-URL und Browser-Profil (Session).
@@ -610,13 +610,19 @@ export interface LanguagePackageFileResult {
 // IDs neu generiert, damit keine Kollisionen mit Bestandsdaten entstehen.
 // ---------------------------------------------------------------------------
 
-export const CREATION_EXPORT_FORMAT = 'multipublish-export';
+export const CREATION_EXPORT_FORMAT = 'dandelion-export';
+/**
+ * Vor dem Rebranding erzeugte Dateien bleibt der Import bewusst kompatibel.
+ * Neue Exporte verwenden ausschließlich CREATION_EXPORT_FORMAT.
+ */
+export const LEGACY_CREATION_EXPORT_FORMATS = ['multipublish-export'] as const;
 export const CREATION_EXPORT_VERSION = 1;
-/** Empfohlene Dateiendung inklusive Punkt, z. B. `meine-seite.multipublish.json` */
-export const CREATION_EXPORT_EXTENSION = '.multipublish.json';
+/** Empfohlene Dateiendung inklusive Punkt, z. B. `meine-seite.dandelion.json` */
+export const CREATION_EXPORT_EXTENSION = '.dandelion.json';
+export type CreationExportFormat = typeof CREATION_EXPORT_FORMAT | (typeof LEGACY_CREATION_EXPORT_FORMATS)[number];
 
 export interface CreationExportFile {
-  format: typeof CREATION_EXPORT_FORMAT;
+  format: CreationExportFormat;
   version: typeof CREATION_EXPORT_VERSION;
   /** ISO-Zeitpunkt des Exports */
   exportedAt: string;

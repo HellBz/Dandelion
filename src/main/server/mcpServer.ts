@@ -37,7 +37,7 @@ import {
  *
  * ── Eintrag in einen MCP-Client (Beispiel Claude Desktop / claude_desktop_config) ──
  *   „mcpServers": {
- *     „multifile": {
+ *     „dandelion": {
  *       „type": „http" (bzw. „streamable-http", je nach Client),
  *       „url": „http://127.0.0.1:4174/mcp",
  *       „headers": { „x-api-key": „<Schlüssel aus den Einstellungen>" }
@@ -298,9 +298,9 @@ function dispatch(msg: JsonRpcRequest): object | null {
       return rpcResult(id, {
         protocolVersion: version,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'multifile', version: '1.0.0' },
+        serverInfo: { name: 'dandelion', version: '1.0.0' },
         instructions:
-          'MultiPublish veröffentlicht Einträge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, ' +
+          'Dandelion veröffentlicht Einträge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, ' +
           'dann publish_model mit datasetId + siteIds. list_sites enthält auch die Login-IDs pro Seite; ' +
           'optional steuern loginIds oder allLogins die verwendeten Konten. Läufe laufen nacheinander asynchron; ' +
           'Status über get_run_status (runId aus der App/REST-API, neueste Läufe zuerst).',
@@ -385,7 +385,7 @@ export class McpServer {
         srv.removeListener('error', onError);
         const actual = (srv.address() as AddressInfo)?.port ?? port;
         this.listenPort = actual;
-        console.log(`[MultiFile] MCP-Server läuft auf http://127.0.0.1:${actual}/mcp`);
+        console.log(`[Dandelion] MCP-Server läuft auf http://127.0.0.1:${actual}/mcp`);
         resolve();
       });
     });
@@ -398,7 +398,7 @@ export class McpServer {
     this.lastError = undefined;
     if (srv) {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
-      console.log('[MultiFile] MCP-Server gestoppt');
+      console.log('[Dandelion] MCP-Server gestoppt');
     }
   }
 

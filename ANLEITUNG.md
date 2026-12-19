@@ -1,6 +1,8 @@
-# MultiPublish — Benutzeranleitung
+# Dandelion — Benutzeranleitung
 
-MultiPublish automatisiert wiederkehrende Browser-Abläufe: Einmal aufzeichnen, beliebig oft abspielen — zum Beispiel 3D-Modelle mit denselben Daten auf mehreren Webseiten hochladen oder tägliche Check-ins erledigen, ohne alles mehrfach einzutippen.
+**Publish once. Spread everywhere.**
+
+Dandelion automatisiert wiederkehrende Browser-Abläufe: Einmal aufzeichnen, beliebig oft abspielen — zum Beispiel 3D-Modelle mit denselben Daten auf mehreren Webseiten hochladen oder tägliche Check-ins erledigen, ohne alles mehrfach einzutippen.
 
 ## Die Grundidee
 
@@ -13,7 +15,7 @@ Seiten (wohin?)  +  Formulare & Einträge (was?)  +  Abläufe (wie?)  =  Veröff
 - **Formular**: Deine selbst zusammengestellte Eingabemaske. Du bestimmst, welche Felder es gibt — z. B. Titel, Beschreibung, Tags, Bilder, Dateien und eigene Textfelder. Für reine Klick-Abläufe (Check-ins) brauchst du gar kein Formular.
 - **Eintrag**: Die ausgefüllten Daten eines Formulars. Einträge bleiben gespeichert und sind wiederverwendbar.
 - **Ablauf**: Die aufgezeichnete Schrittfolge auf einer Seite (Klicks, Eingaben, Uploads).
-- **Veröffentlichen**: Ein Assistent führt dich in vier Schritten — MultiPublish spielt die Abläufe dann automatisch ab.
+- **Veröffentlichen**: Ein Assistent führt dich in vier Schritten — Dandelion spielt die Abläufe dann automatisch ab.
 
 ## Ersteinrichtung einer Seite
 
@@ -22,12 +24,12 @@ Seiten (wohin?)  +  Formulare & Einträge (was?)  +  Abläufe (wie?)  =  Veröff
 3. **Ablauf aufzeichnen** — ⚠️ wichtig: erst einloggen, dann aufzeichnen, sonst wird der Login mitaufgezeichnet:
    - Neuen Ablauf anlegen → „Aufzeichnen" klicken.
    - Der Browser öffnet die Seite. Führe den Upload einmal komplett von Hand durch: Buttons klicken, Texte eintippen (Platzhalter reichen), Dateien hochladen.
-   - MultiPublish zeichnet jede Aktion als Schritt auf — mit mehreren redundanten „Fingerabdrücken" pro Element, damit es später zuverlässig wiedergefunden wird.
+   - Dandelion zeichnet jede Aktion als Schritt auf — mit mehreren redundanten „Fingerabdrücken" pro Element, damit es später zuverlässig wiedergefunden wird.
    - Aufzeichnung stoppen → die Schritte erscheinen in der Liste.
 4. **Schritte nachbearbeiten** — der wichtigste Schritt:
-   - Bei Text-Eingaben: festen Text durch **Formularfelder** ersetzen (z. B. `Titel`, `Beschreibung`, `Tags`). An dieser Stelle fügt MultiPublish später die Daten aus deinem Eintrag ein.
+   - Bei Text-Eingaben: festen Text durch **Formularfelder** ersetzen (z. B. `Titel`, `Beschreibung`, `Tags`). An dieser Stelle fügt Dandelion später die Daten aus deinem Eintrag ein.
    - Bei Uploads: Datei-Quelle passend wählen — z. B. `Dateien der Art: Modell` für STL oder `Bilder der Rolle: Cover` für Titelbilder.
-   - Schritte, die den Upload absenden, als **Absenden** markieren — ab da wartet MultiPublish auf deine Bestätigung, bevor wirklich veröffentlicht wird.
+   - Schritte, die den Upload absenden, als **Absenden** markieren — ab da wartet Dandelion auf deine Bestätigung, bevor wirklich veröffentlicht wird.
    - Bei Tags einstellen, ob die Seite `#`-Hashtags braucht und ob Tags mit Enter bestätigt werden.
    - **Optional** markierte Schritte brechen den Lauf nicht ab, wenn das Element fehlt — ideal für Cookie-Banner oder „nur manchmal vorhandene" Dialoge.
 5. **Testlauf**: Im Ablauf-Editor unten „Testlauf" starten — mit einem Eintrag oder ganz ohne („Kein Eintrag", für reine Klickabläufe). Du siehst live, welcher Schritt läuft. Vor dem echten Absenden hält der Ablauf an und fragt dich.
@@ -65,7 +67,7 @@ Der Assistent führt dich in vier Schritten:
 1. **Formular wählen** — z. B. „3D-Modell".
 2. **Daten** — einen gespeicherten Eintrag laden oder die Felder frisch ausfüllen. Deine Eingaben werden automatisch gespeichert und stehen beim nächsten Mal als Eintrag bereit.
 3. **Zielseiten wählen** — die gewünschten Seiten ankreuzen, pro Seite den Login wählen oder „für alle Logins".
-4. **Senden** — MultiPublish arbeitet die Seiten nacheinander ab: Der Browser öffnet sich (du bist bereits eingeloggt), der Ablauf füllt alles aus.
+4. **Senden** — Dandelion arbeitet die Seiten nacheinander ab: Der Browser öffnet sich (du bist bereits eingeloggt), der Ablauf füllt alles aus.
 
 Vor jedem finalen Absenden hält die App an: Du kannst im Browser alles kontrollieren und dann bestätigen — oder selbst im Browser absenden und in der App „Habe selbst geklickt" wählen.
 
@@ -82,7 +84,7 @@ Unter **Einstellungen → Zeitplan** legst du Jobs an, die Abläufe automatisch 
 
 Pro Job wählst du Seite, Ablauf, Login (oder „alle Logins") und optional einen Eintrag. Die Übersicht zeigt den **nächsten Lauf** jedes Jobs.
 
-Kombiniert mit **„Mit Windows starten"** (Einstellungen → Autostart) wird die App vollautomatisch: Windows startet → MultiPublish startet → die Check-ins laufen um die geplante Zeit — du musst nichts tun.
+Kombiniert mit **„Mit Windows starten"** (Einstellungen → Autostart) wird die App vollautomatisch: Windows startet → Dandelion startet → die Check-ins laufen um die geplante Zeit — du musst nichts tun.
 
 **Sicherheitsregeln**, die immer gelten:
 - Automatische Läufe senden **niemals** final ab — Absende-Schritte enden in der Bestätigungspause.
@@ -94,8 +96,8 @@ Kombiniert mit **„Mit Windows starten"** (Einstellungen → Autostart) wird di
 - **Sprache**: 20 Sprachen eingebaut, Umschaltung sofort wirksam. Eigene Sprachpakete kannst du als JSON exportieren, anpassen und wieder importieren.
 - **Design**: Unten links in der Navigation — Umschalten zwischen Dunkel und Hell.
 - **Headless-Modus**: Browser unsichtbar im Hintergrund laufen lassen.
-- **API & MCP**: Schaltbare Schnittstellen (mit API-Schlüssel), damit andere Programme oder KI-Assistenten MultiPublish fernsteuern können — z. B. „veröffentliche das Modell auf allen Accounts".
-- **Autostart**: MultiPublish startet mit Windows.
+- **API & MCP**: Schaltbare Schnittstellen (mit API-Schlüssel), damit andere Programme oder KI-Assistenten Dandelion fernsteuern können — z. B. „veröffentliche das Modell auf allen Accounts".
+- **Autostart**: Dandelion startet mit Windows.
 - **Zeitplan**: siehe oben.
 
 ## Wenn etwas nicht klappt
@@ -107,9 +109,11 @@ Kombiniert mit **„Mit Windows starten"** (Einstellungen → Autostart) wird di
 
 ## Wo liegen meine Daten?
 
-Alles lokal unter `%APPDATA%\MultiPublish\`:
+Alles lokal unter `%APPDATA%\Dandelion\`:
 - `data\` — Seiten, Abläufe, Formulare, Einträge, Logins, Zeitplan, Verlauf (JSON-Dateien)
 - `profiles\` — Browser-Profile mit den gespeicherten Anmeldungen (pro Seite und Login getrennt)
 - `languages\` — deine importierten eigenen Sprachpakete
+
+Beim ersten Start nach der Umbenennung kopiert Dandelion vorhandene Daten automatisch aus `%APPDATA%\MultiPublish` (oder älter `%APPDATA%\multifile`). Die alten Ordner bleiben dabei unverändert erhalten.
 
 Nichts wird an Dritte gesendet.

@@ -1,7 +1,7 @@
 {
-  "name": "multifile",
+  "name": "dandelion",
   "version": "0.1.0",
-  "description": "MultiPublish - Multi-Site Upload & Publishing Automation",
+  "description": "Dandelion — publish once, spread everywhere",
   "main": "out/main/index.js",
   "author": "Stefan",
   "license": "UNLICENSED",
@@ -32,5 +32,5 @@
     "typescript": "^5.6.3",
     "vite": "^5.4.11"
   },
-  "productName": "MultiPublish"
+  "productName": "Dandelion"
 }

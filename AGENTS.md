@@ -2,7 +2,7 @@
 
 ## Projektüberblick
 
-MultiFile ist eine Windows-Desktop-App auf Basis von Electron, electron-vite, React und TypeScript. Die App automatisiert Veröffentlichungsabläufe auf Webseiten, vor allem für 3D-Druck-Plattformen.
+Dandelion ist eine Windows-Desktop-App auf Basis von Electron, electron-vite, React und TypeScript. Die App automatisiert Veröffentlichungsabläufe auf Webseiten, vor allem für 3D-Druck-Plattformen. Marken-Tagline: „Publish once. Spread everywhere.“
 
 ## Architektur
 
@@ -20,6 +20,7 @@ MultiFile ist eine Windows-Desktop-App auf Basis von Electron, electron-vite, Re
 - **Geteilte Typen:** `src/shared/types.ts`
   - zentrales Datenmodell für Sites, Flows, Datasets, Steps und Runs
   - `MultiFileApi` ist der Vertrag zwischen Renderer, Preload und Main
+  - bewusstes internes Legacy: der Bridge-Name `window.multifile` und der Typ `MultiFileApi` bleiben vorerst unverändert, weil sie nicht user-sichtbar sind und ein Bruch der IPC-Verträge keinen Produktivgewinn hätte
 
 ## Browser-Automatisierung
 
@@ -39,7 +40,7 @@ Die Speicherung erfolgt als einfache JSON-Dateien im Electron-`userData`-Verzeic
 - `datasets/<datasetId>/` für kopierte Dateien
 - `profiles/<siteId>/` für Chrome-Profile
 
-Unter Windows liegt `userData` typischerweise unter `%APPDATA%/MultiPublish`. Beim ersten Start werden vorhandene Bestandsdaten einmalig aus dem früheren `%APPDATA%/multifile` kopiert.
+Unter Windows liegt `userData` typischerweise unter `%APPDATA%/Dandelion`. Beim ersten Start nach dem Rebranding werden vorhandene Bestandsdaten einmalig aus `%APPDATA%/MultiPublish` (bevorzugt) oder `%APPDATA%/multifile` kopiert; die Quellen bleiben unverändert erhalten.
 
 ## Build- und Testbefehle
 
@@ -138,7 +139,7 @@ Stefan gibt volle Autonomie. KEIN weiteres Nachfragen noetig. Eigenstaendig arbe
 
 1. Ziel: 100 gruene Testlaeufe. Dafuer separaten TEST-Account bei Creality Cloud erstellen (NICHT Stefans echten Account!), ggf. KI-generierte 3D-Testinhalte hochladen.
 2. Arbeitsweise: ca. 10 Agenten mit Rollen parallel — UI, Code, Usability, Features, Tester, plus ein "Neuling"-Agent, der von den anderen eingelernt wird und frisches Feedback gibt. Agenten sollen sich gegenseitig gegenpruefen, kontern, Verbesserungen aufdecken.
-3. Rebranding erwuenscht: Repository UND Programm umbenennen — eigene kreative Idee besser als MultiFile/MultiPublish entwickeln und umsetzen (Stefan ist explizit einverstanden!).
+3. Rebranding erwuenscht: Repository UND Programm umbenennen — eigene kreative Idee besser als MultiFile/MultiPublish entwickeln und umsetzen (Stefan ist explizit einverstanden!). **Erledigt am 2026-12-19: Programm, Paketierung, Assets, Dokumentation und Datenmigration sind auf „Dandelion“ umgestellt.**
 4. Reihenfolge: erst Creality-Ablauf komplett gruen (siehe oben), dann ROADMAP.md priorisiert abarbeiten.
 5. Erst melden, wenn die App vorzeigbar ist — nicht zwischendurch.
 
@@ -195,14 +196,14 @@ Der Server speichert checkinDay exakt als UTC-Mitternachts-Timestamp (mod 86400 
 
 ## Creations Export/Import (2026-12-18, implementiert + getestet)
 
-Seiten (mit allen Abläufen) und Formulare sind als portable `.multipublish.json` teilbar:
+Seiten (mit allen Abläufen) und Formulare sind als portable `.dandelion.json` teilbar:
 - **Vertrag:** `MultiFileApi.exportSite/exportForm` -> `{filePath, warnings} | null` (null = Dialog abgebrochen), `importCreation()` -> `{kind, name, id, warnings} | null`. Formate/Typen in `src/shared/types.ts` (`CreationExportFile`, `CREATION_EXPORT_FORMAT/-VERSION/-EXTENSION`).
 - **Logik komplett in `src/main/creationTransfer.ts`** (electron-frei, testbar): Export-Bau, Sicherheits-Scan, Tiefen-Bereinigung, Parse/Validierung (deutsche Fehlertexte), ID-Remap-Import. api.ts macht nur die nativen Dialoge + Dateizugriff.
 - **Sicherheitsmodell:** Export enthaelt NIE Logins/Cookies/Profile/Eintraege/Verlauf (Datenmodell hat sie erst gar nicht). Zusaetzlich prophylaktische Tiefen-Bereinigung aller Keys mit cookie|localstorage|session|token|secret im Namen — AUSNAHME: String-Werte mit `{{`-Platzhalter bleiben (sind Verweise, keine Secrets; sonst wuerden apiRequest-Flows wie der Creality-Check-in kaputtgehen!). Scan warnt (nie blockieren!) bei: feste type/select-Werte in Feldern mit passw|pwd|token|secret|geheim|api-key im Kontext, hart codierte authorization/cookie/x-api-key-Header (>= 8 Zeichen, kein Platzhalter), fixedFiles-Pfade (verraten lokale Benutzernamen + funktionieren woanders nicht).
 - **Import:** ALLE IDs (Seite/Ablauf/Schritt) neu per UUID, Namenskonflikt -> ` (importiert)` angehaengt (Schleife bis eindeutig). Namensbasierte Feld-Referenzen (datasetField) ueberleben automatisch. Importierte Seiten bekommen frischen leeren Standard-Login (ensureDefaultLogin) — Anmeldung erfolgt lokal neu. Warnungen werden beim Import erneut gescannt (plus mitgefuehrte, tolerant gefiltert).
 - **UI:** Export-Knopf in SiteDetail + FormDetail (letzterer disabled bei dirty — exportiert wird der gespeicherte Stand), Import-Knopf gemeinsam in `src/renderer/src/views/creationImport.tsx` (Erfolgs-Modal mit Name + Warnungen, „Öffnen" navigiert). Notice-Komponente in components.tsx (+`.notice-box.success` CSS neu).
 - **i18n:** `share.*` (14 Keys) in 20 Sprachen via `scripts/add-share-i18n.py`; Doku `docs.sharing.*` nur de/en via `add-docs-sharing-i18n.py` + NoteItem in DocsView „Vertiefende Themen".
-- **Tests:** `scripts/test-export-import.ts` (62 Assertions, Muster wie test-scheduler.ts: esbuild + electron-stub) — echte Creality-Daten werden NUR GELESEN und in Temp kopiert, alle Writes in Temp. Electron-Stub hat jetzt steuerbare Dialoge: `require('electron').__setDialog({saveFilePath, openFilePaths})` (null = Abbruch). Rundreise: Export-IDs == Original, Import-IDs alle neu, Schritt-Struktur identisch. `scripts/test-ui-share.js` = schreibgeschuetzter UI-Smoke (Buttons sichtbar). test-export-import.ts ist in tsconfig.scripts-check.json aufgenommen.
+- **Tests:** `scripts/test-export-import.ts` (63 Assertions, Muster wie test-scheduler.ts: esbuild + electron-stub) — echte Creality-Daten werden NUR GELESEN und in Temp kopiert, alle Writes in Temp. Electron-Stub hat jetzt steuerbare Dialoge: `require('electron').__setDialog({saveFilePath, openFilePaths})` (null = Abbruch). Rundreise: Export-IDs == Original, Import-IDs alle neu, Schritt-Struktur identisch; Altdateien mit Format `multipublish-export` bleiben importierbar. `scripts/test-ui-share.js` = schreibgeschuetzter UI-Smoke (Buttons sichtbar). test-export-import.ts ist in tsconfig.scripts-check.json aufgenommen.
 
 ## Push-Benachrichtigungen (2026-12-17, test-notifier 65/65 gruen)
 
