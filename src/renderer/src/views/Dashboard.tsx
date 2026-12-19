@@ -3,7 +3,6 @@ import type { Dataset, PublishRun, RunStatus, Site } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ErrorBox, Spinner } from '../components';
 import { staticT as t, useI18n, currentLocale } from '../i18n';
-import mascotSittingUrl from '../assets/dandelion-mascot-sitting.png';
 
 function statusBadge(status: RunStatus) {
   switch (status) {
@@ -164,12 +163,6 @@ export function Dashboard({ nav }: ViewProps) {
                     {t('dashboard.welcome.progress', { done: completedOnboardingSteps, total: onboardingSteps.length })}
                     {completedOnboardingSteps === onboardingSteps.length ? t('dashboard.welcome.successPending') : ''}
                   </Badge>
-                  <img
-                    className="dashboard-mascot"
-                    src={mascotSittingUrl}
-                    alt=""
-                    aria-hidden="true"
-                  />
                 </div>
               </div>
 
