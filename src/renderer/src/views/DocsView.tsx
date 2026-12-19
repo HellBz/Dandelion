@@ -2,9 +2,9 @@ import type { ReactNode } from 'react';
 import type { ViewProps } from '../nav';
 import { Badge } from '../components';
 import { staticT as t, useI18n } from '../i18n';
-import mascotLeapingUrl from '../assets/dandelion-mascot-leaping-4pods.jpg';
-import mascotPodsUrl from '../assets/dandelion-mascot-3pods.jpg';
-import mascotSittingUrl from '../assets/dandelion-mascot-sitting.jpg';
+import mascotLeapingUrl from '../assets/dandelion-mascot-leaping-4pods.png';
+import mascotPodsUrl from '../assets/dandelion-mascot-3pods.png';
+import mascotSittingUrl from '../assets/dandelion-mascot-sitting.png';
 
 function QuickStep(props: { number: number; title: string; children: ReactNode }) {
   const { t, tp, locale } = useI18n();

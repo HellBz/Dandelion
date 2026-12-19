@@ -3,7 +3,7 @@ import type { Dataset, PublishRun, RunStatus, Site } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ErrorBox, Spinner } from '../components';
 import { staticT as t, useI18n, currentLocale } from '../i18n';
-import mascotSittingUrl from '../assets/dandelion-mascot-sitting.jpg';
+import mascotSittingUrl from '../assets/dandelion-mascot-sitting.png';
 
 function statusBadge(status: RunStatus) {
   switch (status) {

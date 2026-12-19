@@ -673,11 +673,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .dashboard-mascot {
   width: 128px;
   height: 128px;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
-  border-radius: 14px;
-  border: 1px solid rgba(240, 180, 91, 0.24);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28);
 }
 @media (max-width: 760px) {
   .dashboard-mascot { width: 104px; height: 104px; }
@@ -703,12 +700,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .docs-hero-mascot {
   width: min(218px, 100%);
   aspect-ratio: 1;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   flex-shrink: 0;
-  border-radius: 14px;
-  border: 1px solid rgba(240, 180, 91, 0.24);
-  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.34);
 }
 @media (max-width: 760px) {
   .docs-hero-mascot { width: 168px; }
@@ -723,11 +717,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   width: 158px;
   max-width: 28%;
   aspect-ratio: 1;
-  object-fit: cover;
+  object-fit: contain;
   flex-shrink: 0;
-  border-radius: 14px;
-  border: 1px solid rgba(240, 180, 91, 0.22);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28);
 }
 .docs-inline-mascot.compact { width: 142px; }
 @media (max-width: 820px) {
@@ -1264,4 +1255,17 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   --focus-ring: rgba(47, 92, 196, 0.16);
   --red-pulse: rgba(184, 50, 50, 0.42);
   --red-pulse-clear: rgba(184, 50, 50, 0);
+}
+
+/* ---------- Maskottchen im Light-Theme ----------
+   Die freigestellten Löwen-Artworks leben von ihrem Nachthimmel-Glow.
+   Auf hellem Grund bekommen sie deshalb ein dezentes Navy-Feld —
+   wie ein bewusst gesetztes Nachtfenster, nicht wie ein Rahmen. */
+:root[data-theme='light'] .dashboard-mascot,
+:root[data-theme='light'] .docs-hero-mascot,
+:root[data-theme='light'] .docs-inline-mascot {
+  background: linear-gradient(160deg, #041026 0%, #01243e 100%);
+  border-radius: 14px;
+  padding: 6px;
+  box-sizing: border-box;
 }
