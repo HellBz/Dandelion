@@ -990,6 +990,8 @@ const messages = {
   "errors.secretsLoad": "Hemmeligheder kunne ikke indlæses: {error}",
   "errors.secretSave": "Hemmeligheden kunne ikke gemmes: {error}",
   "errors.secretDelete": "Hemmeligheden kunne ikke slettes: {error}",
+  "nav.utility.language": "Skift sprog",
+  "nav.utility.themeMode": "Tema: {mode}",
 } as const;
 
 export default messages;

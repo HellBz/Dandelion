@@ -15,7 +15,7 @@ import { HistoryView } from './views/HistoryView';
 import { SettingsView } from './views/SettingsView';
 import { DocsView } from './views/DocsView';
 import { SchedulerSettings } from './views/SchedulerSettings';
-import { useT, type TranslationKey } from './i18n';
+import { useI18n, type TranslationKey } from './i18n';
 import wordmarkUrl from './assets/dandelion-wordmark.png';
 
 const THEME_STORAGE_KEY = 'dandelion-theme';
@@ -144,6 +144,27 @@ function HelpIcon(): React.ReactElement {
   );
 }
 
+function LanguagesIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <path d="m5 8 6 6" />
+      <path d="m4 14 6-6 2-3" />
+      <path d="M2 5h12" />
+      <path d="M7 2h1" />
+      <path d="m22 22-5-10-5 10" />
+      <path d="M14 18h6" />
+    </NavSvg>
+  );
+}
+
+function CheckIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <path d="M20 6 9 17l-5-5" />
+    </NavSvg>
+  );
+}
+
 function SunIcon(): React.ReactElement {
   return (
     <NavSvg>
@@ -209,9 +230,41 @@ export function App() {
     media.addEventListener('change', apply);
     return () => media.removeEventListener('change', apply);
   }, [theme]);
-  const t = useT();
+  const { t, language, setLanguage, languageOptions } = useI18n();
   const [route, setRoute] = useState<Route>({ view: 'dashboard' });
   const [history, setHistory] = useState<Route[]>([]);
+
+  // Sprach-Schnellwechsler im Nav-Fuß: Aufklapp-Auswahl, die nach oben öffnet.
+  // Klick außerhalb oder Escape schließt sie wieder.
+  const [langOpen, setLangOpen] = useState(false);
+  const utilityRef = React.useRef<HTMLDivElement | null>(null);
+  const popoverRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (!langOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (utilityRef.current && !utilityRef.current.contains(event.target as Node)) setLangOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLangOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [langOpen]);
+  // Beim Öffnen die aktive Sprache in die sichtbare Mitte der Liste scrollen —
+  // bewusst ohne scrollIntoView, damit keine äußeren Container mitwandern.
+  React.useEffect(() => {
+    if (!langOpen) return;
+    const popover = popoverRef.current;
+    if (!popover) return;
+    const active = popover.querySelector<HTMLElement>('.nav-lang-option.active');
+    if (active) {
+      popover.scrollTop = active.offsetTop - popover.clientHeight / 2 + active.clientHeight / 2;
+    }
+  }, [langOpen]);
 
   const go = useCallback((target: NavigationTarget) => {
     // Alte Datensatz-Navigation kompatibel auf die neue Formularverwaltung umleiten.
@@ -289,14 +342,49 @@ export function App() {
             </button>
           );
         })}
-        <button
-          className="nav-item nav-theme-toggle"
-          onClick={() => setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')}
-          title={t(`nav.theme.${theme}` as TranslationKey)}
-        >
-          <span className="icon"><ThemeIcon /></span>
-          {t(`nav.theme.${theme}` as TranslationKey)}
-        </button>
+        <div className="nav-utility" ref={utilityRef}>
+          <button
+            type="button"
+            className={`nav-utility-btn nav-utility-lang${langOpen ? ' open' : ''}`}
+            onClick={() => setLangOpen((open) => !open)}
+            title={t('nav.utility.language')}
+            aria-label={t('nav.utility.language')}
+            aria-haspopup="listbox"
+            aria-expanded={langOpen}
+          >
+            <span className="icon"><LanguagesIcon /></span>
+            <span className="nav-utility-code">{language.toUpperCase()}</span>
+          </button>
+          <button
+            type="button"
+            className="nav-utility-btn nav-utility-theme"
+            onClick={() => setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')}
+            title={t('nav.utility.themeMode', { mode: t(`nav.theme.${theme}` as TranslationKey) })}
+            aria-label={t('nav.utility.themeMode', { mode: t(`nav.theme.${theme}` as TranslationKey) })}
+          >
+            <span className="icon"><ThemeIcon /></span>
+          </button>
+          {langOpen && (
+            <div className="nav-lang-popover" role="listbox" aria-label={t('nav.utility.language')} ref={popoverRef}>
+              {languageOptions.map((option) => (
+                <button
+                  key={option.code}
+                  type="button"
+                  role="option"
+                  aria-selected={option.code === language}
+                  className={`nav-lang-option${option.code === language ? ' active' : ''}`}
+                  onClick={() => {
+                    setLanguage(option.code);
+                    setLangOpen(false);
+                  }}
+                >
+                  <span className="nav-lang-check"><CheckIcon /></span>
+                  <span className="nav-lang-name">{option.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </nav>
       <main className="app-main">
         {route.view === 'dashboard' && <Dashboard nav={nav} />}

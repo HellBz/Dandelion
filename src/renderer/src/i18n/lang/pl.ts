@@ -990,6 +990,8 @@ const messages = {
   "errors.secretsLoad": "Nie udało się wczytać sekretów: {error}",
   "errors.secretSave": "Nie udało się zapisać sekretu: {error}",
   "errors.secretDelete": "Nie udało się usunąć sekretu: {error}",
+  "nav.utility.language": "Zmień język",
+  "nav.utility.themeMode": "Motyw: {mode}",
 } as const;
 
 export default messages;

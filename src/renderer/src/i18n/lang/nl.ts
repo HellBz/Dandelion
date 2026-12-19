@@ -990,6 +990,8 @@ const messages = {
   "errors.secretsLoad": "Geheimen konden niet worden geladen: {error}",
   "errors.secretSave": "Geheim kon niet worden opgeslagen: {error}",
   "errors.secretDelete": "Geheim kon niet worden verwijderd: {error}",
+  "nav.utility.language": "Taal wijzigen",
+  "nav.utility.themeMode": "Thema: {mode}",
 } as const;
 
 export default messages;

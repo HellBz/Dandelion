@@ -158,6 +158,122 @@ body {
 }
 .app-nav .nav-item:focus-visible { outline-color: var(--nav-active-border); }
 
+/* ---------- Nav-Fuß: Sprach- und Theme-Schnellzugriff ---------- */
+.nav-utility {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--nav-border);
+}
+.nav-utility-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--nav-border);
+  background: rgba(126, 174, 224, 0.07);
+  color: var(--nav-text);
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.nav-utility-btn:hover {
+  background: var(--nav-hover-bg);
+  color: var(--nav-text-strong);
+  border-color: rgba(122, 180, 231, 0.42);
+}
+.nav-utility-btn.open,
+.nav-utility-btn.open:hover {
+  background: linear-gradient(90deg, rgba(240, 180, 91, 0.23), var(--nav-active-bg));
+  color: var(--nav-active-text);
+  border-color: rgba(240, 180, 91, 0.45);
+}
+.nav-utility-btn .icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.nav-utility-btn .icon svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+.nav-utility-code {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-nav .nav-utility-btn:focus-visible { outline-color: var(--nav-active-border); }
+
+/* Aufklapp-Auswahl der Sprachen — öffnet nach oben über der Utility-Leiste. */
+.nav-lang-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(122, 180, 231, 0.35);
+  background: linear-gradient(180deg, #05243f 0%, #031b31 100%);
+  box-shadow: 0 -10px 34px rgba(0, 0, 0, 0.5);
+}
+.nav-lang-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--nav-text);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s, color 0.1s;
+}
+.nav-lang-option:hover { background: var(--nav-hover-bg); color: var(--nav-text-strong); }
+.nav-lang-option.active { color: var(--nav-active-text); font-weight: 600; }
+.nav-lang-option:focus-visible { outline-color: var(--nav-active-border); }
+.nav-lang-check {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  visibility: hidden;
+}
+.nav-lang-check svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+.nav-lang-option.active .nav-lang-check { visibility: visible; }
+.nav-lang-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .app-main {
   flex: 1;
   overflow-y: auto;
@@ -945,4 +1061,3 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   --red-pulse: rgba(184, 50, 50, 0.42);
   --red-pulse-clear: rgba(184, 50, 50, 0);
 }
-.nav-theme-toggle { margin-top: auto; }

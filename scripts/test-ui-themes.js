@@ -409,11 +409,11 @@ async function main() {
   await win.waitForSelector('.page-title', { timeout: 20000 });
   await sleep(500);
   const before = await win.evaluate(() => document.documentElement.dataset.theme);
-  await win.locator('button.nav-item.nav-theme-toggle').click();
+  await win.locator('button.nav-utility-btn.nav-utility-theme').click();
   await sleep(250);
   const after = await win.evaluate(() => ({
     theme: document.documentElement.dataset.theme,
-    stored: window.localStorage.getItem('multipublish-theme'),
+    stored: window.localStorage.getItem('dandelion-theme'),
   }));
   check('Theme-Umschalter wechselt data-theme und localStorage', before === 'light' && after.theme === 'dark' && after.stored === 'dark', JSON.stringify(after));
 

@@ -990,6 +990,8 @@ const messages = {
   "errors.secretsLoad": "비밀을 불러올 수 없습니다: {error}",
   "errors.secretSave": "비밀을 저장할 수 없습니다: {error}",
   "errors.secretDelete": "비밀을 삭제할 수 없습니다: {error}",
+  "nav.utility.language": "언어 변경",
+  "nav.utility.themeMode": "테마: {mode}",
 } as const;
 
 export default messages;

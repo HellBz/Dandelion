@@ -990,6 +990,8 @@ const messages = {
   "errors.secretsLoad": "Tajemství se nepodařilo načíst: {error}",
   "errors.secretSave": "Tajemství se nepodařilo uložit: {error}",
   "errors.secretDelete": "Tajemství se nepodařilo smazat: {error}",
+  "nav.utility.language": "Změnit jazyk",
+  "nav.utility.themeMode": "Motiv: {mode}",
 } as const;
 
 export default messages;

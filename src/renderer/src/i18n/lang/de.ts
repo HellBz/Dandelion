@@ -1114,6 +1114,8 @@ const de = {
   "errors.secretsLoad": "Geheimnisse konnten nicht geladen werden: {error}",
   "errors.secretSave": "Geheimnis konnte nicht gespeichert werden: {error}",
   "errors.secretDelete": "Geheimnis konnte nicht gelöscht werden: {error}",
+  "nav.utility.language": "Sprache wechseln",
+  "nav.utility.themeMode": "Erscheinungsbild: {mode}",
 } as const;
 
 export default de;

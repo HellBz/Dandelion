@@ -174,6 +174,35 @@ interface I18nContextValue {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
+/**
+ * Systemsprache des Rechners auf die eingebauten Sprachen abbilden.
+ * Wird nur beim allerersten Start ausgewertet (noch keine gespeicherte Wahl) —
+ * sobald der Nutzer einmal manuell wechselt, hat seine Wahl immer Vorrang.
+ * Beispiele: de-AT → de, en-US → en, zh-Hans-CN/zh-TW → zh-CN (das einzige
+ * ausgelieferte Chinesisch). `navigator.languages` liefert die systemseitige
+ * Reihenfolge der bevorzugten Sprachen; die erste abbildbare gewinnt.
+ */
+function detectSystemLanguage(): BuiltInLanguageCode | null {
+  const candidates: string[] = [];
+  try {
+    if (Array.isArray(window.navigator.languages)) candidates.push(...window.navigator.languages);
+    if (window.navigator.language) candidates.push(window.navigator.language);
+  } catch {
+    return null;
+  }
+  for (const raw of candidates) {
+    const normalized = raw.trim().toLowerCase();
+    if (!normalized) continue;
+    const exact = LANGUAGE_CODES.find((code) => code.toLowerCase() === normalized);
+    if (exact) return exact;
+    const base = normalized.split('-')[0];
+    if (base === 'zh') return 'zh-CN';
+    const baseMatch = LANGUAGE_CODES.find((code) => code.toLowerCase() === base);
+    if (baseMatch) return baseMatch;
+  }
+  return null;
+}
+
 function initialLanguage(): LanguageCode {
   try {
     const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
@@ -181,9 +210,10 @@ function initialLanguage(): LanguageCode {
     const legacyStored = window.localStorage.getItem(LEGACY_LANGUAGE_STORAGE_KEY);
     if (isValidLanguageCode(legacyStored)) return legacyStored;
   } catch {
-    // localStorage kann in eingeschränkten Kontexten fehlen; Deutsch ist der sichere Default.
+    // localStorage kann in eingeschränkten Kontexten fehlen — dann greift weiter unten
+    // die Systemerkennung beziehungsweise Deutsch als sicherer Default.
   }
-  return 'de';
+  return detectSystemLanguage() ?? 'de';
 }
 
 export function I18nProvider(props: { children: React.ReactNode }) {

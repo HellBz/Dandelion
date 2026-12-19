@@ -990,6 +990,8 @@ const messages = {
   "errors.secretsLoad": "Secrets could not be loaded: {error}",
   "errors.secretSave": "Secret could not be saved: {error}",
   "errors.secretDelete": "Secret could not be deleted: {error}",
+  "nav.utility.language": "言語を変更",
+  "nav.utility.themeMode": "テーマ：{mode}",
 } as const;
 
 export default messages;

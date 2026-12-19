@@ -990,6 +990,8 @@ const messages = {
   "errors.secretsLoad": "Salaisuuksia ei voitu ladata: {error}",
   "errors.secretSave": "Salaisuutta ei voitu tallentaa: {error}",
   "errors.secretDelete": "Salaisuutta ei voitu poistaa: {error}",
+  "nav.utility.language": "Vaihda kieltä",
+  "nav.utility.themeMode": "Teema: {mode}",
 } as const;
 
 export default messages;

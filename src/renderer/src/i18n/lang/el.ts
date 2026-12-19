@@ -990,6 +990,8 @@ const messages = {
   "errors.secretsLoad": "Δεν ήταν δυνατή η φόρτωση των μυστικών: {error}",
   "errors.secretSave": "Δεν ήταν δυνατή η αποθήκευση του μυστικού: {error}",
   "errors.secretDelete": "Δεν ήταν δυνατή η διαγραφή του μυστικού: {error}",
+  "nav.utility.language": "Αλλαγή γλώσσας",
+  "nav.utility.themeMode": "Θέμα: {mode}",
 } as const;
 
 export default messages;

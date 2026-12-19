@@ -990,6 +990,8 @@ const messages = {
   "errors.secretsLoad": "Hemligheter kunde inte läsas in: {error}",
   "errors.secretSave": "Hemligheten kunde inte sparas: {error}",
   "errors.secretDelete": "Hemligheten kunde inte tas bort: {error}",
+  "nav.utility.language": "Byt språk",
+  "nav.utility.themeMode": "Tema: {mode}",
 } as const;
 
 export default messages;

@@ -990,6 +990,8 @@ const messages = {
   "errors.secretsLoad": "Sırlar yüklenemedi: {error}",
   "errors.secretSave": "Sır kaydedilemedi: {error}",
   "errors.secretDelete": "Sır silinemedi: {error}",
+  "nav.utility.language": "Dili değiştir",
+  "nav.utility.themeMode": "Tema: {mode}",
 } as const;
 
 export default messages;
