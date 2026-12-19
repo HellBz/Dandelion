@@ -48,21 +48,29 @@ The app stores login sessions per website and account, records click-and-type pr
 
 <table>
   <tr>
-    <td width="25%" align="center">
-      <a href="brand/screenshots/shot-dashboard.png"><img src="brand/screenshots/shot-dashboard.png" alt="Dandelion overview dashboard" width="240"></a>
+    <td width="33%" align="center">
+      <a href="brand/screenshots/shot-dashboard.png"><img src="brand/screenshots/shot-dashboard.png" alt="Dandelion overview dashboard" width="270"></a>
       <br><sub>Overview</sub>
     </td>
-    <td width="25%" align="center">
-      <a href="brand/screenshots/shot-history.png"><img src="brand/screenshots/shot-history.png" alt="Dandelion run history" width="240"></a>
-      <br><sub>History</sub>
+    <td width="33%" align="center">
+      <a href="brand/screenshots/shot-forms.png"><img src="brand/screenshots/shot-forms.png" alt="Dandelion form editor with fields and saved entries" width="270"></a>
+      <br><sub>Forms &amp; entries</sub>
     </td>
-    <td width="25%" align="center">
-      <a href="brand/screenshots/shot-publish.png"><img src="brand/screenshots/shot-publish.png" alt="Dandelion publish assistant" width="240"></a>
+    <td width="33%" align="center">
+      <a href="brand/screenshots/shot-publish.png"><img src="brand/screenshots/shot-publish.png" alt="Dandelion publish assistant" width="270"></a>
       <br><sub>Publish</sub>
     </td>
-    <td width="25%" align="center">
-      <a href="brand/screenshots/shot-help.png"><img src="brand/screenshots/shot-help.png" alt="Dandelion help view" width="240"></a>
+  </tr>
+  <tr>
+    <td width="33%" align="center">
+      <a href="brand/screenshots/shot-history.png"><img src="brand/screenshots/shot-history.png" alt="Dandelion run history" width="270"></a>
+      <br><sub>History</sub>
+    </td>
+    <td width="33%" align="center">
+      <a href="brand/screenshots/shot-help.png"><img src="brand/screenshots/shot-help.png" alt="Dandelion help view" width="270"></a>
       <br><sub>Help</sub>
+    </td>
+    <td width="33%" align="center">
     </td>
   </tr>
 </table>

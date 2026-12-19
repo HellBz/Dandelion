@@ -62,7 +62,53 @@ function seed() {
     { id: 'site-creality', name: 'Creality Cloud', baseUrl: 'https://www.crealitycloud.com', loginUrl: 'https://www.crealitycloud.com/login', createdAt: isoMinutesAgo(40000), flows: [] },
     { id: 'site-makerworld', name: 'MakerWorld', baseUrl: 'https://makerworld.com', loginUrl: 'https://makerworld.com/login', createdAt: isoMinutesAgo(39000), flows: [] },
   ]);
-  writeJson(path.join(DEV_DATA, 'datasets.json'), []);
+  writeJson(path.join(DEV_DATA, 'forms.json'), [
+    {
+      id: 'form-3d-model',
+      name: '3D Model Publication',
+      description: 'Standard form for publishing printable models',
+      fields: [
+        { key: 'title', kind: 'text', label: 'Title', required: true },
+        { key: 'shortDescription', kind: 'text', label: 'Short description' },
+        { key: 'description', kind: 'longtext', label: 'Description', required: true },
+        { key: 'tags', kind: 'tags', label: 'Tags' },
+        { key: 'images', kind: 'images', label: 'Images' },
+        { key: 'files', kind: 'files', label: 'Files (STL, 3MF, G-code)', required: true },
+      ],
+      createdAt: isoMinutesAgo(39000),
+      updatedAt: isoMinutesAgo(9000),
+    },
+  ]);
+  writeJson(path.join(DEV_DATA, 'datasets.json'), [
+    {
+      id: 'dataset-run-1',
+      formId: 'form-3d-model',
+      title: 'Articulated Crystal Dragon',
+      description: 'Flexible print-in-place dragon with crystal spine. No supports needed, prints great in silk PLA.',
+      shortDescription: 'Flexi dragon, prints in place',
+      tags: ['dragon', 'flexi', 'print-in-place', 'articulated'],
+      files: [
+        { file: 'crystal-dragon.3mf', originalName: 'crystal-dragon.3mf', kind: 'model' },
+        { file: 'dragon-cover.jpg', originalName: 'dragon-cover.jpg', kind: 'image', caption: 'Cover' },
+        { file: 'dragon-print.jpg', originalName: 'dragon-print.jpg', kind: 'image' },
+      ],
+      customFields: {},
+      createdAt: isoMinutesAgo(8000),
+      updatedAt: isoMinutesAgo(70),
+    },
+    {
+      id: 'dataset-run-3',
+      formId: 'form-3d-model',
+      title: 'Calibration Benchy Fleet',
+      description: 'Three benchmark boats for quality comparison across printers.',
+      shortDescription: 'Benchmark boats',
+      tags: ['benchmark', 'calibration'],
+      files: [{ file: 'benchy-fleet.3mf', originalName: 'benchy-fleet.3mf', kind: 'model' }],
+      customFields: {},
+      createdAt: isoMinutesAgo(7000),
+      updatedAt: isoMinutesAgo(160),
+    },
+  ]);
 }
 
 (async () => {
@@ -86,18 +132,28 @@ function seed() {
 
   const shots = [
     [null, 'shot-dashboard.png'],
+    ['forms:open', 'shot-forms.png'],
     ['history', 'shot-history.png'],
     ['publish', 'shot-publish.png'],
     ['help', 'shot-help.png'],
   ];
   for (const [nav, file] of shots) {
     if (nav) {
+      const [target, extra] = nav.split(':');
       await win.evaluate((lp) => {
         const btns = [...document.querySelectorAll('.app-nav .nav-item')];
         const b = btns.find((x) => x.textContent.toLowerCase().includes(lp));
         if (b) b.click();
-      }, nav);
+      }, target);
       await sleep(1600);
+      if (extra === 'open') {
+        await win.evaluate(() => {
+          const links = [...document.querySelectorAll('a, button')];
+          const open = links.find((x) => x.textContent.trim().toLowerCase() === 'open');
+          if (open) open.click();
+        });
+        await sleep(1600);
+      }
     }
     await win.screenshot({ path: path.join(OUT, file) });
     console.log('shot:', file);
