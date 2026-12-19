@@ -18,7 +18,7 @@ The app stores login sessions per website and account, records click-and-type pr
       <p>The word comes from the French <em>dent-de-lion</em> — literally “lion's tooth”, like the serrated leaf shape of the dandelion. In German, the plant is even called <em>Löwenzahn</em>. And just like the seeds of a dandelion clock, Dandelion takes one carefully prepared post and spreads it to many destinations.</p>
     </td>
     <td width="34%" align="center">
-      <img src="brand/mascot-leaping-4pods.jpg" alt="Dandelion mascot leaping with four seed pods" width="220">
+      <img src="brand/mascot-leaping-4pods-card.png" alt="Dandelion mascot leaping with four seed pods" width="220">
     </td>
   </tr>
 </table>
@@ -41,14 +41,33 @@ The app stores login sessions per website and account, records click-and-type pr
 - User interface in 20 languages, with dark and light themes
 
 <p align="center">
-  <img src="brand/mascot-3pods.jpg" alt="Dandelion mascots spreading glowing seeds across three destinations" width="180">
+  <img src="brand/mascot-3pods-card.png" alt="Dandelion mascots spreading glowing seeds across three destinations" width="180">
 </p>
 
 ## Screenshots
 
-<!-- Real screenshots from the running app will be inserted here by the orchestrator once they have been captured from live operation. -->
+<table>
+  <tr>
+    <td width="25%" align="center">
+      <a href="brand/screenshots/shot-dashboard.png"><img src="brand/screenshots/shot-dashboard.png" alt="Dandelion overview dashboard" width="240"></a>
+      <br><sub>Overview</sub>
+    </td>
+    <td width="25%" align="center">
+      <a href="brand/screenshots/shot-history.png"><img src="brand/screenshots/shot-history.png" alt="Dandelion run history" width="240"></a>
+      <br><sub>History</sub>
+    </td>
+    <td width="25%" align="center">
+      <a href="brand/screenshots/shot-publish.png"><img src="brand/screenshots/shot-publish.png" alt="Dandelion publish assistant" width="240"></a>
+      <br><sub>Publish</sub>
+    </td>
+    <td width="25%" align="center">
+      <a href="brand/screenshots/shot-help.png"><img src="brand/screenshots/shot-help.png" alt="Dandelion help view" width="240"></a>
+      <br><sub>Help</sub>
+    </td>
+  </tr>
+</table>
 
-_Coming soon._
+_All screenshots show demo data in the English dark theme — no real accounts or personal data._
 
 ## Requirements
 

@@ -215,3 +215,10 @@ Seiten (mit allen Abläufen) und Formulare sind als portable `.dandelion.json` t
 - **Settings:** `AppSettings.notifications` (onFailure default true, onSuccess default false). Migration in `server/settings.ts` normalizeNotifications fuellt Alt-Dateien und Teilobjekte auf; updateSettings mergt notifications verschachtelt (Teil-Patches verwerfen nichts).
 - **Test-Haken:** Telegram-Basis ist per `MF_TELEGRAM_API_BASE` umbiegbar (Mockserver-Test), produktiv unangetastet. ntfy/Discord sind eh frei konfigurierbar.
 - **Tests:** `scripts/test-notifier.ts` (esbuild+electron-stub, lokaler HTTP-Mockserver verifiziert Payloads, browserloser e2e-Lauf ueber apiRequest-Ablauf — kein Chrome noetig, weil reine apiRequest-Flows `needsBrowser=false` haben).
+
+## Agenten-Chat (Mission-Control) — auto-posting Pflicht
+
+Der Chat-Server unter http://127.0.0.1:4611/ ist Stefans Live-Protokoll. Jeder Agent postet dort selbststaendig:
+- bei Arbeitsbeginn: eine Zeile mit Auftrag + Agentenname
+- bei Abschluss: Ergebnis, Commit-Hash, Verifikationsstatus
+Posting: POST http://127.0.0.1:4611/post mit JSON {"agent": "<name>", "text": "<status>"} (content-type: application/json). Kurz und sachlich, keine Romane. Der Server laeuft lokal und muss nicht gestartet werden — wenn er nicht antwortet, einfach weiterarbeiten (nie blockieren lassen).
