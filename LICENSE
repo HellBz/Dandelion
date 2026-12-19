@@ -1,0 +1,34 @@
+Dandelion — Source-Available License
+Copyright (c) 2026 Stefan (HellBz)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to:
+
+  1. USE the Software for personal or internal purposes.
+  2. MODIFY the Software for personal or internal purposes.
+  3. CONTRIBUTE modifications back to the original repository
+     (e.g. via pull request). By contributing, you grant the project owner
+     a perpetual, irrevocable, royalty-free right to use, modify and
+     distribute your contribution as part of the Software.
+
+The following is NOT permitted without prior written permission of the
+copyright holder:
+
+  - REDISTRIBUTING the Software or modified versions of it, in whole or
+    in part, whether commercially or free of charge — this includes
+    publishing your own builds, forks, mirrors or repackaged versions.
+  - Offering the Software or derivatives as a hosted or paid service.
+  - Using the name "Dandelion", the logo, wordmark or mascot artwork in
+    any redistributed or derivative work.
+
+This is a source-available license, not an OSI-approved open-source
+license: the source code is public and contributions are welcome, but
+republication rights remain with the author.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

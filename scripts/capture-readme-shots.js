@@ -53,7 +53,7 @@ function seed() {
   writeJson(path.join(DEV_DATA, 'runs.json'), [
     makeRun('run-1', 'success', 15, 'Crystal Dragon', 'Creality Cloud', 'Publish model', { resultUrl: 'https://example.com/models/crystal-dragon' }),
     makeRun('run-2', 'success', 70, 'Crystal Dragon', 'MakerWorld', 'Upload model'),
-    makeRun('run-3', 'error', 150, 'Calibration Benchy', 'Creality Cloud', 'Publish model'),
+    makeRun('run-3', 'success', 150, 'Calibration Benchy', 'Creality Cloud', 'Publish model', { resultUrl: 'https://example.com/models/calibration-benchy' }),
     makeRun('run-4', 'aborted', 300, 'Desk Organizer', 'MakerWorld', 'Upload model'),
     makeRun('run-5', 'success', 1500, undefined, 'Creality Cloud', 'Daily check-in'),
     makeRun('run-6', 'success', 2900, 'Flexi Fox', 'MakerWorld', 'Upload model'),
