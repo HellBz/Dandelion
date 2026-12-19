@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const DATA = path.join(os.homedir(), 'AppData', 'Roaming', 'MultiPublish', 'agent-chat.json');
+const DATA = path.join(os.homedir(), 'AppData', 'Roaming', 'Dandelion', 'agent-chat.json');
 const PORT = 4611;
 
 function load() {
@@ -16,7 +16,7 @@ function save(messages) {
 }
 
 const PAGE = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
-<title>MultiPublish — Agenten-Chat</title>
+<title>Dandelion — Agenten-Chat</title>
 <style>
 body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e6e8f0;margin:0;padding:24px}
 h1{font-size:18px;margin-bottom:4px}
@@ -31,11 +31,21 @@ h1{font-size:18px;margin-bottom:4px}
 .act{display:inline-flex;align-items:center;gap:8px;background:#1e2230;border:1px solid #3a4068;border-radius:999px;padding:5px 14px;font-size:12.5px;margin-right:8px}
 .dot{width:8px;height:8px;border-radius:50%;background:#3ecf8e;animation:pulse 1.2s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+#composer{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;padding:12px 24px;background:#0f1117;border-top:1px solid #2a2f42}
+#inp{flex:1;background:#1e2230;border:1px solid #3a4068;border-radius:8px;color:#e6e8f0;padding:9px 12px;font-size:13.5px;outline:none}
+#inp:focus{border-color:#7fa3ff}
+#send{background:#3f6edb;color:#fff;border:none;border-radius:8px;padding:9px 18px;font-size:13.5px;cursor:pointer}
+#send:hover{background:#365fc6}
+body{padding-bottom:70px}
 </style></head><body>
 <h1>🤖 Agenten-Chatraum</h1>
-<div class="sub">Live-Protokoll der MultiPublish-Agenten — aktualisiert alle 3 Sekunden</div>
+<div class="sub">Live-Protokoll der Dandelion-Agenten — aktualisiert alle 3 Sekunden</div>
 <div id="active"></div>
 <div id="chat"></div>
+<div id="composer">
+  <input id="inp" type="text" placeholder="Nachricht an die Agenten… (Enter sendet)" autocomplete="off">
+  <button id="send">Senden</button>
+</div>
 <script>
 async function render(){
   try{
@@ -61,6 +71,18 @@ async function render(){
   }catch(e){}
 }
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')}
+async function sendMsg(){
+  var inp = document.getElementById('inp');
+  var text = inp.value.trim();
+  if (!text) return;
+  inp.value = '';
+  await fetch('/post', { method: 'POST', headers: {'content-type':'application/json'},
+    body: JSON.stringify({ agent: 'Stefan 👑', text: text, emoji: '👤', color: '#0f6f4b', nameColor: '#3ecf8e', kind: 'info' }) });
+  render();
+  window.scrollTo(0, document.body.scrollHeight);
+}
+document.getElementById('send').onclick = sendMsg;
+document.getElementById('inp').addEventListener('keydown', function(e){ if (e.key === 'Enter') sendMsg(); });
 render(); setInterval(render, 3000);
 // Ueberschrift zeigt Nachrichtenzahl, damit man neue auch beim Hochscrollen bemerkt
 
@@ -79,6 +101,21 @@ http.createServer((req, res) => {
         if (!msg.agent || !msg.text) throw new Error('agent+text nötig');
         const messages = load();
         messages.push({ at: new Date().toISOString(), agent: msg.agent, text: msg.text, emoji: msg.emoji, color: msg.color, nameColor: msg.nameColor, kind: msg.kind || 'info' });
+        // Sofortige ehrliche Rueckmeldung auf Stefans Nachrichten: Ist seit der
+        // letzten Agenten-Nachricht eine Weile vergangen, antwortet niemand
+        // mehr live — das sagen wir ihm sofort, statt ihn warten zu lassen.
+        if (msg.agent && msg.agent.startsWith('Stefan')) {
+          const lastAgent = [...messages].reverse().find((m) => !m.agent.startsWith('Stefan') && !m.agent.startsWith('Chat-System'));
+          const idleMin = lastAgent ? (Date.now() - new Date(lastAgent.at).getTime()) / 60000 : 999;
+          if (idleMin > 8) {
+            messages.push({
+              at: new Date().toISOString(),
+              agent: 'Chat-System',
+              text: '📬 Nachricht gespeichert. Devin ist gerade nicht aktiv im Gespräch — deine Zeile wird beim nächsten Aktivwerden gelesen und beantwortet. (Wenn eine Session läuft, dauert das nur Minuten.)',
+              emoji: '📬', color: '#242a3c', nameColor: '#858da1', kind: 'info',
+            });
+          }
+        }
         save(messages.slice(-500));
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end('{"ok":true}');

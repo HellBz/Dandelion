@@ -11,17 +11,7 @@ Dandelion is a Windows and Linux desktop app for automated publishing to multipl
 
 The app stores login sessions per website and account, records click-and-type procedures as reusable flows, and later replays those flows automatically with saved entries. An entry can contain titles, descriptions, short descriptions, tags, images, 3D models, print files, and additional files.
 
-<table>
-  <tr>
-    <td width="66%" valign="top">
-      <p><strong>Why “Dandelion”?</strong></p>
-      <p>The word comes from the French <em>dent-de-lion</em> — literally “lion's tooth”, like the serrated leaf shape of the dandelion. In German, the plant is even called <em>Löwenzahn</em>. And just like the seeds of a dandelion clock, Dandelion takes one carefully prepared post and spreads it to many destinations.</p>
-    </td>
-    <td width="34%" align="center">
-      <img src="brand/mascot-leaping-4pods-card.png" alt="Dandelion mascot leaping with four seed pods" width="220">
-    </td>
-  </tr>
-</table>
+**Why “Dandelion”?** The word comes from the French *dent-de-lion* — literally “lion's tooth”, like the serrated leaf shape of the dandelion. In German, the plant is even called *Löwenzahn*. And just like the seeds of a dandelion clock, Dandelion takes one carefully prepared post and spreads it to many destinations.
 
 ## Features
 
@@ -40,9 +30,6 @@ The app stores login sessions per website and account, records click-and-type pr
 - Run history with status, step logs, and detected result URLs
 - User interface in 20 languages, with dark and light themes
 
-<p align="center">
-  <img src="brand/mascot-3pods-card.png" alt="Dandelion mascots spreading glowing seeds across three destinations" width="180">
-</p>
 
 ## Screenshots
 
