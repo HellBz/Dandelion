@@ -566,7 +566,7 @@ function isEmptyJsonContainer(filePath, size) {
     return false;
   }
 }
-function scanDirectory(root, appDirectory, result) {
+function scanDirectory(root, appDirectory, result, relativeDirectory = "", collectedFiles) {
   let entries;
   try {
     entries = fs.readdirSync(root, { withFileTypes: true });
@@ -575,12 +575,13 @@ function scanDirectory(root, appDirectory, result) {
   }
   for (const entry of entries) {
     const fullPath = path.join(root, entry.name);
+    const relativePath = relativeDirectory ? path.join(relativeDirectory, entry.name) : entry.name;
     if (entry.isDirectory()) {
       if (isCacheDirectory(appDirectory, entry.name)) {
         result.skippedCacheDirs += 1;
         continue;
       }
-      scanDirectory(fullPath, appDirectory, result);
+      scanDirectory(fullPath, appDirectory, result, relativePath, collectedFiles);
       continue;
     }
     if (!entry.isFile()) continue;
@@ -590,16 +591,18 @@ function scanDirectory(root, appDirectory, result) {
     } catch {
       continue;
     }
+    const meaningful = !isEmptyJsonContainer(fullPath, size);
     result.files += 1;
     result.bytes += size;
-    if (!isEmptyJsonContainer(fullPath, size)) result.meaningfulFiles += 1;
+    if (meaningful) result.meaningfulFiles += 1;
+    collectedFiles?.push({ appDirectory, relativePath, fullPath, meaningful });
   }
 }
-function scanAppDirectories(root) {
+function scanAppDirectories(root, collectedFiles) {
   const result = { files: 0, bytes: 0, meaningfulFiles: 0, skippedCacheDirs: 0 };
   for (const directory of APP_DIRECTORIES) {
     const fullPath = path.join(root, directory);
-    if (fs.existsSync(fullPath)) scanDirectory(fullPath, directory, result);
+    if (fs.existsSync(fullPath)) scanDirectory(fullPath, directory, result, "", collectedFiles);
   }
   return result;
 }
@@ -658,95 +661,86 @@ function migrationStagingRoot(targetRoot) {
 function migrationBackupRoot(targetRoot) {
   return `${targetRoot}${MIGRATION_BACKUP_SUFFIX}`;
 }
-function removeArtifactDirectory(directory, expectedSuffix) {
-  if (!path.basename(directory).endsWith(expectedSuffix)) {
-    throw new Error(`Sicherheitsabbruch: kein Migrations-Artefakt: ${directory}`);
+function removeArtifactPath(artifactPath, expectedSuffix) {
+  if (!path.basename(artifactPath).endsWith(expectedSuffix)) {
+    throw new Error(`Sicherheitsabbruch: kein Migrations-Artefakt: ${artifactPath}`);
   }
-  fs.rmSync(directory, { recursive: true, force: true });
+  fs.rmSync(artifactPath, { recursive: true, force: true });
 }
-function readMarkerStats(stagingRoot) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(stagingRoot, USERDATA_MIGRATION_MARKER), "utf-8"));
-    if (typeof parsed !== "object" || parsed === null) return null;
-    const copiedFiles = parsed.copiedFiles;
-    const copiedBytes = parsed.copiedBytes;
-    if (typeof copiedFiles !== "number" || !Number.isFinite(copiedFiles) || copiedFiles < 0 || typeof copiedBytes !== "number" || !Number.isFinite(copiedBytes) || copiedBytes < 0) {
-      return null;
+function cleanupLegacyMigrationArtifacts(targetRoot, log) {
+  const artifacts = [
+    { artifactPath: migrationStagingRoot(targetRoot), suffix: MIGRATION_STAGING_SUFFIX },
+    { artifactPath: migrationBackupRoot(targetRoot), suffix: MIGRATION_BACKUP_SUFFIX }
+  ];
+  for (const artifact of artifacts) {
+    if (!fs.existsSync(artifact.artifactPath)) continue;
+    try {
+      removeArtifactPath(artifact.artifactPath, artifact.suffix);
+    } catch (err) {
+      if (log) {
+        console.error(`[userDataMigration] Altes Migrations-Artefakt konnte nicht entfernt werden: ${artifact.artifactPath}`, err);
+      }
     }
-    return { copiedFiles, copiedBytes };
-  } catch {
-    return null;
   }
 }
-function writeMigrationMarker(stagingRoot, sourceRoot, result) {
+var FILE_COMPARE_CHUNK_BYTES = 1024 * 1024;
+function filesHaveSameContent(firstPath, secondPath, firstBuffer, secondBuffer) {
+  let firstFd = -1;
+  let secondFd = -1;
+  try {
+    const firstStat = fs.statSync(firstPath);
+    const secondStat = fs.statSync(secondPath);
+    if (!firstStat.isFile() || !secondStat.isFile() || firstStat.size !== secondStat.size) return false;
+    firstFd = fs.openSync(firstPath, "r");
+    secondFd = fs.openSync(secondPath, "r");
+    let offset = 0;
+    while (offset < firstStat.size) {
+      const wanted = Math.min(FILE_COMPARE_CHUNK_BYTES, firstStat.size - offset);
+      const firstRead = fs.readSync(firstFd, firstBuffer, 0, wanted, offset);
+      const secondRead = fs.readSync(secondFd, secondBuffer, 0, wanted, offset);
+      if (firstRead !== secondRead || firstRead === 0) return false;
+      if (!firstBuffer.subarray(0, firstRead).equals(secondBuffer.subarray(0, secondRead))) return false;
+      offset += firstRead;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (firstFd >= 0) {
+      try {
+        fs.closeSync(firstFd);
+      } catch {
+      }
+    }
+    if (secondFd >= 0) {
+      try {
+        fs.closeSync(secondFd);
+      } catch {
+      }
+    }
+  }
+}
+function targetContainsOnlySourceCopies(sourceRoot, targetFiles) {
+  const meaningfulFiles = targetFiles.filter((file) => file.meaningful);
+  if (meaningfulFiles.length === 0) return true;
+  const firstBuffer = Buffer.allocUnsafe(FILE_COMPARE_CHUNK_BYTES);
+  const secondBuffer = Buffer.allocUnsafe(FILE_COMPARE_CHUNK_BYTES);
+  return meaningfulFiles.every((file) => {
+    const sourcePath = path.join(sourceRoot, file.appDirectory, file.relativePath);
+    return filesHaveSameContent(sourcePath, file.fullPath, firstBuffer, secondBuffer);
+  });
+}
+function writeMigrationMarker(targetRoot, sourceRoot, result) {
   const marker = {
     migratedAt: (/* @__PURE__ */ new Date()).toISOString(),
     sourceRoot,
     targetProduct: "Dandelion",
+    migrationMode: "direct-merge-copy",
     copiedFiles: result.copiedFiles,
     copiedBytes: result.copiedBytes,
     note: "Bestandsmigration MultiPublish/multifile \u2192 Dandelion; Quelle wurde aus Sicherheitsgr\xFCnden nur kopiert."
   };
-  fs.writeFileSync(path.join(stagingRoot, USERDATA_MIGRATION_MARKER), JSON.stringify(marker, null, 2), "utf-8");
-}
-function prepareStagedCopy(sourceRoot, sourceScan, stagingRoot, result) {
-  if (fs.existsSync(stagingRoot)) {
-    const stats = readMarkerStats(stagingRoot);
-    if (stats) {
-      result.copiedFiles = stats.copiedFiles;
-      result.copiedBytes = stats.copiedBytes;
-      result.skippedCacheDirs = sourceScan.skippedCacheDirs;
-      return;
-    }
-    removeArtifactDirectory(stagingRoot, MIGRATION_STAGING_SUFFIX);
-  }
-  fs.mkdirSync(stagingRoot, { recursive: true });
-  for (const directory of APP_DIRECTORIES) {
-    copyDirectory(path.join(sourceRoot, directory), path.join(stagingRoot, directory), directory, result);
-  }
-  writeMigrationMarker(stagingRoot, sourceRoot, result);
-}
-function removeBackupIfPresent(backupRoot, strict) {
-  if (!fs.existsSync(backupRoot)) return;
-  const backupScan = scanAppDirectories(backupRoot);
-  if (backupScan.meaningfulFiles > 0) {
-    const message = `Sicherheitsabbruch: Migrations-Backup enth\xE4lt unerwartet Nutzerdaten: ${backupRoot}`;
-    if (strict) throw new Error(message);
-    console.error(`[userDataMigration] ${message} \u2014 Backup wird nicht entfernt.`);
-    return;
-  }
-  try {
-    removeArtifactDirectory(backupRoot, MIGRATION_BACKUP_SUFFIX);
-  } catch (err) {
-    if (strict) throw err;
-    console.error(`[userDataMigration] Migrations-Backup konnte nicht aufger\xE4umt werden: ${backupRoot}`, err);
-  }
-}
-function finalizeStagedCopy(stagingRoot, targetRoot) {
-  const backupRoot = migrationBackupRoot(targetRoot);
-  const targetExists = fs.existsSync(targetRoot);
-  let targetMovedAside = false;
-  try {
-    if (targetExists) {
-      removeBackupIfPresent(backupRoot, true);
-      fs.renameSync(targetRoot, backupRoot);
-      targetMovedAside = true;
-    }
-    fs.renameSync(stagingRoot, targetRoot);
-    targetMovedAside = false;
-    removeBackupIfPresent(backupRoot, false);
-  } catch (err) {
-    if (targetMovedAside && !fs.existsSync(targetRoot) && fs.existsSync(backupRoot)) {
-      try {
-        fs.renameSync(backupRoot, targetRoot);
-      } catch (rollbackErr) {
-        throw new Error(
-          `Finalisierung fehlgeschlagen (${err instanceof Error ? err.message : String(err)}); Rollback ebenfalls fehlgeschlagen (${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)})`
-        );
-      }
-    }
-    throw err;
-  }
+  fs.writeFileSync(path.join(targetRoot, USERDATA_MIGRATION_MARKER), JSON.stringify(marker, null, 2), "utf-8");
 }
 function formatBytes(bytes) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
@@ -786,14 +780,9 @@ function migrateLegacyUserData(options = {}) {
     return result;
   };
   try {
+    cleanupLegacyMigrationArtifacts(targetRoot, log);
     if (candidates.length === 0) return finish("same-root");
-    const stagingRoot = migrationStagingRoot(targetRoot);
-    const backupRoot = migrationBackupRoot(targetRoot);
     if (fs.existsSync(path.join(targetRoot, USERDATA_MIGRATION_MARKER))) {
-      removeBackupIfPresent(backupRoot, false);
-      if (fs.existsSync(stagingRoot) && !readMarkerStats(stagingRoot)) {
-        removeArtifactDirectory(stagingRoot, MIGRATION_STAGING_SUFFIX);
-      }
       return finish("already-migrated");
     }
     const selection = selectLegacySource(candidates);
@@ -801,12 +790,18 @@ function migrateLegacyUserData(options = {}) {
     result.sourceRoot = selection.root;
     if (selection.kind === "empty") return finish("legacy-empty");
     if (fs.existsSync(targetRoot)) {
-      const targetScan = scanAppDirectories(targetRoot);
-      if (targetScan.meaningfulFiles > 0) return finish("target-not-empty");
+      const targetFiles = [];
+      const targetScan = scanAppDirectories(targetRoot, targetFiles);
+      if (targetScan.meaningfulFiles > 0 && !targetContainsOnlySourceCopies(selection.root, targetFiles)) {
+        return finish("target-not-empty");
+      }
     }
     result.attempted = true;
-    prepareStagedCopy(selection.root, selection.scan, stagingRoot, result);
-    finalizeStagedCopy(stagingRoot, targetRoot);
+    fs.mkdirSync(targetRoot, { recursive: true });
+    for (const directory of APP_DIRECTORIES) {
+      copyDirectory(path.join(selection.root, directory), path.join(targetRoot, directory), directory, result);
+    }
+    writeMigrationMarker(targetRoot, selection.root, result);
     return finish("migrated");
   } catch (err) {
     return finish("error", err);
@@ -829,6 +824,10 @@ function writeJson(file, value) {
   fs3.mkdirSync(path3.dirname(file), { recursive: true });
   fs3.writeFileSync(file, JSON.stringify(value, null, 2), "utf-8");
 }
+function writeText(file, text) {
+  fs3.mkdirSync(path3.dirname(file), { recursive: true });
+  fs3.writeFileSync(file, text, "utf-8");
+}
 function writeTestSite(file, siteId, name) {
   writeJson(file, [{
     id: siteId,
@@ -838,6 +837,9 @@ function writeTestSite(file, siteId, name) {
     createdAt: (/* @__PURE__ */ new Date()).toISOString(),
     flows: []
   }]);
+}
+function readJson(file) {
+  return JSON.parse(fs3.readFileSync(file, "utf-8"));
 }
 async function main() {
   console.log("=== userData-Migrationstest MultiPublish/multifile \u2192 Dandelion ===\n");
@@ -852,6 +854,14 @@ async function main() {
     for (const dir of ["data", "datasets", "profiles", "languages"]) {
       fs3.mkdirSync(path3.join(target, dir), { recursive: true });
     }
+    writeJson(path3.join(target, "data", "sites.json"), []);
+    writeText(path3.join(target, "lockfile"), "laufender electron-prozess");
+    writeText(path3.join(target, "Local State"), "target-local-state");
+    writeText(path3.join(target, "Cache", "runtime-cache.bin"), "target-cache");
+    writeText(path3.join(target, "GPUCache", "runtime-gpu.bin"), "target-gpu-cache");
+    writeText(path3.join(target, "Local Storage", "leveldb", "CURRENT"), "target-local-storage");
+    writeText(`${target}.migration-tmp${path3.sep}data${path3.sep}stale.txt`, "alter staging-rest");
+    writeText(`${target}.before-dandelion-migration${path3.sep}data${path3.sep}stale-backup.txt`, "alter backup-rest");
     const siteId = "11111111-2222-4333-8444-555555555555";
     const datasetId = "dataset-1";
     writeTestSite(path3.join(legacy, "data", "sites.json"), "alt-multifile", "Nicht bevorzugter Altbestand");
@@ -868,8 +878,9 @@ async function main() {
     }]);
     fs3.mkdirSync(path3.join(multiPublish, "datasets", datasetId), { recursive: true });
     fs3.writeFileSync(path3.join(multiPublish, "datasets", datasetId, "modell.stl"), "solid test\nendsolid test\n");
-    fs3.mkdirSync(path3.join(multiPublish, "languages"), { recursive: true });
-    fs3.writeFileSync(path3.join(multiPublish, "languages", "de-custom.json"), JSON.stringify({ name: "Test", code: "de-custom", keys: {} }));
+    writeJson(path3.join(multiPublish, "languages", "de-custom.json"), { name: "Test", code: "de-custom", keys: {} });
+    writeText(path3.join(multiPublish, "Local State"), "legacy-local-state-muss-nicht-mitkommen");
+    writeText(path3.join(multiPublish, "Cache", "legacy-cache.bin"), "legacy-cache");
     const cookies = path3.join(multiPublish, "profiles", siteId, "Default", "Network", "Cookies");
     fs3.mkdirSync(path3.dirname(cookies), { recursive: true });
     fs3.writeFileSync(cookies, Buffer.from([83, 81, 76, 105, 116, 101, 1, 2, 3, 4]));
@@ -880,16 +891,25 @@ async function main() {
     expect(result.migrated && result.reason === "migrated", "Migration wird ausgef\xFChrt");
     expect(path3.resolve(result.sourceRoot) === path3.resolve(multiPublish), "MultiPublish wird gegen\xFCber multifile bevorzugt");
     expect(fs3.existsSync(path3.join(target, USERDATA_MIGRATION_MARKER)), `Marker-Datei ${USERDATA_MIGRATION_MARKER} existiert`);
+    const marker = readJson(path3.join(target, USERDATA_MIGRATION_MARKER));
+    expect(marker.migrationMode === "direct-merge-copy" && marker.copiedFiles === result.copiedFiles, "Marker beschreibt die abgeschlossene Direktkopie");
     expect(fs3.existsSync(path3.join(target, "data", "sites.json")), "data/sites.json wurde kopiert");
-    expect(JSON.parse(fs3.readFileSync(path3.join(target, "data", "sites.json"), "utf-8"))[0].id === siteId, "Inhalt stammt aus dem neueren MultiPublish-Bestand");
+    expect(readJson(path3.join(target, "data", "sites.json"))[0].id === siteId, "leerer Ziel-JSON-Container wurde durch den MultiPublish-Bestand ersetzt");
     expect(fs3.existsSync(path3.join(target, "datasets", datasetId, "modell.stl")), "Dataset-Datei wurde kopiert");
     expect(fs3.existsSync(path3.join(target, "languages", "de-custom.json")), "Sprachpaket wurde kopiert");
     expect(fs3.existsSync(path3.join(target, "profiles", siteId, "Default", "Network", "Cookies")), "Chrome-Cookies-Datei wurde kopiert");
     expect(!fs3.existsSync(path3.join(target, "profiles", siteId, "Default", "Cache", "cache-entry.bin")), "Chrome-Cache wurde \xFCbersprungen");
     expect(fs3.existsSync(cookies), "Quelle bleibt erhalten (kopiert, nicht verschoben)");
     expect(result.skippedCacheDirs >= 1, `mindestens ein Cache-Ordner wurde gez\xE4hlt (${result.skippedCacheDirs})`);
-    expect(!fs3.existsSync(`${target}.migration-tmp`), "kein Staging-Verzeichnis bleibt zur\xFCck");
-    expect(!fs3.existsSync(`${target}.before-dandelion-migration`), "leere Zielh\xFCllen-Sicherung wurde aufger\xE4umt");
+    expect(!fs3.existsSync(`${target}.migration-tmp`), "altes Staging-Verzeichnis wurde aufger\xE4umt");
+    expect(!fs3.existsSync(`${target}.before-dandelion-migration`), "altes Backup-Verzeichnis wurde aufger\xE4umt");
+    expect(!fs3.existsSync(path3.join(target, "data", "stale.txt")), "alte Staging-Inhalte werden nicht nachtr\xE4glich ins Ziel kopiert");
+    expect(fs3.readFileSync(path3.join(target, "lockfile"), "utf-8") === "laufender electron-prozess", "Electron-lockfile im Ziel bleibt unver\xE4ndert");
+    expect(fs3.readFileSync(path3.join(target, "Local State"), "utf-8") === "target-local-state", "Local State im Ziel bleibt unver\xE4ndert");
+    expect(fs3.readFileSync(path3.join(target, "Cache", "runtime-cache.bin"), "utf-8") === "target-cache", "Electron-Cache im Ziel bleibt unver\xE4ndert");
+    expect(fs3.readFileSync(path3.join(target, "GPUCache", "runtime-gpu.bin"), "utf-8") === "target-gpu-cache", "GPUCache im Ziel bleibt unver\xE4ndert");
+    expect(fs3.readFileSync(path3.join(target, "Local Storage", "leveldb", "CURRENT"), "utf-8") === "target-local-storage", "Local Storage im Ziel bleibt unver\xE4ndert");
+    expect(!fs3.existsSync(path3.join(target, "Cache", "legacy-cache.bin")), "Legacy-Root-Cache wird nicht mitkopiert");
     const { storage: storage2 } = (init_storage(), __toCommonJS(storage_exports));
     expect(storage2.root === target, "Storage verwendet den migrierten MF_TEST_USERDATA-Zielpfad");
     expect(storage2.listSites().some((site) => site.id === siteId), "Storage liest die migrierte Seite");
@@ -902,28 +922,52 @@ async function main() {
     const fallbackPreferred = path3.join(root, "fallback-preferred");
     const fallbackTarget = path3.join(root, "fallback-target");
     writeTestSite(path3.join(fallbackLegacy, "data", "sites.json"), "fallback-site", "Fallback");
-    fs3.mkdirSync(path3.join(fallbackPreferred, "data"), { recursive: true });
-    fs3.writeFileSync(path3.join(fallbackPreferred, "data", "sites.json"), "[]");
+    writeJson(path3.join(fallbackPreferred, "data", "sites.json"), []);
     const fallback = migrateLegacyUserData({ legacyRoots: [fallbackPreferred, fallbackLegacy], targetRoot: fallbackTarget, log: false });
     expect(fallback.migrated && path3.resolve(fallback.sourceRoot) === path3.resolve(fallbackLegacy), "leeres bevorzugtes Verzeichnis \xFCberspringt die Migration nicht");
     expect(fs3.existsSync(path3.join(fallbackTarget, "data", "sites.json")), "Fallback-Bestand wurde migriert");
     const crashLegacy = path3.join(root, "crash-legacy");
     const crashTarget = path3.join(root, "crash-target");
     writeTestSite(path3.join(crashLegacy, "data", "sites.json"), "crash-site", "Crash-Recovery");
-    const partialStaging = `${crashTarget}.migration-tmp`;
-    fs3.mkdirSync(path3.join(partialStaging, "data"), { recursive: true });
-    fs3.writeFileSync(path3.join(partialStaging, "data", "partial.txt"), "halber Kopiervorgang");
+    writeText(path3.join(crashLegacy, "data", "extra.txt"), "vollst\xE4ndig nachziehen");
+    fs3.mkdirSync(path3.join(crashTarget, "data"), { recursive: true });
+    fs3.copyFileSync(path3.join(crashLegacy, "data", "sites.json"), path3.join(crashTarget, "data", "sites.json"));
     const crashRecovery = migrateLegacyUserData({ legacyRoot: crashLegacy, targetRoot: crashTarget, log: false });
-    expect(crashRecovery.migrated, "unvollst\xE4ndiges Staging wird erneut migriert");
-    expect(!fs3.existsSync(path3.join(crashTarget, "data", "partial.txt")), "unvollst\xE4ndige Staging-Dateien landen nicht im Ziel");
-    expect(fs3.existsSync(path3.join(crashTarget, "data", "sites.json")), "Crash-Recovery kopiert den vollst\xE4ndigen Bestand");
+    expect(crashRecovery.migrated, "bytegleiche Teilkopie blockiert die Wiederholung nicht");
+    expect(fs3.existsSync(path3.join(crashTarget, "data", "sites.json")), "bereits kopierte Teildatei bleibt erhalten");
+    expect(fs3.readFileSync(path3.join(crashTarget, "data", "extra.txt"), "utf-8") === "vollst\xE4ndig nachziehen", "fehlende Dateien werden beim Crash-Neustart nachkopiert");
+    expect(fs3.existsSync(path3.join(crashTarget, USERDATA_MIGRATION_MARKER)), "Crash-Neustart schreibt den Marker erst nach vollst\xE4ndigem Nachkopieren");
+    const completeLegacy = path3.join(root, "complete-legacy");
+    const completeTarget = path3.join(root, "complete-target");
+    writeTestSite(path3.join(completeLegacy, "data", "sites.json"), "complete-site", "Komplett ohne Marker");
+    fs3.mkdirSync(path3.join(completeTarget, "data"), { recursive: true });
+    fs3.copyFileSync(path3.join(completeLegacy, "data", "sites.json"), path3.join(completeTarget, "data", "sites.json"));
+    const completeRecovery = migrateLegacyUserData({ legacyRoot: completeLegacy, targetRoot: completeTarget, log: false });
+    expect(completeRecovery.migrated && fs3.existsSync(path3.join(completeTarget, USERDATA_MIGRATION_MARKER)), "vollst\xE4ndige bytegleiche Kopie ohne Marker wird abgeschlossen");
     const otherLegacy = path3.join(root, "other-legacy");
     const otherTarget = path3.join(root, "other-target");
     writeJson(path3.join(otherLegacy, "data", "sites.json"), [{ id: "alt" }]);
     writeJson(path3.join(otherTarget, "data", "sites.json"), [{ id: "neu" }]);
     const blocked = migrateLegacyUserData({ legacyRoot: otherLegacy, targetRoot: otherTarget, log: false });
     expect(blocked.reason === "target-not-empty" && !blocked.migrated, "bef\xFClltes Ziel blockiert die Migration");
-    expect(JSON.parse(fs3.readFileSync(path3.join(otherTarget, "data", "sites.json"), "utf-8"))[0].id === "neu", "bestehende Zieldaten bleiben unver\xE4ndert");
+    expect(readJson(path3.join(otherTarget, "data", "sites.json"))[0].id === "neu", "bestehende Zieldaten bleiben unver\xE4ndert");
+    expect(!fs3.existsSync(path3.join(otherTarget, USERDATA_MIGRATION_MARKER)), "blockiertes Ziel bekommt keinen Marker");
+    const mixedLegacy = path3.join(root, "mixed-legacy");
+    const mixedTarget = path3.join(root, "mixed-target");
+    writeText(path3.join(mixedLegacy, "data", "shared.txt"), "gleicher inhalt");
+    writeText(path3.join(mixedLegacy, "data", "nachzug.txt"), "darf nicht kopiert werden");
+    writeText(path3.join(mixedTarget, "data", "shared.txt"), "gleicher inhalt");
+    writeText(path3.join(mixedTarget, "data", "fremd.txt"), "fremde nutzerdaten");
+    const mixed = migrateLegacyUserData({ legacyRoot: mixedLegacy, targetRoot: mixedTarget, log: false });
+    expect(mixed.reason === "target-not-empty" && !mixed.migrated, "Teilkopie mit zus\xE4tzlicher Fremddatei bleibt blockiert");
+    expect(!fs3.existsSync(path3.join(mixedTarget, "data", "nachzug.txt")), "bei target-not-empty wird keine fehlende Datei nachkopiert");
+    const changedLegacy = path3.join(root, "changed-legacy");
+    const changedTarget = path3.join(root, "changed-target");
+    writeText(path3.join(changedLegacy, "data", "shared.txt"), "original");
+    writeText(path3.join(changedTarget, "data", "shared.txt"), "vom nutzer geaendert");
+    const changed = migrateLegacyUserData({ legacyRoot: changedLegacy, targetRoot: changedTarget, log: false });
+    expect(changed.reason === "target-not-empty" && !changed.migrated, "abweichende Datei gleichen Pfads bleibt gesch\xFCtzt");
+    expect(fs3.readFileSync(path3.join(changedTarget, "data", "shared.txt"), "utf-8") === "vom nutzer geaendert", "abweichende Zieldatei wird nicht \xFCberschrieben");
     const cacheOnlyLegacy = path3.join(root, "cache-only-legacy");
     const cacheOnlyTarget = path3.join(root, "cache-only-target");
     const onlyCache = path3.join(cacheOnlyLegacy, "profiles", "x", "Cache", "only.bin");
@@ -931,6 +975,9 @@ async function main() {
     fs3.writeFileSync(onlyCache, "cache");
     const emptyResult = migrateLegacyUserData({ legacyRoot: cacheOnlyLegacy, targetRoot: cacheOnlyTarget, log: false });
     expect(emptyResult.reason === "legacy-empty" && !emptyResult.migrated, "Altordner nur mit Caches gilt als leer");
+    const sameRoot = path3.join(root, "same-root");
+    const same = migrateLegacyUserData({ legacyRoot: sameRoot, targetRoot: sameRoot, log: false });
+    expect(same.reason === "same-root" && !same.attempted, "identischer Quell- und Zielpfad wird nicht migriert");
   } finally {
     fs3.rmSync(root, { recursive: true, force: true });
   }

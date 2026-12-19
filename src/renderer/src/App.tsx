@@ -29,19 +29,168 @@ function initialTheme(): string {
   }
 }
 
-const NAV_ITEMS: { view: Route['view']; labelKey: TranslationKey; icon: string }[] = [
-  { view: 'dashboard', labelKey: 'nav.dashboard', icon: '⌂' },
-  { view: 'sites', labelKey: 'nav.sites', icon: '🌐' },
-  { view: 'forms', labelKey: 'nav.forms', icon: '📋' },
-  { view: 'secrets', labelKey: 'nav.secrets', icon: '🔑' },
-  { view: 'publish', labelKey: 'nav.publish', icon: '🚀' },
-  { view: 'scheduler', labelKey: 'nav.scheduler', icon: '⏰' },
-  { view: 'history', labelKey: 'nav.history', icon: '📋' },
+type NavIconComponent = () => React.ReactElement;
+
+/**
+ * Einheitlicher Nav-Icon-Satz im lucide-Stil: gleiche Grundfläche, Strichstärke
+ * und runde Linienenden. Die SVGs liegen bewusst inline, damit keine weitere
+ * Icon-Dependency nötig ist und alle Glyphen denselben Navy-/Gold-Farbstrom
+ * über currentColor erben.
+ */
+function NavSvg({ children }: { children: React.ReactNode }): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  );
+}
+
+function HomeIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      <path d="M9 22V12h6v10" />
+    </NavSvg>
+  );
+}
+
+function GlobeIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M2 12h20" />
+      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z" />
+    </NavSvg>
+  );
+}
+
+function FormsIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+      <path d="M12 11h4" />
+      <path d="M12 16h4" />
+      <path d="M8 11h.01" />
+      <path d="M8 16h.01" />
+    </NavSvg>
+  );
+}
+
+function KeyIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <circle cx="7.5" cy="16.5" r="5.5" />
+      <path d="m11 13 4.5-4.5" />
+      <path d="m15.5 7.5 3 3L22 7l-3-3" />
+      <path d="m21 2-2 2" />
+    </NavSvg>
+  );
+}
+
+function PublishIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <path d="m22 2-7 20-4-9-9-4Z" />
+      <path d="M22 2 11 13" />
+    </NavSvg>
+  );
+}
+
+function ClockIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 6v6l4 2" />
+    </NavSvg>
+  );
+}
+
+function HistoryIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <path d="M3 3v5h5" />
+      <path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" />
+      <path d="M12 7v5l4 2" />
+    </NavSvg>
+  );
+}
+
+function SettingsIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
+      <circle cx="12" cy="12" r="3" />
+    </NavSvg>
+  );
+}
+
+function HelpIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+      <path d="M12 17h.01" />
+    </NavSvg>
+  );
+}
+
+function SunIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2" />
+      <path d="M12 20v2" />
+      <path d="m4.93 4.93 1.41 1.41" />
+      <path d="m17.66 17.66 1.41 1.41" />
+      <path d="M2 12h2" />
+      <path d="M20 12h2" />
+      <path d="m6.34 17.66-1.41 1.41" />
+      <path d="m19.07 4.93-1.41 1.41" />
+    </NavSvg>
+  );
+}
+
+function MoonIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+    </NavSvg>
+  );
+}
+
+function MonitorIcon(): React.ReactElement {
+  return (
+    <NavSvg>
+      <rect width="20" height="14" x="2" y="3" rx="2" />
+      <path d="M8 21h8" />
+      <path d="M12 17v4" />
+    </NavSvg>
+  );
+}
+
+const NAV_ITEMS: { view: Route['view']; labelKey: TranslationKey; icon: NavIconComponent }[] = [
+  { view: 'dashboard', labelKey: 'nav.dashboard', icon: HomeIcon },
+  { view: 'sites', labelKey: 'nav.sites', icon: GlobeIcon },
+  { view: 'forms', labelKey: 'nav.forms', icon: FormsIcon },
+  { view: 'secrets', labelKey: 'nav.secrets', icon: KeyIcon },
+  { view: 'publish', labelKey: 'nav.publish', icon: PublishIcon },
+  { view: 'scheduler', labelKey: 'nav.scheduler', icon: ClockIcon },
+  { view: 'history', labelKey: 'nav.history', icon: HistoryIcon },
 ];
 
-const NAV_BOTTOM: { view: Route['view']; labelKey: TranslationKey; icon: string }[] = [
-  { view: 'settings', labelKey: 'nav.settings', icon: '⚙' },
-  { view: 'docs', labelKey: 'nav.docs', icon: '❓' },
+const NAV_BOTTOM: { view: Route['view']; labelKey: TranslationKey; icon: NavIconComponent }[] = [
+  { view: 'settings', labelKey: 'nav.settings', icon: SettingsIcon },
+  { view: 'docs', labelKey: 'nav.docs', icon: HelpIcon },
 ];
 
 export function App() {
@@ -105,39 +254,47 @@ export function App() {
     }
   })();
 
+  const ThemeIcon = theme === 'light' ? SunIcon : theme === 'dark' ? MoonIcon : MonitorIcon;
+
   return (
     <div className="app-shell">
       <nav className="app-nav">
         <div className="brand" aria-label="Dandelion">
           <img className="brand-wordmark" src={wordmarkUrl} alt="Dandelion" />
         </div>
-        {NAV_ITEMS.map((item) => (
-          <button
-            key={item.view}
-            className={`nav-item${activeTop === item.view ? ' active' : ''}`}
-            onClick={() => go({ view: item.view as Route['view'] } as Route)}
-          >
-            <span className="icon">{item.icon}</span>
-            {t(item.labelKey)}
-          </button>
-        ))}
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.view}
+              className={`nav-item${activeTop === item.view ? ' active' : ''}`}
+              onClick={() => go({ view: item.view as Route['view'] } as Route)}
+            >
+              <span className="icon"><Icon /></span>
+              {t(item.labelKey)}
+            </button>
+          );
+        })}
         <div className="nav-spacer" />
-        {NAV_BOTTOM.map((item) => (
-          <button
-            key={item.view}
-            className={`nav-item${activeTop === item.view ? ' active' : ''}`}
-            onClick={() => go({ view: item.view as Route['view'] } as Route)}
-          >
-            <span className="icon">{item.icon}</span>
-            {t(item.labelKey)}
-          </button>
-        ))}
+        {NAV_BOTTOM.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.view}
+              className={`nav-item${activeTop === item.view ? ' active' : ''}`}
+              onClick={() => go({ view: item.view as Route['view'] } as Route)}
+            >
+              <span className="icon"><Icon /></span>
+              {t(item.labelKey)}
+            </button>
+          );
+        })}
         <button
           className="nav-item nav-theme-toggle"
           onClick={() => setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')}
           title={t(`nav.theme.${theme}` as TranslationKey)}
         >
-          <span className="icon">{theme === 'light' ? '☀️' : theme === 'dark' ? '🌙' : '🖥️'}</span>
+          <span className="icon"><ThemeIcon /></span>
           {t(`nav.theme.${theme}` as TranslationKey)}
         </button>
       </nav>

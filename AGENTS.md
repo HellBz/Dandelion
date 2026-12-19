@@ -74,6 +74,8 @@ npx electron-builder --win dir
 - `package.json` nicht eigenmächtig umbauen; Build-Skripte und Dependency-Versionen sind abgestimmt.
 - Bei Änderungen an der Browser-Automatisierung beachten: persistente Profile und `playwright-core` sind zentrale Bestandteile der App.
 - Bei Packaging-Änderungen beachten: `playwright-core` muss per `asarUnpack` aus dem ASAR-Archiv entpackt werden.
+- Commit messages and PR descriptions are written in English.
+- Die linke Navigation ist eine navyfarbene Markenzone (`#010d20` → `#01243e`) und bleibt in beiden Themes navy; nur der Inhaltsbereich wechselt hell/dunkel. Nav-Icons kommen aus dem einheitlichen Inline-SVG-Satz in `src/renderer/src/App.tsx` (keine Emoji/Icon-Fonts, keine neue Dependency).
 
 ## Erkenntnisse Creality Cloud (Live-Analyse 2026-12-15)
 

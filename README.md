@@ -1,119 +1,145 @@
-# Dandelion
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="brand/wordmark-on-navy.png">
+    <img src="brand/wordmark.png" alt="Dandelion wordmark" width="400">
+  </picture>
+</p>
 
-**Publish once. Spread everywhere.**
+<h3 align="center">Publish once. Spread everywhere.</h3>
 
-Dandelion ist eine Windows-Desktop-App zum automatisierten Veröffentlichen auf mehreren Webseiten – insbesondere auf 3D-Druck-Plattformen, grundsätzlich aber auch auf anderen Websites mit wiederkehrenden Upload- oder Formularabläufen.
+Dandelion is a Windows desktop app for automated publishing to multiple websites — especially 3D-printing platforms, but also other sites with recurring upload or form-driven workflows.
 
-Der Name ist bewusst ein Wortspiel: „Dandelion“ geht auf französisch *dent-de-lion* zurück — wörtlich „Zahn des Löwen“, im Deutschen die Pflanze „Löwenzahn“. Wie die Samen einer Pusteblume verteilt Dandelion einen einmal vorbereiteten Beitrag auf viele Zielseiten.
+The app stores login sessions per website and account, records click-and-type procedures as reusable flows, and later replays those flows automatically with saved entries. An entry can contain titles, descriptions, short descriptions, tags, images, 3D models, print files, and additional files.
 
-Die App speichert Login-Sessions pro Webseite und Konto, zeichnet Klick- und Eingabeabläufe als wiederverwendbare Flows auf und spielt diese später mit gespeicherten Einträgen automatisch ab. Ein Eintrag kann Titel, Beschreibung, Kurzbeschreibung, Tags, Bilder, 3D-Modelle, Druckdateien und weitere Dateien enthalten.
+<table>
+  <tr>
+    <td width="66%" valign="top">
+      <p><strong>Why “Dandelion”?</strong></p>
+      <p>The word comes from the French <em>dent-de-lion</em> — literally “lion's tooth”, like the serrated leaf shape of the dandelion. In German, the plant is even called <em>Löwenzahn</em>. And just like the seeds of a dandelion clock, Dandelion takes one carefully prepared post and spreads it to many destinations.</p>
+    </td>
+    <td width="34%" align="center">
+      <img src="brand/mascot-leaping-4pods.jpg" alt="Dandelion mascot leaping with four seed pods" width="220">
+    </td>
+  </tr>
+</table>
 
 ## Features
 
-- Verwaltung mehrerer Ziel-Webseiten mit eigener Basis- und Login-URL
-- Mehrere Logins pro Seite mit getrennten, persistenten Chrome-Profilen
-- Aufzeichnung von Klicks, Eingaben, Tastendrücken, Datei-Uploads und Navigationen
-- Element-Picker mit mehreren Erkennungsstrategien, damit Elemente auch bei kleineren Seitenänderungen wiedergefunden werden können
-- Flow-Editor für geordnete Veröffentlichungsabläufe inklusive optionaler Schritte und API-Aufrufen
-- Formulare und wiederverwendbare Einträge mit Titel, Beschreibungen, Tags, Bildern, 3D-Modellen, G-Code und sonstigen Dateien
-- Automatisiertes Ausfüllen und Hochladen über das installierte Google Chrome
-- Optionaler manueller Submit bzw. optionale Benutzerbestätigung während eines Laufs
-- Zeitplan-Jobs, Windows-Autostart und Headless-Betrieb für wiederkehrende Abläufe
-- Lokale REST-API und MCP-Server für Automatisierung durch andere Werkzeuge
-- Push-Benachrichtigungen über Telegram, ntfy, Discord oder eigene HTTP-Endpunkte
-- Export und Import portabler Seiten-/Formulardefinitionen als `.dandelion.json`
-- Verlauf mit Status, Schritt-Logs und erkannten Ergebnis-URLs
-- Oberfläche in 20 Sprachen, dunkles und helles Theme
+- Manage multiple target websites, each with its own base URL and login URL
+- Multiple logins per site with separate, persistent Chrome profiles
+- Record clicks, text input, key presses, file uploads, and navigations
+- Element picker with multiple detection strategies so elements can still be found after smaller page changes
+- Flow editor for ordered publishing workflows, including optional steps and API calls
+- Forms and reusable entries with titles, descriptions, tags, images, 3D models, G-code, and other files
+- Automated form filling and uploading through the installed Google Chrome browser
+- Optional manual submit or user confirmation during a run
+- Scheduled jobs, Windows autostart, and headless operation for recurring workflows
+- Local REST API and MCP server for automation by other tools
+- Push notifications via Telegram, ntfy, Discord, or custom HTTP endpoints
+- Export and import portable site/form definitions as `.dandelion.json`
+- Run history with status, step logs, and detected result URLs
+- User interface in 20 languages, with dark and light themes
 
-## Voraussetzungen
+## Screenshots
 
-- Node.js und npm
-- Google Chrome muss auf dem System installiert sein
+<!-- Real screenshots from the running app will be inserted here by the orchestrator once they have been captured from live operation. -->
 
-Dandelion verwendet `playwright-core` mit `channel: 'chrome'`. Es werden keine Chromium- oder Browser-Binärdateien von Playwright mitgeliefert oder heruntergeladen; die Automatisierung nutzt bewusst das vorhandene Google Chrome.
+_Coming soon._
 
-## Installation und Entwicklung
+## Requirements
+
+- Windows
+- Node.js and npm
+- Google Chrome installed on the system
+
+Dandelion uses `playwright-core` with `channel: 'chrome'`. No Chromium or other browser binaries are bundled or downloaded by Playwright; automation deliberately uses the Google Chrome installation already present on the machine.
+
+## Installation and development
 
 ```powershell
 npm install
 npm run dev
 ```
 
-Der Entwicklungsmodus startet Electron über `electron-vite` mit Hot-Reloading für den Renderer.
+The development mode starts Electron through `electron-vite` with hot reloading for the renderer.
 
-## Build und Installer
+## Build and installer
 
 ```powershell
 npm run build
 npm run dist
 ```
 
-- `npm run build` erzeugt den Production-Build im Ordner `out/`.
-- `npm run dist` erzeugt zusätzlich die Windows-Pakete im Ordner `dist-installer/`.
-- Konfiguriert sind ein NSIS-Installer (`Dandelion-Setup-<version>.exe`) und eine portable Windows-Version (`Dandelion-Portable-<version>.exe`).
+- `npm run build` creates the production build in `out/`.
+- `npm run dist` additionally creates the Windows packages in `dist-installer/`.
+- The configured outputs are an NSIS installer (`Dandelion-Setup-<version>.exe`) and a portable Windows build (`Dandelion-Portable-<version>.exe`).
 
-Für einen schnellen Paketierungstest ohne Installer kann außerdem verwendet werden:
+For a quick packaging test without building an installer:
 
 ```powershell
 npm run build
 npx electron-builder --win dir
 ```
 
-Das entpackte Testpaket liegt dann unter `dist-installer/win-unpacked/`.
+The unpacked test package is then available in `dist-installer/win-unpacked/`.
 
-## Typprüfung und i18n-Prüfung
+## Type and i18n checks
 
 ```powershell
 npm run typecheck
 node scripts/check-i18n.js
 ```
 
-Alternativ direkt:
+Or invoke TypeScript directly:
 
 ```powershell
 npx tsc --noEmit -p tsconfig.json
 ```
 
-## Ordnerstruktur
+## Project structure
 
 ```text
 src/
-  main/       Electron-Main-Prozess, IPC-API, JSON-Storage, Browser-Automatisierung
-  preload/    Typisierte Bridge zwischen Renderer und Main-Prozess
-  renderer/   React-Oberfläche inklusive eingebundener Brand-Assets
-  shared/     Gemeinsame TypeScript-Typen und API-Verträge
-brand/        Kuratierte Dandelion-Markenassets und Icon-Quellen
-resources/    Build-Ressourcen wie Installer-, Fenster- und Tray-Icons
-out/          Build-Ausgabe von electron-vite (nicht im Repository)
+  main/       Electron main process, IPC API, JSON storage, browser automation
+  preload/    Typed bridge between renderer and main process
+  renderer/   React interface, including bundled brand assets
+  shared/     Shared TypeScript types and API contracts
+brand/        Curated Dandelion brand assets and icon sources
+resources/    Build resources such as installer, window, and tray icons
+out/          electron-vite build output (not committed)
 ```
 
-## Datenspeicherort und Migration
+## Data location and migration
 
-Die App speichert ihre Daten lokal im Electron-`userData`-Verzeichnis, unter Windows typischerweise:
+Dandelion stores its data locally in Electron's `userData` directory, typically at:
 
 ```text
 %APPDATA%/Dandelion
 ```
 
-Dort liegen unter anderem:
+Important files and folders include:
 
-- `data/sites.json` – konfigurierte Webseiten und Flows
-- `data/datasets.json` – Metadaten der Einträge
-- `data/runs.json` – Verlauf der Veröffentlichungsläufe
-- `datasets/<id>/` – importierte Bilder und Dateien eines Eintrags
-- `profiles/<siteId>/` – persistente Chrome-Browserprofile pro Webseite/Login
-- `languages/` – importierte eigene Sprachpakete
+- `data/sites.json` — configured websites and flows
+- `data/datasets.json` — entry metadata
+- `data/runs.json` — publishing run history
+- `datasets/<id>/` — imported images and files belonging to an entry
+- `profiles/<siteId>/` — persistent Chrome browser profiles per website/login
+- `languages/` — imported custom language packs
 
-Beim ersten Start nach dem Rebranding kopiert Dandelion vorhandene Bestandsdaten automatisch aus `%APPDATA%/MultiPublish`; falls dieser Bestand fehlt oder leer ist, aus dem noch älteren `%APPDATA%/multifile`. Die Kopie enthält auch die Browser-Profile mit den Login-Sessions. Die alten Verzeichnisse bleiben unverändert erhalten.
+On the first start after the rebrand, Dandelion automatically copies existing data from `%APPDATA%/MultiPublish`; if that data is missing or empty, it falls back to the even older `%APPDATA%/multifile`. The copy includes browser profiles with their login sessions. The old directories are left unchanged.
 
-## Paketierungshinweis
+## Packaging note
 
-`playwright-core` wird beim Packen bewusst aus dem ASAR-Archiv entpackt (`asarUnpack` in `electron-builder.yml`). Electron-ASAR und die Dateistruktur bzw. dynamischen Zugriffe von Playwright vertragen sich sonst nicht zuverlässig.
+`playwright-core` is deliberately unpacked from the ASAR archive during packaging (`asarUnpack` in `electron-builder.yml`). Electron ASAR, Playwright's file layout, and its dynamic file access do not otherwise work together reliably.
 
-## Bekanntes Windows-Problem bei electron-builder
+## Known Windows issue in electron-builder
 
-Falls der erste Build beim Entpacken der `winCodeSign`-Werkzeuge mit einem Fehler wie `Cannot create symbolic link ... libcrypto.dylib` abbricht, liegt das an einem bekannten 7-Zip/Symlink-Problem von electron-builder unter Windows – nicht an Dandelion. Lösungsmöglichkeiten:
+If the first build fails while extracting the `winCodeSign` tools with an error such as `Cannot create symbolic link ... libcrypto.dylib`, this is a known 7-Zip/symlink issue in electron-builder on Windows — not a Dandelion problem. Possible fixes:
 
-- Windows-Entwicklermodus aktivieren und den Build erneut starten, oder
-- das Terminal bzw. die IDE einmal mit Administratorrechten starten und den Build erneut ausführen, oder
-- das `winCodeSign-2.6.0`-Paket mit aktuellem 7-Zip einmal manuell nach `%LOCALAPPDATA%\electron-builder\Cache\winCodeSign\winCodeSign-2.6.0` entpacken.
+- enable Windows Developer Mode and run the build again, or
+- start the terminal/IDE once with administrator rights and rerun the build, or
+- manually extract the `winCodeSign-2.6.0` package with a current 7-Zip version into `%LOCALAPPDATA%\electron-builder\Cache\winCodeSign\winCodeSign-2.6.0`.
+
+## German documentation
+
+A detailed German user guide is available in [ANLEITUNG.md](ANLEITUNG.md).

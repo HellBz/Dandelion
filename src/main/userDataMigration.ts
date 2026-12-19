@@ -17,12 +17,26 @@ import * as path from 'path';
  * Login-Sessions und werden vollständig mitkopiert; lediglich große,
  * jederzeit neu erzeugbare Chrome-Caches werden ausgelassen.
  *
- * Crash-Sicherheit: Der Altbestand wird zuerst komplett in ein temporäres
- * Schwester-Verzeichnis kopiert. Erst wenn dort die Marker-Datei erfolgreich
- * geschrieben wurde, wird das fertige Verzeichnis per Rename an den Zielort
- * gehoben. Ein bereits existierende leere Zielhülle wird dafür kurz als
- * Backup beiseitegeräumt und nach erfolgreichem Rename entfernt. Dadurch
- * entsteht niemals ein halb kopiertes Dandelion-Datenverzeichnis.
+ * WICHTIGER WINDOWS-GRUND FÜR DIE DIREKTE MERGE-KOPIE:
+ * Der laufende Electron-Prozess hält sein eigenes userData-Verzeichnis im
+ * Live-Betrieb gesperrt (u. a. lockfile sowie Cache-/LevelDB-Dateien). Ein
+ * Rename des kompletten Zielverzeichnisses — auch als scheinbar atomarer
+ * Staging-Finalisierungsschritt — scheitert dort unter Windows daher im
+ * realen App-Start, obwohl er in isolierten Unit-Tests funktioniert. Darum
+ * gibt es hier bewusst kein Staging-, Backup- oder Rename-Konzept mehr.
+ * Stattdessen werden ausschließlich die vier eigenen App-Verzeichnisse
+ * (data, profiles, datasets, languages) direkt in den Zielordner gemergt.
+ * Electron-Laufzeitdateien im Ziel (Cache, GPUCache, lockfile, Local State,
+ * Local Storage, Network …) liegen außerhalb dieser vier Verzeichnisse bzw.
+ * werden bei Profil-Caches gezielt übersprungen und werden nie angefasst.
+ *
+ * Crash-Sicherheit: Der Marker wird erst nach vollständigem Kopiervorgang in
+ * das Ziel geschrieben. Bricht der Vorgang vorher ab, kopiert der nächste
+ * Start einfach erneut. Damit dabei der Schutz vor fremden Nutzerdaten
+ * erhalten bleibt, darf ein befülltes Ziel nur dann fortgesetzt werden, wenn
+ * alle meaningfulen Zieldateien bytegleiche Teilkopien derselben Legacy-Quelle
+ * sind. Fremde oder abweichende Dateien blockieren weiterhin mit
+ * „target-not-empty“.
  */
 
 export const USERDATA_MIGRATION_MARKER = '.migrated-to-dandelion';
@@ -92,6 +106,14 @@ interface ScanResult {
   skippedCacheDirs: number;
 }
 
+interface ScannedAppFile {
+  appDirectory: AppDirectory;
+  /** Pfad relativ zum jeweiligen App-Verzeichnis, z. B. Default/Network/Cookies */
+  relativePath: string;
+  fullPath: string;
+  meaningful: boolean;
+}
+
 type LegacySourceSelection =
   | { kind: 'meaningful'; root: string; scan: ScanResult }
   | { kind: 'empty'; root: string; scan: ScanResult }
@@ -114,7 +136,13 @@ function isEmptyJsonContainer(filePath: string, size: number): boolean {
   }
 }
 
-function scanDirectory(root: string, appDirectory: AppDirectory, result: ScanResult): void {
+function scanDirectory(
+  root: string,
+  appDirectory: AppDirectory,
+  result: ScanResult,
+  relativeDirectory = '',
+  collectedFiles?: ScannedAppFile[],
+): void {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(root, { withFileTypes: true });
@@ -124,12 +152,13 @@ function scanDirectory(root: string, appDirectory: AppDirectory, result: ScanRes
 
   for (const entry of entries) {
     const fullPath = path.join(root, entry.name);
+    const relativePath = relativeDirectory ? path.join(relativeDirectory, entry.name) : entry.name;
     if (entry.isDirectory()) {
       if (isCacheDirectory(appDirectory, entry.name)) {
         result.skippedCacheDirs += 1;
         continue;
       }
-      scanDirectory(fullPath, appDirectory, result);
+      scanDirectory(fullPath, appDirectory, result, relativePath, collectedFiles);
       continue;
     }
     if (!entry.isFile()) continue;
@@ -139,17 +168,19 @@ function scanDirectory(root: string, appDirectory: AppDirectory, result: ScanRes
     } catch {
       continue;
     }
+    const meaningful = !isEmptyJsonContainer(fullPath, size);
     result.files += 1;
     result.bytes += size;
-    if (!isEmptyJsonContainer(fullPath, size)) result.meaningfulFiles += 1;
+    if (meaningful) result.meaningfulFiles += 1;
+    collectedFiles?.push({ appDirectory, relativePath, fullPath, meaningful });
   }
 }
 
-function scanAppDirectories(root: string): ScanResult {
+function scanAppDirectories(root: string, collectedFiles?: ScannedAppFile[]): ScanResult {
   const result: ScanResult = { files: 0, bytes: 0, meaningfulFiles: 0, skippedCacheDirs: 0 };
   for (const directory of APP_DIRECTORIES) {
     const fullPath = path.join(root, directory);
-    if (fs.existsSync(fullPath)) scanDirectory(fullPath, directory, result);
+    if (fs.existsSync(fullPath)) scanDirectory(fullPath, directory, result, '', collectedFiles);
   }
   return result;
 }
@@ -174,6 +205,9 @@ function copyDirectory(source: string, target: string, appDirectory: AppDirector
     if (!entry.isFile()) continue;
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
     const size = fs.statSync(sourcePath).size;
+    // copyFileSync überschreibt vorhandene Zieldateien bewusst: Bei einem
+    // Crash-Neustart sind inhaltsgleiche Teilkopien dadurch kein Hindernis.
+    // Abweichende Fremddaten wurden vorher durch den Zielschutz ausgesperrt.
     fs.copyFileSync(sourcePath, targetPath);
     result.copiedFiles += 1;
     result.copiedBytes += size;
@@ -220,131 +254,105 @@ function migrationBackupRoot(targetRoot: string): string {
   return `${targetRoot}${MIGRATION_BACKUP_SUFFIX}`;
 }
 
-/** Entfernt ausschließlich Verzeichnisse mit unserem eindeutigen Migrations-Suffix. */
-function removeArtifactDirectory(directory: string, expectedSuffix: string): void {
-  if (!path.basename(directory).endsWith(expectedSuffix)) {
-    throw new Error(`Sicherheitsabbruch: kein Migrations-Artefakt: ${directory}`);
+/** Entfernt ausschließlich Pfade mit unserem eindeutigen Migrations-Suffix. */
+function removeArtifactPath(artifactPath: string, expectedSuffix: string): void {
+  if (!path.basename(artifactPath).endsWith(expectedSuffix)) {
+    throw new Error(`Sicherheitsabbruch: kein Migrations-Artefakt: ${artifactPath}`);
   }
-  fs.rmSync(directory, { recursive: true, force: true });
+  fs.rmSync(artifactPath, { recursive: true, force: true });
 }
 
-function readMarkerStats(stagingRoot: string): { copiedFiles: number; copiedBytes: number } | null {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(stagingRoot, USERDATA_MIGRATION_MARKER), 'utf-8')) as unknown;
-    if (typeof parsed !== 'object' || parsed === null) return null;
-    const copiedFiles = (parsed as { copiedFiles?: unknown }).copiedFiles;
-    const copiedBytes = (parsed as { copiedBytes?: unknown }).copiedBytes;
-    if (
-      typeof copiedFiles !== 'number' || !Number.isFinite(copiedFiles) || copiedFiles < 0 ||
-      typeof copiedBytes !== 'number' || !Number.isFinite(copiedBytes) || copiedBytes < 0
-    ) {
-      return null;
+/**
+ * Räumt Artefakte des früheren Staging/Rename-Konzepts auf. Sie enthalten
+ * nur Kopien bzw. leere Zielhüllen; die Legacy-Quelle bleibt immer unangetastet.
+ * Aufräumfehler sind bewusst nicht fatal, weil die neue Direktkopie davon
+ * völlig unabhängig ist.
+ */
+function cleanupLegacyMigrationArtifacts(targetRoot: string, log: boolean): void {
+  const artifacts: { artifactPath: string; suffix: string }[] = [
+    { artifactPath: migrationStagingRoot(targetRoot), suffix: MIGRATION_STAGING_SUFFIX },
+    { artifactPath: migrationBackupRoot(targetRoot), suffix: MIGRATION_BACKUP_SUFFIX },
+  ];
+  for (const artifact of artifacts) {
+    if (!fs.existsSync(artifact.artifactPath)) continue;
+    try {
+      removeArtifactPath(artifact.artifactPath, artifact.suffix);
+    } catch (err) {
+      if (log) {
+        console.error(`[userDataMigration] Altes Migrations-Artefakt konnte nicht entfernt werden: ${artifact.artifactPath}`, err);
+      }
     }
-    return { copiedFiles, copiedBytes };
-  } catch {
-    return null;
   }
 }
 
-function writeMigrationMarker(stagingRoot: string, sourceRoot: string, result: UserDataMigrationResult): void {
+const FILE_COMPARE_CHUNK_BYTES = 1024 * 1024;
+
+/** Bytegenauer Dateivergleich in Chunks, damit auch große Profildateien sicher geprüft werden. */
+function filesHaveSameContent(firstPath: string, secondPath: string, firstBuffer: Buffer, secondBuffer: Buffer): boolean {
+  let firstFd = -1;
+  let secondFd = -1;
+  try {
+    const firstStat = fs.statSync(firstPath);
+    const secondStat = fs.statSync(secondPath);
+    if (!firstStat.isFile() || !secondStat.isFile() || firstStat.size !== secondStat.size) return false;
+
+    firstFd = fs.openSync(firstPath, 'r');
+    secondFd = fs.openSync(secondPath, 'r');
+    let offset = 0;
+    while (offset < firstStat.size) {
+      const wanted = Math.min(FILE_COMPARE_CHUNK_BYTES, firstStat.size - offset);
+      const firstRead = fs.readSync(firstFd, firstBuffer, 0, wanted, offset);
+      const secondRead = fs.readSync(secondFd, secondBuffer, 0, wanted, offset);
+      if (firstRead !== secondRead || firstRead === 0) return false;
+      if (!firstBuffer.subarray(0, firstRead).equals(secondBuffer.subarray(0, secondRead))) return false;
+      offset += firstRead;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (firstFd >= 0) {
+      try { fs.closeSync(firstFd); } catch { /* Schließen ist hier best effort. */ }
+    }
+    if (secondFd >= 0) {
+      try { fs.closeSync(secondFd); } catch { /* Schließen ist hier best effort. */ }
+    }
+  }
+}
+
+/**
+ * Prüft, ob vorhandene meaningful Nutzerdaten im Ziel ausschließlich bytegleiche
+ * Dateien der ausgewählten Legacy-Quelle sind. Genau dieser Fall entsteht nach
+ * einem Crash mitten in der Direktkopie und darf erneut kopiert werden. Jede
+ * zusätzliche oder abweichende meaningful Datei gilt dagegen als eigenständiger
+ * Nutzerbestand und behält den harten „target-not-empty“-Schutz.
+ */
+function targetContainsOnlySourceCopies(sourceRoot: string, targetFiles: readonly ScannedAppFile[]): boolean {
+  const meaningfulFiles = targetFiles.filter((file) => file.meaningful);
+  if (meaningfulFiles.length === 0) return true;
+
+  const firstBuffer = Buffer.allocUnsafe(FILE_COMPARE_CHUNK_BYTES);
+  const secondBuffer = Buffer.allocUnsafe(FILE_COMPARE_CHUNK_BYTES);
+  return meaningfulFiles.every((file) => {
+    const sourcePath = path.join(sourceRoot, file.appDirectory, file.relativePath);
+    return filesHaveSameContent(sourcePath, file.fullPath, firstBuffer, secondBuffer);
+  });
+}
+
+function writeMigrationMarker(targetRoot: string, sourceRoot: string, result: UserDataMigrationResult): void {
   const marker = {
     migratedAt: new Date().toISOString(),
     sourceRoot,
     targetProduct: 'Dandelion',
+    migrationMode: 'direct-merge-copy',
     copiedFiles: result.copiedFiles,
     copiedBytes: result.copiedBytes,
     note: 'Bestandsmigration MultiPublish/multifile → Dandelion; Quelle wurde aus Sicherheitsgründen nur kopiert.',
   };
   // Der Marker wird bewusst erst nach allen Nutzdateien geschrieben. Ein
   // Abbruch beim Kopieren hinterlässt daher niemals ein fälschlich komplett
-  // markiertes Staging-Verzeichnis.
-  fs.writeFileSync(path.join(stagingRoot, USERDATA_MIGRATION_MARKER), JSON.stringify(marker, null, 2), 'utf-8');
-}
-
-function prepareStagedCopy(
-  sourceRoot: string,
-  sourceScan: ScanResult,
-  stagingRoot: string,
-  result: UserDataMigrationResult,
-): void {
-  if (fs.existsSync(stagingRoot)) {
-    const stats = readMarkerStats(stagingRoot);
-    if (stats) {
-      // Abbruch-Recovery: Das vollständig kopierte Staging eines früheren
-      // Starts wird nicht erneut übertragen, sondern nur noch finalisiert.
-      result.copiedFiles = stats.copiedFiles;
-      result.copiedBytes = stats.copiedBytes;
-      result.skippedCacheDirs = sourceScan.skippedCacheDirs;
-      return;
-    }
-    // Ein unvollständiges Staging ist garantiert nur ein temporärer Kopier-
-    // rest dieser Migration und darf verworfen werden. Die unveränderte
-    // Legacy-Quelle bleibt die einzige Wahrheit.
-    removeArtifactDirectory(stagingRoot, MIGRATION_STAGING_SUFFIX);
-  }
-
-  fs.mkdirSync(stagingRoot, { recursive: true });
-  for (const directory of APP_DIRECTORIES) {
-    copyDirectory(path.join(sourceRoot, directory), path.join(stagingRoot, directory), directory, result);
-  }
-  writeMigrationMarker(stagingRoot, sourceRoot, result);
-}
-
-function removeBackupIfPresent(backupRoot: string, strict: boolean): void {
-  if (!fs.existsSync(backupRoot)) return;
-  const backupScan = scanAppDirectories(backupRoot);
-  if (backupScan.meaningfulFiles > 0) {
-    const message = `Sicherheitsabbruch: Migrations-Backup enthält unerwartet Nutzerdaten: ${backupRoot}`;
-    if (strict) throw new Error(message);
-    console.error(`[userDataMigration] ${message} — Backup wird nicht entfernt.`);
-    return;
-  }
-  try {
-    removeArtifactDirectory(backupRoot, MIGRATION_BACKUP_SUFFIX);
-  } catch (err) {
-    if (strict) throw err;
-    console.error(`[userDataMigration] Migrations-Backup konnte nicht aufgeräumt werden: ${backupRoot}`, err);
-  }
-}
-
-/**
- * Hebt ein vollständig kopiertes Staging-Verzeichnis an den Zielort.
- * Existiert bereits eine leere Zielhülle, wird sie zunächst atomar als
- * Backup beiseitegeräumt. Bei einem Fehler wird sie wieder zurückgeholt;
- * nach einem Prozessabbruch kann der nächste Start mit dem vollständigen
- * Staging dieselbe Finalisierung einfach wiederholen.
- */
-function finalizeStagedCopy(stagingRoot: string, targetRoot: string): void {
-  const backupRoot = migrationBackupRoot(targetRoot);
-  const targetExists = fs.existsSync(targetRoot);
-  let targetMovedAside = false;
-
-  try {
-    if (targetExists) {
-      removeBackupIfPresent(backupRoot, true);
-      fs.renameSync(targetRoot, backupRoot);
-      targetMovedAside = true;
-    }
-
-    fs.renameSync(stagingRoot, targetRoot);
-    targetMovedAside = false;
-
-    // Nach dem Erfolg ist die leere Zielhülle nicht mehr nötig. Enthält sie
-    // wider Erwarten doch Daten, bleibt sie aus Sicherheitsgründen liegen.
-    removeBackupIfPresent(backupRoot, false);
-  } catch (err) {
-    if (targetMovedAside && !fs.existsSync(targetRoot) && fs.existsSync(backupRoot)) {
-      try {
-        fs.renameSync(backupRoot, targetRoot);
-      } catch (rollbackErr) {
-        throw new Error(
-          `Finalisierung fehlgeschlagen (${err instanceof Error ? err.message : String(err)}); ` +
-          `Rollback ebenfalls fehlgeschlagen (${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)})`,
-        );
-      }
-    }
-    throw err;
-  }
+  // markiertes Zielverzeichnis; der nächste Start kopiert idempotent erneut.
+  fs.writeFileSync(path.join(targetRoot, USERDATA_MIGRATION_MARKER), JSON.stringify(marker, null, 2), 'utf-8');
 }
 
 function formatBytes(bytes: number): string {
@@ -356,7 +364,8 @@ function formatBytes(bytes: number): string {
  * Führt die Migration höchstens einmal aus. Das Ziel gilt nur dann als leer,
  * wenn seine App-Verzeichnisse keine meaningfulen Nutzerdateien enthalten —
  * Electron-Laufzeitdateien wie „Local State“ oder GPU-Caches blockieren die
- * Migration bewusst nicht.
+ * Migration bewusst nicht. Eine Ausnahme ist die erkannte bytegleiche Teilkopie
+ * eines abgebrochenen früheren Migrationslaufs; sie wird idempotent fortgesetzt.
  */
 export function migrateLegacyUserData(options: UserDataMigrationOptions = {}): UserDataMigrationResult {
   const targetRoot = path.resolve(options.targetRoot ?? app.getPath('userData'));
@@ -397,18 +406,13 @@ export function migrateLegacyUserData(options: UserDataMigrationOptions = {}): U
   };
 
   try {
+    // Alte Artefakte des verworfenen Staging/Rename-Designs behindern die
+    // Direktkopie nicht, sollen aber nicht dauerhaft liegen bleiben.
+    cleanupLegacyMigrationArtifacts(targetRoot, log);
+
     if (candidates.length === 0) return finish('same-root');
 
-    const stagingRoot = migrationStagingRoot(targetRoot);
-    const backupRoot = migrationBackupRoot(targetRoot);
-
     if (fs.existsSync(path.join(targetRoot, USERDATA_MIGRATION_MARKER))) {
-      // Falls ein früherer Start exakt nach dem erfolgreichen Rename, aber
-      // vor dem Backup-Cleanup abgebrochen wurde, jetzt nachholen.
-      removeBackupIfPresent(backupRoot, false);
-      if (fs.existsSync(stagingRoot) && !readMarkerStats(stagingRoot)) {
-        removeArtifactDirectory(stagingRoot, MIGRATION_STAGING_SUFFIX);
-      }
       return finish('already-migrated');
     }
 
@@ -417,17 +421,25 @@ export function migrateLegacyUserData(options: UserDataMigrationOptions = {}): U
     result.sourceRoot = selection.root;
     if (selection.kind === 'empty') return finish('legacy-empty');
 
-    // Das Ziel darf bereits als Hülle mit leeren App-Ordnern oder leeren
-    // JSON-Containern existieren. Sobald dort echte Nutzerdaten liegen,
-    // wird nichts überschrieben oder vermischt.
+    // Das Ziel darf bereits als Hülle mit leeren App-Ordnern, leeren
+    // JSON-Containern und beliebigen Electron-Laufzeitdateien existieren.
+    // Sobald dort echte fremde Nutzerdaten liegen, wird nichts überschrieben
+    // oder vermischt. Bytegleiche Dateien derselben Quelle sind dagegen der
+    // eindeutige Fingerabdruck einer abgebrochenen eigenen Teilkopie.
     if (fs.existsSync(targetRoot)) {
-      const targetScan = scanAppDirectories(targetRoot);
-      if (targetScan.meaningfulFiles > 0) return finish('target-not-empty');
+      const targetFiles: ScannedAppFile[] = [];
+      const targetScan = scanAppDirectories(targetRoot, targetFiles);
+      if (targetScan.meaningfulFiles > 0 && !targetContainsOnlySourceCopies(selection.root, targetFiles)) {
+        return finish('target-not-empty');
+      }
     }
 
     result.attempted = true;
-    prepareStagedCopy(selection.root, selection.scan, stagingRoot, result);
-    finalizeStagedCopy(stagingRoot, targetRoot);
+    fs.mkdirSync(targetRoot, { recursive: true });
+    for (const directory of APP_DIRECTORIES) {
+      copyDirectory(path.join(selection.root, directory), path.join(targetRoot, directory), directory, result);
+    }
+    writeMigrationMarker(targetRoot, selection.root, result);
     return finish('migrated');
   } catch (err) {
     return finish('error', err);
