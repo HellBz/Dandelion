@@ -64,6 +64,16 @@ npm run build
 npx electron-builder --win dir
 ```
 
+## Plattformen: Windows + Linux (seit 2026-12-19, Linux-Agent)
+
+Dandelion läuft unter Windows und Linux (Debian/Ubuntu; AppImage + deb per GitHub-Release-Matrix, `ubuntu-latest`-Job baut parallel zum Windows-Job in dasselbe Release). Plattform-Verzweigungen im Main-Prozess:
+
+- **Autostart** (`src/main/autostart.ts`): win32 = Electron-Login-Item-API, linux = XDG-Autostart-Datei `~/.config/autostart/dandelion.desktop` (bei AppImage zeigt Exec auf `$APPIMAGE`, weil der Mountpoint-Pfad flüchtig ist). Unbekannte Plattformen = sauber „nicht verfügbar". AutostartStatus.platform steuert die Textvariante in den Einstellungen (Windows-Texte unverändert, generische `.generic`-Keys in 20 Sprachen). Test: `scripts/test-autostart.ts` (27 Assertions, esbuild+stub-Muster).
+- **userData-Migration**: rein Windows-Sache — auf Nicht-Windows ohne explizite legacyRoots sofortiger no-op mit reason `unsupported-platform` BEVOR irgendein FS-Zugriff läuft (DPAPI-verschlüsselte Windows-Profile wären unter Linux ohnehin unbrauchbar). Tests pinnen `platform:'win32'` und laufen dadurch auf jedem Host — unter echtem Linux verifiziert: 46/46 grün.
+- **Tray**: `wireCloseToTray` versteckt nur noch, wenn `hasTray()` — Linux-Desktops ohne Benachrichtigungsfeld (GNOME ohne AppIndicator) würden das Fenster sonst unerreichbar verstecken; dort endet Schließen im echten Beenden.
+- **Linux-Icons**: `resources/linux/icon.png` (512×512 aus brand/icon-512.png); deb erfordert `homepage` in package.json (sonst fpm-Fehler).
+- **WSL-Erkenntnisse**: Ubuntu 24.04 hat fast alle Electron-Libs außer libnss3/libasound2t64/libxss1 — die lassen sich ohne sudo per `apt-get download` + `dpkg-deb -x` userspace nachinstallieren (LD_LIBRARY_PATH). Electron braucht dort kein `--no-sandbox` (user namespaces gehen), aber `--disable-gpu` gegen viz_main-GPU-Fehler. Smoke-Nachweis 2026-12-19: App bootet, Renderer lädt (DevTools-Protokoll: Titel „Dandelion"), Migration no-op, Storage legt alle vier Verzeichnisse an, Scheduler läuft — unter `--user-data-dir`-Isolation, ~/.config blieb unberührt.
+
 ## Konventionen
 
 - UI-Texte sind auf Deutsch zu schreiben.

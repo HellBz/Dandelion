@@ -780,6 +780,11 @@ function migrateLegacyUserData(options = {}) {
     return result;
   };
   try {
+    const platform = options.platform ?? process.platform;
+    const hasExplicitLegacyRoots = options.legacyRoots !== void 0 || options.legacyRoot !== void 0;
+    if (platform !== "win32" && !hasExplicitLegacyRoots) {
+      return finish("unsupported-platform");
+    }
     cleanupLegacyMigrationArtifacts(targetRoot, log);
     if (candidates.length === 0) return finish("same-root");
     if (fs.existsSync(path.join(targetRoot, USERDATA_MIGRATION_MARKER))) {
@@ -887,7 +892,7 @@ async function main() {
     const cacheFile = path3.join(multiPublish, "profiles", siteId, "Default", "Cache", "cache-entry.bin");
     fs3.mkdirSync(path3.dirname(cacheFile), { recursive: true });
     fs3.writeFileSync(cacheFile, "cache");
-    const result = migrateLegacyUserData();
+    const result = migrateLegacyUserData({ platform: "win32" });
     expect(result.migrated && result.reason === "migrated", "Migration wird ausgef\xFChrt");
     expect(path3.resolve(result.sourceRoot) === path3.resolve(multiPublish), "MultiPublish wird gegen\xFCber multifile bevorzugt");
     expect(fs3.existsSync(path3.join(target, USERDATA_MIGRATION_MARKER)), `Marker-Datei ${USERDATA_MIGRATION_MARKER} existiert`);
@@ -915,7 +920,7 @@ async function main() {
     expect(storage2.listSites().some((site) => site.id === siteId), "Storage liest die migrierte Seite");
     expect(storage2.listDatasets().some((dataset) => dataset.id === datasetId), "Storage liest den migrierten Eintrag");
     fs3.writeFileSync(path3.join(multiPublish, "data", "spaeter.txt"), "nicht erneut kopieren");
-    const second = migrateLegacyUserData({ log: false });
+    const second = migrateLegacyUserData({ log: false, platform: "win32" });
     expect(second.reason === "already-migrated" && !second.migrated, "Marker verhindert eine Wiederholung");
     expect(!fs3.existsSync(path3.join(target, "data", "spaeter.txt")), "sp\xE4tere Altdateien werden nicht erneut kopiert");
     const fallbackLegacy = path3.join(root, "fallback-multifile");
@@ -978,6 +983,16 @@ async function main() {
     const sameRoot = path3.join(root, "same-root");
     const same = migrateLegacyUserData({ legacyRoot: sameRoot, targetRoot: sameRoot, log: false });
     expect(same.reason === "same-root" && !same.attempted, "identischer Quell- und Zielpfad wird nicht migriert");
+    const linuxTarget = path3.join(root, "linux-target");
+    const linuxNoop = migrateLegacyUserData({ platform: "linux", targetRoot: linuxTarget, log: false });
+    expect(linuxNoop.reason === "unsupported-platform" && !linuxNoop.migrated && !linuxNoop.attempted, "Linux-Standardmigration ist ein sauberer no-op (unsupported-platform)");
+    expect(!fs3.existsSync(linuxTarget), "Linux-no-op legt nicht einmal das Zielverzeichnis an");
+    expect(!fs3.existsSync(path3.join(linuxTarget, USERDATA_MIGRATION_MARKER)), "Linux-no-op schreibt keinen Marker");
+    const linuxExplicitLegacy = path3.join(root, "linux-explicit-legacy");
+    const linuxExplicitTarget = path3.join(root, "linux-explicit-target");
+    writeTestSite(path3.join(linuxExplicitLegacy, "data", "sites.json"), "linux-explicit-site", "Explizit injiziert");
+    const linuxExplicit = migrateLegacyUserData({ platform: "linux", legacyRoot: linuxExplicitLegacy, targetRoot: linuxExplicitTarget, log: false });
+    expect(linuxExplicit.migrated && fs3.existsSync(path3.join(linuxExplicitTarget, "data", "sites.json")), "explizite legacyRoots \xFCberstimmen den Plattform-Guard");
   } finally {
     fs3.rmSync(root, { recursive: true, force: true });
   }

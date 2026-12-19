@@ -8,6 +8,7 @@
     "scripts/test-replica.ts",
     "scripts/test-export-import.ts",
     "scripts/test-secrets.ts",
+    "scripts/test-autostart.ts",
     "scripts/replica/server.ts",
     "src/**/*"
   ]

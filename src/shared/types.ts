@@ -514,11 +514,16 @@ export interface ServerStatus {
 // ---------------------------------------------------------------------------
 
 export interface AutostartStatus {
-  /** Derzeit nur unter Windows verfügbar; in Tests/Nicht-Windows-Umgebungen false */
+  /** Unter Windows und Linux verfügbar; auf anderen Plattformen/in Tests ohne passende Umgebung false */
   available: boolean;
   openAtLogin: boolean;
   /** Fehlertext, falls das Betriebssystem den Status nicht liefern/setzen konnte */
   error?: string;
+  /**
+   * Plattform, auf der der Status ermittelt wurde. Die Oberfläche wählt damit
+   * die passende Textvariante (Windows-Login-Item vs. XDG-Autostart).
+   */
+  platform?: NodeJS.Platform;
 }
 
 // ---------------------------------------------------------------------------

@@ -1147,15 +1147,22 @@ export function SettingsView({ nav }: ViewProps) {
         )}
       </div>
 
-      {/* -------------------------------------------------- Windows-Autostart */}
+      {/* --------------------------------------------- Autostart (Windows/Linux) */}
+      {/* Windows behält exakt seine bisherigen Texte; die neutrale Variante
+          greift nur, wenn der Main-Prozess ausdrücklich eine Nicht-Windows-
+          Plattform meldet (z. B. Linux mit XDG-Autostart). */}
+      {(() => {
+        const nonWindows = autostartStatus?.platform !== undefined && autostartStatus.platform !== 'win32';
+        const variant = nonWindows ? '.generic' : '';
+        return (
       <div className="card">
         <div className="card-header">
           <div>
-            <div className="card-title">{t('settings.autostart.title')}</div>
-            <div className="card-meta">{t('settings.autostart.subtitle')}</div>
+            <div className="card-title">{t(`settings.autostart.title${variant}`)}</div>
+            <div className="card-meta">{t(`settings.autostart.subtitle${variant}`)}</div>
           </div>
           <Toggle
-            label={t('settings.autostart.enable')}
+            label={t(`settings.autostart.enable${variant}`)}
             checked={autostartStatus?.openAtLogin === true}
             disabled={autostartBusy || autostartStatus?.available !== true}
             onChange={(enabled) => void changeAutostart(enabled)}
@@ -1171,6 +1178,8 @@ export function SettingsView({ nav }: ViewProps) {
           )}
         </div>
       </div>
+        );
+      })()}
 
       {/* -------------------------------------------------- Hintergrundbetrieb (Tray) */}
       <div className="card">

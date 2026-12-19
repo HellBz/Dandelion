@@ -29,6 +29,20 @@ win:
     - nsis
     - portable
 
+# Linux-Paketierung (AppImage + deb). Der Windows-Build oben bleibt davon
+# unberührt: electron-builder baut pro Host-Plattform nur die passende Sektion.
+# Icon: Linux nutzt PNG statt ico — resources/linux/icon.png ist das
+# 512x512-Master aus brand/icon-512.png (build-time only, nicht Teil der
+# extraResources-Laufzeitdateien).
+linux:
+  executableName: dandelion
+  icon: resources/linux/icon.png
+  category: Utility
+  maintainer: HellBz <HellBz@users.noreply.github.com>
+  target:
+    - AppImage
+    - deb
+
 portable:
   artifactName: "${productName}-Portable-${version}.${ext}"
 

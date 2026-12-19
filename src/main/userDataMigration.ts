@@ -76,6 +76,8 @@ export interface UserDataMigrationOptions {
   legacyRoot?: string;
   /** Nur für Tests; explizite Suchkette in Prioritätsreihenfolge */
   legacyRoots?: readonly string[];
+  /** Nur für Tests; Standard ist process.platform */
+  platform?: NodeJS.Platform;
   /** false unterdrückt Konsolenausgaben in Unit-Tests */
   log?: boolean;
 }
@@ -90,6 +92,7 @@ export interface UserDataMigrationResult {
     | 'legacy-missing'
     | 'legacy-empty'
     | 'target-not-empty'
+    | 'unsupported-platform'
     | 'error';
   sourceRoot: string;
   targetRoot: string;
@@ -406,6 +409,20 @@ export function migrateLegacyUserData(options: UserDataMigrationOptions = {}): U
   };
 
   try {
+    // Plattform-Guard: Die Altbestände MultiPublish/multifile sind reine
+    // Windows-Hinterlassenschaften (%APPDATA%); die mitkopierten Chrome-Profile
+    // wären auf anderen Systemen ohnehin unbrauchbar (u. a. DPAPI-verschlüsselte
+    // Cookies). Auf Nicht-Windows-Systemen endet die Standardmigration deshalb
+    // als sauberer no-op, BEVOR irgendein Dateisystem-Zugriff erfolgt — kein
+    // Fehler, keine Geister-Verzeichnisse. Explizit injizierte legacyRoots
+    // (Tests/Sonderfälle) überstimmen diesen Guard bewusst, damit die
+    // Kopier-Engine selbst plattformunabhängig prüfbar bleibt.
+    const platform = options.platform ?? process.platform;
+    const hasExplicitLegacyRoots = options.legacyRoots !== undefined || options.legacyRoot !== undefined;
+    if (platform !== 'win32' && !hasExplicitLegacyRoots) {
+      return finish('unsupported-platform');
+    }
+
     // Alte Artefakte des verworfenen Staging/Rename-Designs behindern die
     // Direktkopie nicht, sollen aber nicht dauerhaft liegen bleiben.
     cleanupLegacyMigrationArtifacts(targetRoot, log);

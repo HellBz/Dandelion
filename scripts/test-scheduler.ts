@@ -124,8 +124,11 @@ async function main(): Promise<void> {
     expect(JSON.parse(fs.readFileSync(schedulerFile, 'utf-8'))[0].id === job.id, 'persistierte Job-ID stimmt');
 
     console.log('\n--- Autostart im Electron-Stub ---');
-    const unsupported = getAutostartStatus({ getLoginItemSettings: () => ({ openAtLogin: false }), setLoginItemSettings: () => undefined }, 'linux');
-    expect(unsupported.available === false && unsupported.openAtLogin === false, 'Nicht-Windows-Autostart wird sauber als nicht verfügbar gemeldet');
+    // Linux ist seit der XDG-Autostart-Unterstützung ein vollwertiger Pfad —
+    // die „nicht verfügbar"-Erwartung prüft deshalb eine unbekannte Plattform.
+    // Die XDG-Datei-Logik selbst testet scripts/test-autostart.ts im Detail.
+    const unsupported = getAutostartStatus({ getLoginItemSettings: () => ({ openAtLogin: false }), setLoginItemSettings: () => undefined }, 'darwin');
+    expect(unsupported.available === false && unsupported.openAtLogin === false, 'Unbekannte Plattform meldet Autostart sauber als nicht verfügbar');
     const autoAfter = await apiImpl.setAutostartEnabled(true);
     expect(autoAfter.available === true && autoAfter.openAtLogin === true, 'Autostart-Aktivierung funktioniert im Windows-Stub');
     const auto = await apiImpl.getAutostartStatus();

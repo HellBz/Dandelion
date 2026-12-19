@@ -1,9 +1,14 @@
 name: Release
 
-# Baut den Windows-Installer und veroeffentlicht ein GitHub Release.
-# Ausloeser: ein Versions-Tag (z. B. v0.2.0) oder manuell per "Run workflow".
-# So entscheiden wir bewusst, wann ein Stand release-wuerdig ist —
-# nicht jeder Commit wird eine Veroeffentlichung.
+# Baut die Windows- und Linux-Pakete und veroeffentlicht ein gemeinsames
+# GitHub Release. Ausloeser: ein Versions-Tag (z. B. v0.2.0) oder manuell
+# per "Run workflow". So entscheiden wir bewusst, wann ein Stand
+# release-wuerdig ist — nicht jeder Commit wird eine Veroeffentlichung.
+#
+# Beide Jobs laufen parallel und publishen mit --publish always in dasselbe
+# Release: electron-builder erstellt es beim ersten Lauf als Draft und mergt
+# die Artefakte des jeweils anderen Jobs hinein. Das ist das uebliche
+# electron-builder-Muster fuer Multi-Plattform-Releases.
 
 on:
   push:
@@ -31,4 +36,25 @@ jobs:
       - name: Build installer and publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run dist -- --publish always
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build AppImage/deb and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # electron-builder erkennt den Linux-Host automatisch und baut die
+        # linux-Sektion der electron-builder.yml (AppImage + deb). Windows-
+        # Targets werden auf diesem Host nicht angefasst.
         run: npm run dist -- --publish always

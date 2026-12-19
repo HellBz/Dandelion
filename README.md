@@ -7,7 +7,7 @@
 
 <h3 align="center">Publish once. Spread everywhere.</h3>
 
-Dandelion is a Windows desktop app for automated publishing to multiple websites — especially 3D-printing platforms, but also other sites with recurring upload or form-driven workflows.
+Dandelion is a Windows and Linux desktop app for automated publishing to multiple websites — especially 3D-printing platforms, but also other sites with recurring upload or form-driven workflows.
 
 The app stores login sessions per website and account, records click-and-type procedures as reusable flows, and later replays those flows automatically with saved entries. An entry can contain titles, descriptions, short descriptions, tags, images, 3D models, print files, and additional files.
 
@@ -33,7 +33,7 @@ The app stores login sessions per website and account, records click-and-type pr
 - Forms and reusable entries with titles, descriptions, tags, images, 3D models, G-code, and other files
 - Automated form filling and uploading through the installed Google Chrome browser
 - Optional manual submit or user confirmation during a run
-- Scheduled jobs, Windows autostart, and headless operation for recurring workflows
+- Scheduled jobs, autostart on login, and headless operation for recurring workflows
 - Local REST API and MCP server for automation by other tools
 - Push notifications via Telegram, ntfy, Discord, or custom HTTP endpoints
 - Export and import portable site/form definitions as `.dandelion.json`
@@ -79,11 +79,24 @@ _All screenshots show demo data in the English dark theme — no real accounts o
 
 ## Requirements
 
-- Windows
+- Windows or Linux (Debian/Ubuntu and compatible distributions)
 - Node.js and npm
 - Google Chrome installed on the system
 
 Dandelion uses `playwright-core` with `channel: 'chrome'`. No Chromium or other browser binaries are bundled or downloaded by Playwright; automation deliberately uses the Google Chrome installation already present on the machine.
+
+## Linux
+
+Dandelion is published for Linux as an **AppImage** and a **deb package** (both x64). The deb installs like any other package (`sudo dpkg -i Dandelion-<version>-<arch>.deb`); the AppImage just needs the executable bit (`chmod +x`) and can be run directly.
+
+Platform notes:
+
+- **Google Chrome is required on Linux as well.** `channel: 'chrome'` looks for the real Google Chrome binary (`google-chrome`); Chromium or other browsers are not used. Install it from Google's official repository if your distribution does not ship it.
+- User data lives in `~/.config/Dandelion` (Electron `userData`), completely separate from any Windows installation.
+- Autostart ("start on login") is implemented through the XDG autostart specification: the toggle in the settings writes or removes `~/.config/autostart/dandelion.desktop`. For AppImage installations the desktop entry points at the AppImage file itself.
+- The migration of legacy `%APPDATA%` data is a Windows-only concern and a clean no-op on Linux — there is simply nothing to migrate.
+- System tray support depends on the desktop environment. On desktops without a working tray (for example GNOME without an AppIndicator extension) Dandelion degrades gracefully: closing the window quits the app normally instead of hiding it without a way to bring it back.
+- On minimal or very locked-down systems Electron may need `--no-sandbox` if kernel user namespaces are unavailable.
 
 ## Installation and development
 
@@ -102,8 +115,8 @@ npm run dist
 ```
 
 - `npm run build` creates the production build in `out/`.
-- `npm run dist` additionally creates the Windows packages in `dist-installer/`.
-- The configured outputs are an NSIS installer (`Dandelion-Setup-<version>.exe`) and a portable Windows build (`Dandelion-Portable-<version>.exe`).
+- `npm run dist` additionally creates the platform packages in `dist-installer/`.
+- On Windows the configured outputs are an NSIS installer (`Dandelion-Setup-<version>.exe`) and a portable build (`Dandelion-Portable-<version>.exe`); on Linux an AppImage and a deb package are created.
 
 For a quick packaging test without building an installer:
 

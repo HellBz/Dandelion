@@ -4,6 +4,7 @@
   "description": "Dandelion — publish once, spread everywhere",
   "main": "out/main/index.js",
   "author": "Stefan",
+  "homepage": "https://github.com/HellBz/Dandelion",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {

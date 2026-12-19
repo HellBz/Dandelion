@@ -24,10 +24,16 @@ async function trayIcon(): Promise<Electron.NativeImage> {
   // dagegen fast mit dem dunklen Hintergrund verschmelzen.
   const branded = nativeImage.createFromPath(brandingAssetPath('tray-32.png'));
   if (!branded.isEmpty()) return branded;
-  try {
-    const icon = await app.getFileIcon(process.execPath, { size: 'small' });
-    if (!icon.isEmpty()) return icon;
-  } catch { /* fällt durch */ }
+  // app.getFileIcon existiert nur unter Windows/macOS — unter Linux wirft oder
+  // ignoriert die Implementierung den Aufruf je nach Version, darum gar nicht
+  // erst versuchen. Dort greift im Fehlerfall das leere Bild und der Tray
+  // wird gar nicht erst erzeugt (graceful degradation, siehe initTray).
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    try {
+      const icon = await app.getFileIcon(process.execPath, { size: 'small' });
+      if (!icon.isEmpty()) return icon;
+    } catch { /* fällt durch */ }
+  }
   return nativeImage.createEmpty();
 }
 
@@ -47,7 +53,15 @@ function showMainWindow(): void {
 export async function initTray(): Promise<void> {
   if (tray) return;
   try {
-    tray = new Tray(await trayIcon());
+    // Viele Linux-Desktops (u. a. GNOME ohne AppIndicator-Erweiterung) haben
+    // kein funktionsfähiges System-Tray. new Tray wirft dort oder erzeugt ein
+    // unsichtbares Icon — beides darf den App-Start niemals gefährden.
+    const icon = await trayIcon();
+    if (icon.isEmpty() && process.platform === 'linux') {
+      console.warn('Tray: kein nutzbares Icon unter Linux — Tray wird übersprungen.');
+      return;
+    }
+    tray = new Tray(icon);
     tray.setToolTip(BRAND_NAME);
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: `${BRAND_NAME} öffnen`, click: showMainWindow },
@@ -67,13 +81,23 @@ export async function initTray(): Promise<void> {
   }
 }
 
+/** true, wenn ein lebendes Tray-Icon existiert (sonst ist Close-to-Tray sinnlos). */
+export function hasTray(): boolean {
+  return tray !== null;
+}
+
 /**
  * Verdrahtet das Close-to-Tray-Verhalten auf dem Hauptfenster.
  * Muss nach der Fenstererstellung aufgerufen werden.
+ *
+ * Graceful degradation: Existiert kein Tray (z. B. Linux-Desktop ohne
+ * Benachrichtigungsfeld), wird das Fenster beim Schließen NICHT versteckt —
+ * die App würde sonst unsichtbar und ohne Tray-Menü unerreichbar weiterlaufen.
+ * In dem Fall endet der Schließen-Klick wie üblich im echten Beenden.
  */
 export function wireCloseToTray(win: BrowserWindow, isEnabled: () => boolean): void {
   win.on('close', (event) => {
-    if (quitting || !isEnabled()) return;
+    if (quitting || !isEnabled() || !hasTray()) return;
     event.preventDefault();
     win.hide();
   });

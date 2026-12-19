@@ -42,11 +42,11 @@ var require_electron_stub = __commonJS({
     module2.exports = {
       app: {
         getPath: (name) => {
-          const path7 = require("path");
-          const os2 = require("os");
-          if (name === "userData") return process.env.MF_TEST_USERDATA || path7.join(os2.tmpdir(), "mf-test-userdata");
-          if (name === "appData") return process.env.MF_TEST_APPDATA || path7.join(os2.tmpdir(), "mf-test-appdata");
-          return os2.tmpdir();
+          const path8 = require("path");
+          const os3 = require("os");
+          if (name === "userData") return process.env.MF_TEST_USERDATA || path8.join(os3.tmpdir(), "mf-test-userdata");
+          if (name === "appData") return process.env.MF_TEST_APPDATA || path8.join(os3.tmpdir(), "mf-test-appdata");
+          return os3.tmpdir();
         },
         getLoginItemSettings: () => ({ ...loginItemState }),
         setLoginItemSettings: (settings) => {
@@ -67,7 +67,7 @@ var require_electron_stub = __commonJS({
 });
 
 // src/shared/types.ts
-var BUILT_IN_LANGUAGE_CODES, DEFAULT_NOTIFICATION_SETTINGS, DEFAULT_SETTINGS, CREATION_EXPORT_FORMAT, CREATION_EXPORT_VERSION, CREATION_EXPORT_EXTENSION;
+var BUILT_IN_LANGUAGE_CODES, DEFAULT_NOTIFICATION_SETTINGS, DEFAULT_SETTINGS, CREATION_EXPORT_FORMAT, LEGACY_CREATION_EXPORT_FORMATS, CREATION_EXPORT_VERSION, CREATION_EXPORT_EXTENSION;
 var init_types = __esm({
   "src/shared/types.ts"() {
     "use strict";
@@ -111,9 +111,10 @@ var init_types = __esm({
       closeToTray: true,
       notifications: DEFAULT_NOTIFICATION_SETTINGS
     };
-    CREATION_EXPORT_FORMAT = "multipublish-export";
+    CREATION_EXPORT_FORMAT = "dandelion-export";
+    LEGACY_CREATION_EXPORT_FORMATS = ["multipublish-export"];
     CREATION_EXPORT_VERSION = 1;
-    CREATION_EXPORT_EXTENSION = ".multipublish.json";
+    CREATION_EXPORT_EXTENSION = ".dandelion.json";
   }
 });
 
@@ -991,13 +992,13 @@ function siteIdFromKey(key) {
 }
 function clearProfileLocks(profileDir) {
   try {
-    const fs7 = require("fs");
-    const path7 = require("path");
+    const fs8 = require("fs");
+    const path8 = require("path");
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
-      for (const base of [profileDir, path7.join(profileDir, "Default")]) {
-        const p = path7.join(base, name);
+      for (const base of [profileDir, path8.join(profileDir, "Default")]) {
+        const p = path8.join(base, name);
         try {
-          if (fs7.existsSync(p)) fs7.rmSync(p, { force: true });
+          if (fs8.existsSync(p)) fs8.rmSync(p, { force: true });
         } catch {
         }
       }
@@ -1308,15 +1309,15 @@ var init_sessionManager = __esm({
             const cookies = await session.context.cookies(baseUrl);
             return cookies.length > 0;
           }
-          const fs7 = await import("fs");
-          const path7 = await import("path");
+          const fs8 = await import("fs");
+          const path8 = await import("path");
           const candidates = [
-            path7.join(profile.profileDir, "Default", "Network", "Cookies"),
-            path7.join(profile.profileDir, "Default", "Cookies")
+            path8.join(profile.profileDir, "Default", "Network", "Cookies"),
+            path8.join(profile.profileDir, "Default", "Cookies")
           ];
           return candidates.some((p) => {
             try {
-              return fs7.existsSync(p) && fs7.statSync(p).size > 4096;
+              return fs8.existsSync(p) && fs8.statSync(p).size > 4096;
             } catch {
               return false;
             }
@@ -1736,9 +1737,9 @@ var init_secretsStore = __esm({
 });
 
 // src/main/browser/apiRequestStep.ts
-function getByJsonPath(data, path7) {
+function getByJsonPath(data, path8) {
   let current = data;
-  const segments = path7.split(".").filter((segment) => segment.length > 0);
+  const segments = path8.split(".").filter((segment) => segment.length > 0);
   for (const segment of segments) {
     if (current === null || current === void 0) return void 0;
     const match = /^([^[\]]+)((?:\[\d+\])*)$/.exec(segment);
@@ -2892,9 +2893,11 @@ function parseCreationExport(text) {
   } catch {
     return fail("Die Datei ist keine g\xFCltige JSON-Datei und kann nicht importiert werden.");
   }
-  if (!isPlainObject(parsed)) fail("Die Datei enth\xE4lt kein g\xFCltiges MultiPublish-Export-Objekt.");
-  if (parsed.format !== CREATION_EXPORT_FORMAT) {
-    fail('Die Datei ist kein MultiPublish-Export (die Format-Kennung \u201Emultipublish-export" fehlt).');
+  if (!isPlainObject(parsed)) fail("Die Datei enth\xE4lt kein g\xFCltiges Dandelion-Export-Objekt.");
+  const format = parsed.format;
+  const isAcceptedFormat = format === CREATION_EXPORT_FORMAT || typeof format === "string" && LEGACY_CREATION_EXPORT_FORMATS.includes(format);
+  if (!isAcceptedFormat) {
+    fail("Die Datei ist kein Dandelion-Export (die erwartete Format-Kennung fehlt).");
   }
   if (parsed.version !== CREATION_EXPORT_VERSION) {
     fail(
@@ -3141,7 +3144,7 @@ var init_recorderScript = __esm({
 
   var banner = document.createElement('div');
   banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#1a1a2e;color:#fff;padding:8px 14px;font:13px sans-serif;text-align:center;pointer-events:none;';
-  banner.textContent = 'MultiPublish Picker: Klicke auf das gew\xFCnschte Element (ESC = Abbrechen)';
+  banner.textContent = 'Dandelion Picker: Klicke auf das gew\xFCnschte Element (ESC = Abbrechen)';
   document.documentElement.appendChild(banner);
 
   var current = null;
@@ -3661,7 +3664,7 @@ function notifyRunEvent(event, settings, deps) {
     if (event.status === "success" && !cfg.onSuccess) return;
     if (event.status === "error" && !cfg.onFailure) return;
     const text = buildRunNotificationText(event);
-    const title = event.status === "success" ? "MultiPublish: Lauf erfolgreich" : "MultiPublish: Lauf fehlgeschlagen";
+    const title = event.status === "success" ? "Dandelion: Lauf erfolgreich" : "Dandelion: Lauf fehlgeschlagen";
     void sendNotifications(cfg, text, title, { event, deps }).then((results) => {
       for (const result of results) {
         if (!result.ok) {
@@ -3678,8 +3681,8 @@ function notifyRunEvent(event, settings, deps) {
 async function sendTestNotification(service, settings, deps) {
   const cfg = settings.notifications;
   if (!cfg) throw new Error("Benachrichtigungen sind noch nicht konfiguriert.");
-  const text = "MultiPublish Test-Benachrichtigung \u2705";
-  const title = "MultiPublish: Test";
+  const text = "Dandelion Test-Benachrichtigung \u2705";
+  const title = "Dandelion: Test";
   switch (service) {
     case "telegram":
       await sendTelegram(cfg.telegram, text);
@@ -3952,7 +3955,7 @@ var init_apiServer = __esm({
             srv.removeListener("error", onError);
             const actual = srv.address()?.port ?? port;
             this.listenPort = actual;
-            console.log(`[MultiFile] Lokale API l\xE4uft auf http://127.0.0.1:${actual}/api/status`);
+            console.log(`[Dandelion] Lokale API l\xE4uft auf http://127.0.0.1:${actual}/api/status`);
             resolve2();
           });
         });
@@ -3964,7 +3967,7 @@ var init_apiServer = __esm({
         this.lastError = void 0;
         if (srv) {
           await new Promise((resolve2) => srv.close(() => resolve2()));
-          console.log("[MultiFile] Lokale API gestoppt");
+          console.log("[Dandelion] Lokale API gestoppt");
         }
       }
       // -------------------------------------------------------------------------
@@ -3980,13 +3983,13 @@ var init_apiServer = __esm({
           return;
         }
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
-        const path7 = url.pathname.replace(/\/+$/, "") || "/";
+        const path8 = url.pathname.replace(/\/+$/, "") || "/";
         const method = req.method ?? "GET";
         try {
-          if (method === "GET" && path7 === "/api/status") {
+          if (method === "GET" && path8 === "/api/status") {
             sendJson(res, 200, {
-              name: "MultiPublish API",
-              server: "multifile-api",
+              name: "Dandelion API",
+              server: "dandelion-api",
               apiVersion: 1,
               uptimeSeconds: Math.round((Date.now() - startedAt) / 1e3),
               publishQueueLength: publishQueueLength(),
@@ -4005,25 +4008,25 @@ var init_apiServer = __esm({
             });
             return;
           }
-          if (method === "GET" && path7 === "/api/sites") {
+          if (method === "GET" && path8 === "/api/sites") {
             sendJson(res, 200, storage.listSites());
             return;
           }
-          if (method === "GET" && path7 === "/api/datasets") {
+          if (method === "GET" && path8 === "/api/datasets") {
             sendJson(res, 200, storage.listDatasets());
             return;
           }
-          if (method === "GET" && path7 === "/api/forms") {
+          if (method === "GET" && path8 === "/api/forms") {
             sendJson(res, 200, storage.listForms());
             return;
           }
-          if (method === "GET" && path7 === "/api/logins") {
+          if (method === "GET" && path8 === "/api/logins") {
             const siteId = url.searchParams.get("siteId") ?? void 0;
             const logins = storage.listLogins().filter((login) => !siteId || login.siteId === siteId);
             sendJson(res, 200, logins);
             return;
           }
-          if (method === "POST" && path7 === "/api/publish") {
+          if (method === "POST" && path8 === "/api/publish") {
             const body = await readJsonBody(req);
             if (typeof body.datasetId !== "string" || !body.datasetId) {
               sendJson(res, 400, { error: "datasetId fehlt oder ist ung\xFCltig" });
@@ -4060,12 +4063,12 @@ var init_apiServer = __esm({
             sendJson(res, 202, result);
             return;
           }
-          if (method === "GET" && path7 === "/api/runs") {
+          if (method === "GET" && path8 === "/api/runs") {
             const limit = Number(url.searchParams.get("limit")) || void 0;
             sendJson(res, 200, listRunsForApi(limit));
             return;
           }
-          const runMatch = /^\/api\/runs\/([a-zA-Z0-9_-]+)$/.exec(path7);
+          const runMatch = /^\/api\/runs\/([a-zA-Z0-9_-]+)$/.exec(path8);
           if (method === "GET" && runMatch) {
             const run = getRunForApi(runMatch[1]);
             if (!run) {
@@ -4075,7 +4078,7 @@ var init_apiServer = __esm({
             sendJson(res, 200, run);
             return;
           }
-          const sessionsMatch = /^\/api\/sites\/([a-zA-Z0-9_-]+)\/sessions$/.exec(path7);
+          const sessionsMatch = /^\/api\/sites\/([a-zA-Z0-9_-]+)\/sessions$/.exec(path8);
           if (method === "GET" && sessionsMatch) {
             const siteId = sessionsMatch[1];
             const site = storage.getSite(siteId);
@@ -4124,7 +4127,7 @@ var init_apiServer = __esm({
             sendJson(res, 200, loginId ? sessions[0] : sessions);
             return;
           }
-          sendJson(res, 404, { error: `Unbekannter Endpunkt: ${method} ${path7}` });
+          sendJson(res, 404, { error: `Unbekannter Endpunkt: ${method} ${path8}` });
         } catch (err) {
           if (err instanceof PublishValidationError) {
             sendJson(res, err.statusCode, { error: err.message });
@@ -4270,8 +4273,8 @@ function dispatch(msg) {
       return rpcResult(id, {
         protocolVersion: version,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "multifile", version: "1.0.0" },
-        instructions: "MultiPublish ver\xF6ffentlicht Eintr\xE4ge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, dann publish_model mit datasetId + siteIds. list_sites enth\xE4lt auch die Login-IDs pro Seite; optional steuern loginIds oder allLogins die verwendeten Konten. L\xE4ufe laufen nacheinander asynchron; Status \xFCber get_run_status (runId aus der App/REST-API, neueste L\xE4ufe zuerst)."
+        serverInfo: { name: "dandelion", version: "1.0.0" },
+        instructions: "Dandelion ver\xF6ffentlicht Eintr\xE4ge auf Webseiten. Ablauf: list_datasets und list_sites aufrufen, dann publish_model mit datasetId + siteIds. list_sites enth\xE4lt auch die Login-IDs pro Seite; optional steuern loginIds oder allLogins die verwendeten Konten. L\xE4ufe laufen nacheinander asynchron; Status \xFCber get_run_status (runId aus der App/REST-API, neueste L\xE4ufe zuerst)."
       });
     }
     case "ping":
@@ -4416,7 +4419,7 @@ var init_mcpServer = __esm({
             srv.removeListener("error", onError);
             const actual = srv.address()?.port ?? port;
             this.listenPort = actual;
-            console.log(`[MultiFile] MCP-Server l\xE4uft auf http://127.0.0.1:${actual}/mcp`);
+            console.log(`[Dandelion] MCP-Server l\xE4uft auf http://127.0.0.1:${actual}/mcp`);
             resolve2();
           });
         });
@@ -4428,7 +4431,7 @@ var init_mcpServer = __esm({
         this.lastError = void 0;
         if (srv) {
           await new Promise((resolve2) => srv.close(() => resolve2()));
-          console.log("[MultiFile] MCP-Server gestoppt");
+          console.log("[Dandelion] MCP-Server gestoppt");
         }
       }
       // -------------------------------------------------------------------------
@@ -4442,10 +4445,10 @@ var init_mcpServer = __esm({
       async handleRequest(req, res) {
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
-        const path7 = url.pathname.replace(/\/+$/, "") || "/";
-        if (path7 !== "/mcp") {
+        const path8 = url.pathname.replace(/\/+$/, "") || "/";
+        if (path8 !== "/mcp") {
           res.statusCode = 404;
-          res.end(JSON.stringify({ error: `Unbekannter Pfad: ${path7} \u2014 der MCP-Endpunkt lautet /mcp` }));
+          res.end(JSON.stringify({ error: `Unbekannter Pfad: ${path8} \u2014 der MCP-Endpunkt lautet /mcp` }));
           return;
         }
         if (!this.checkAuth(req)) {
@@ -4549,10 +4552,40 @@ __export(autostart_exports, {
 function unavailable() {
   return { available: false, openAtLogin: false };
 }
-function getAutostartStatus(provider = import_electron3.app, platform = process.platform) {
-  if (platform !== "win32") return unavailable();
+function defaultLinuxAutostartDir() {
+  const xdgConfig = process.env.XDG_CONFIG_HOME;
+  const base = xdgConfig && xdgConfig.trim().length > 0 ? xdgConfig : path4.join(os.homedir(), ".config");
+  return path4.join(base, "autostart");
+}
+function linuxDesktopFilePath(env) {
+  return path4.join(env.autostartDir ?? defaultLinuxAutostartDir(), LINUX_DESKTOP_FILE_NAME);
+}
+function linuxExecutablePath(env) {
+  if (env.executablePath) return env.executablePath;
+  const appImage = process.env.APPIMAGE;
+  if (appImage && appImage.trim().length > 0) return appImage;
+  return process.execPath;
+}
+function quoteDesktopExec(executablePath) {
+  return `"${executablePath.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+function linuxDesktopFileContent(env) {
+  return [
+    "[Desktop Entry]",
+    "Type=Application",
+    "Version=1.0",
+    "Name=Dandelion",
+    "Comment=Publish once. Spread everywhere.",
+    `Exec=${quoteDesktopExec(linuxExecutablePath(env))}`,
+    "Terminal=false",
+    "Categories=Utility;",
+    "X-GNOME-Autostart-enabled=true",
+    ""
+  ].join("\n");
+}
+function getLinuxAutostartStatus(env) {
   try {
-    return { available: true, openAtLogin: provider.getLoginItemSettings().openAtLogin === true };
+    return { available: true, openAtLogin: fs4.existsSync(linuxDesktopFilePath(env)) };
   } catch (err) {
     return {
       available: true,
@@ -4561,30 +4594,69 @@ function getAutostartStatus(provider = import_electron3.app, platform = process.
     };
   }
 }
-function setAutostartEnabled(enabled, provider = import_electron3.app, platform = process.platform) {
-  if (platform !== "win32") return unavailable();
+function setLinuxAutostartEnabled(enabled, env) {
+  try {
+    const file = linuxDesktopFilePath(env);
+    if (enabled) {
+      fs4.mkdirSync(path4.dirname(file), { recursive: true });
+      fs4.writeFileSync(file, linuxDesktopFileContent(env), "utf-8");
+    } else if (fs4.existsSync(file)) {
+      fs4.rmSync(file, { force: true });
+    }
+    return getLinuxAutostartStatus(env);
+  } catch (err) {
+    return {
+      available: true,
+      openAtLogin: false,
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
+}
+function withPlatform(status, platform) {
+  return { ...status, platform };
+}
+function getAutostartStatus(provider = import_electron3.app, platform = process.platform, linuxEnv = {}) {
+  if (platform === "linux") return withPlatform(getLinuxAutostartStatus(linuxEnv), platform);
+  if (platform !== "win32") return withPlatform(unavailable(), platform);
+  try {
+    return withPlatform({ available: true, openAtLogin: provider.getLoginItemSettings().openAtLogin === true }, platform);
+  } catch (err) {
+    return withPlatform({
+      available: true,
+      openAtLogin: false,
+      error: err instanceof Error ? err.message : String(err)
+    }, platform);
+  }
+}
+function setAutostartEnabled(enabled, provider = import_electron3.app, platform = process.platform, linuxEnv = {}) {
+  if (platform === "linux") return withPlatform(setLinuxAutostartEnabled(enabled, linuxEnv), platform);
+  if (platform !== "win32") return withPlatform(unavailable(), platform);
   try {
     provider.setLoginItemSettings({ openAtLogin: enabled });
     return getAutostartStatus(provider, platform);
   } catch (err) {
-    return {
+    return withPlatform({
       available: true,
       openAtLogin: false,
       error: err instanceof Error ? err.message : String(err)
-    };
+    }, platform);
   }
 }
-var import_electron3;
+var import_electron3, fs4, os, path4, LINUX_DESKTOP_FILE_NAME;
 var init_autostart = __esm({
   "src/main/autostart.ts"() {
     "use strict";
     import_electron3 = __toESM(require_electron_stub());
+    fs4 = __toESM(require("fs"));
+    os = __toESM(require("os"));
+    path4 = __toESM(require("path"));
+    LINUX_DESKTOP_FILE_NAME = "dandelion.desktop";
   }
 });
 
 // src/main/schedulerStore.ts
 function schedulerFile() {
-  return path4.join(storage.dataDir, "scheduler.json");
+  return path5.join(storage.dataDir, "scheduler.json");
 }
 function cleanString(value) {
   return typeof value === "string" && value.trim() ? value.trim() : void 0;
@@ -4626,20 +4698,20 @@ function normalizeJob(raw) {
 function writeJobs(jobs) {
   const file = schedulerFile();
   const tmp = `${file}.tmp`;
-  fs4.writeFileSync(tmp, JSON.stringify(jobs, null, 2), "utf-8");
-  fs4.renameSync(tmp, file);
+  fs5.writeFileSync(tmp, JSON.stringify(jobs, null, 2), "utf-8");
+  fs5.renameSync(tmp, file);
 }
 function listSchedulerJobs() {
   const file = schedulerFile();
-  if (!fs4.existsSync(file)) return [];
+  if (!fs5.existsSync(file)) return [];
   try {
-    const raw = JSON.parse(fs4.readFileSync(file, "utf-8"));
+    const raw = JSON.parse(fs5.readFileSync(file, "utf-8"));
     if (!Array.isArray(raw)) return [];
     return raw.map(normalizeJob).filter((job) => job !== null);
   } catch (err) {
     const backup = `${file}.broken-${Date.now()}`;
     try {
-      fs4.copyFileSync(file, backup);
+      fs5.copyFileSync(file, backup);
     } catch {
     }
     console.error("scheduler.json konnte nicht gelesen werden, Backup nach", backup, err);
@@ -4698,12 +4770,12 @@ function markSchedulerJobTriggered(jobId, triggeredAt = (/* @__PURE__ */ new Dat
 function deleteSchedulerJobRecord(jobId) {
   writeJobs(listSchedulerJobs().filter((job) => job.id !== jobId));
 }
-var fs4, path4, import_crypto5;
+var fs5, path5, import_crypto5;
 var init_schedulerStore = __esm({
   "src/main/schedulerStore.ts"() {
     "use strict";
-    fs4 = __toESM(require("fs"));
-    path4 = __toESM(require("path"));
+    fs5 = __toESM(require("fs"));
+    path5 = __toESM(require("path"));
     import_crypto5 = require("crypto");
     init_scheduleUtils();
     init_storage();
@@ -5117,11 +5189,11 @@ async function writeCreationExportWithDialog(file, warnings, name) {
   const result = await import_electron4.dialog.showSaveDialog(win, {
     title: "Creation exportieren",
     defaultPath: `${sanitizeExportFileName(name)}${CREATION_EXPORT_EXTENSION}`,
-    filters: [{ name: "MultiPublish-Export", extensions: ["json"] }]
+    filters: [{ name: "Dandelion-Export", extensions: ["json"] }]
   });
   if (result.canceled || !result.filePath) return null;
   const filePath = ensureCreationExportExtension(result.filePath);
-  fs5.writeFileSync(filePath, content, "utf-8");
+  fs6.writeFileSync(filePath, content, "utf-8");
   return { filePath, warnings };
 }
 function registerIpc() {
@@ -5144,13 +5216,13 @@ function registerIpc() {
     pendingConfirms.delete(runId);
   });
 }
-var import_electron4, fs5, path5, pendingInputs, pendingConfirms, NOTIFY_DEPS, MAX_CREATION_EXPORT_BYTES, apiImpl;
+var import_electron4, fs6, path6, pendingInputs, pendingConfirms, NOTIFY_DEPS, MAX_CREATION_EXPORT_BYTES, apiImpl;
 var init_api = __esm({
   "src/main/api.ts"() {
     "use strict";
     import_electron4 = __toESM(require_electron_stub());
-    fs5 = __toESM(require("fs"));
-    path5 = __toESM(require("path"));
+    fs6 = __toESM(require("fs"));
+    path6 = __toESM(require("path"));
     init_types();
     init_secretsStore();
     init_scheduleUtils();
@@ -5306,10 +5378,10 @@ var init_api = __esm({
       },
       async getFileDataUrl(datasetId, file) {
         const filePath = storage.datasetFilePath(datasetId, file);
-        if (!fs5.existsSync(filePath)) throw new Error("Datei nicht gefunden");
+        if (!fs6.existsSync(filePath)) throw new Error("Datei nicht gefunden");
         const ext = file.toLowerCase().split(".").pop() ?? "";
         const mime = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : ext === "webp" ? "image/webp" : ext === "bmp" ? "image/bmp" : "image/jpeg";
-        const buf = fs5.readFileSync(filePath);
+        const buf = fs6.readFileSync(filePath);
         if (buf.length > 20 * 1024 * 1024) throw new Error("Datei zu gross fuer Vorschau");
         return "data:" + mime + ";base64," + buf.toString("base64");
       },
@@ -5526,7 +5598,7 @@ var init_api = __esm({
           throw new Error("Sprachpaket ist zu gro\xDF");
         }
         const win = import_electron4.BrowserWindow.getAllWindows()[0];
-        const requestedName = path5.basename(input.suggestedFileName || "sprachpaket.json");
+        const requestedName = path6.basename(input.suggestedFileName || "sprachpaket.json");
         const safeName = requestedName.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-");
         const withExtension = safeName.toLowerCase().endsWith(".json") ? safeName : `${safeName}.json`;
         const result = await import_electron4.dialog.showSaveDialog(win, {
@@ -5537,7 +5609,7 @@ var init_api = __esm({
         if (result.canceled || !result.filePath) return { canceled: true };
         let filePath = result.filePath;
         if (!filePath.toLowerCase().endsWith(".json")) filePath += ".json";
-        fs5.writeFileSync(filePath, input.content, "utf-8");
+        fs6.writeFileSync(filePath, input.content, "utf-8");
         return { canceled: false, filePath };
       },
       async pickLanguagePackageFile(title) {
@@ -5549,9 +5621,9 @@ var init_api = __esm({
         });
         const filePath = result.filePaths[0];
         if (result.canceled || !filePath) return { canceled: true };
-        const stat = fs5.statSync(filePath);
+        const stat = fs6.statSync(filePath);
         if (stat.size > 2 * 1024 * 1024) throw new Error("Sprachpaket ist zu gro\xDF");
-        return { canceled: false, filePath, content: fs5.readFileSync(filePath, "utf-8") };
+        return { canceled: false, filePath, content: fs6.readFileSync(filePath, "utf-8") };
       },
       // ---- Creations teilen (Export/Import portabler Dateien) ----
       async exportSite(siteId) {
@@ -5571,7 +5643,7 @@ var init_api = __esm({
           title: "Creation importieren",
           properties: ["openFile"],
           filters: [
-            { name: "MultiPublish-Export", extensions: ["json"] },
+            { name: "Dandelion-Export", extensions: ["json"] },
             { name: "Alle Dateien", extensions: ["*"] }
           ]
         });
@@ -5579,14 +5651,14 @@ var init_api = __esm({
         if (result.canceled || !filePath) return null;
         let content;
         try {
-          const stat = fs5.statSync(filePath);
+          const stat = fs6.statSync(filePath);
           if (stat.size > MAX_CREATION_EXPORT_BYTES) {
             throw new Error("too-big");
           }
-          content = fs5.readFileSync(filePath, "utf-8");
+          content = fs6.readFileSync(filePath, "utf-8");
         } catch (err) {
           if (err instanceof Error && err.message === "too-big") {
-            throw new Error("Die Exportdatei ist zu gro\xDF f\xFCr einen MultiPublish-Export (maximal 5 MB).");
+            throw new Error("Die Exportdatei ist zu gro\xDF f\xFCr einen Dandelion-Export (maximal 5 MB).");
           }
           throw new Error("Die Datei konnte nicht gelesen werden. Bitte pr\xFCfe, ob sie existiert und zug\xE4nglich ist.");
         }
@@ -5605,9 +5677,9 @@ var init_api = __esm({
 });
 
 // scripts/test-scheduler.ts
-var fs6 = __toESM(require("fs"));
-var os = __toESM(require("os"));
-var path6 = __toESM(require("path"));
+var fs7 = __toESM(require("fs"));
+var os2 = __toESM(require("os"));
+var path7 = __toESM(require("path"));
 
 // scripts/replica/server.ts
 var http = __toESM(require("http"));
@@ -6264,13 +6336,13 @@ function publishedPage(user, title) {
 function startReplicaServer(requestedPort = 0) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    const path7 = url.pathname;
-    if (path7 === "/" || path7 === "/de" || path7 === "/de/") {
+    const path8 = url.pathname;
+    if (path8 === "/" || path8 === "/de" || path8 === "/de/") {
       res.writeHead(302, { location: "/de/create-model" });
       res.end();
       return;
     }
-    if (path7 === "/api/login") {
+    if (path8 === "/api/login") {
       const user = (url.searchParams.get("user") ?? "").trim();
       if (!/^[a-z0-9_-]{2,40}$/i.test(user)) {
         sendHtml(res, 400, simplePage("Login-Fehler", "<h1>Ung\xFCltiger Testnutzer</h1>"));
@@ -6283,7 +6355,7 @@ function startReplicaServer(requestedPort = 0) {
       res.end();
       return;
     }
-    if (path7 === "/api/logout") {
+    if (path8 === "/api/logout") {
       res.writeHead(302, {
         location: "/whoami",
         "set-cookie": "replica_user=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
@@ -6291,27 +6363,27 @@ function startReplicaServer(requestedPort = 0) {
       res.end();
       return;
     }
-    if (path7 === "/whoami") {
+    if (path8 === "/whoami") {
       sendHtml(res, 200, whoamiPage(cookieUser(req)));
       return;
     }
-    if (path7 === "/multi-login-test") {
+    if (path8 === "/multi-login-test") {
       sendHtml(res, 200, multiLoginTestPage(cookieUser(req)));
       return;
     }
-    if (path7.startsWith("/published/")) {
-      const parts = path7.split("/").filter(Boolean);
+    if (path8.startsWith("/published/")) {
+      const parts = path8.split("/").filter(Boolean);
       const user = decodeURIComponent(parts[1] ?? "anonymous");
       const title = decodeURIComponent(parts.slice(2).join("/") ?? "");
       sendHtml(res, 200, publishedPage(user, title));
       return;
     }
-    if (path7 === "/de/create-model" || path7 === "/create-model") {
+    if (path8 === "/de/create-model" || path8 === "/create-model") {
       sendHtml(res, 200, CREATE_MODEL_PAGE);
       return;
     }
-    if (path7.startsWith("/model-detail/")) {
-      const id = path7.slice("/model-detail/".length);
+    if (path8.startsWith("/model-detail/")) {
+      const id = path8.slice("/model-detail/".length);
       sendHtml(res, 200, successPage(id));
       return;
     }
@@ -6383,8 +6455,8 @@ function promptFlow(id, startUrl) {
 }
 async function main() {
   console.log("=== MultiPublish Startup-Scheduler-Test ===\n");
-  const root = fs6.mkdtempSync(path6.join(os.tmpdir(), "mf-scheduler-test-"));
-  process.env.MF_TEST_USERDATA = path6.join(root, "userdata");
+  const root = fs7.mkdtempSync(path7.join(os2.tmpdir(), "mf-scheduler-test-"));
+  process.env.MF_TEST_USERDATA = path7.join(root, "userdata");
   process.env.MF_TEST_STARTUP_DELAY_MS = "300";
   process.env.MF_TEST_INTERACTION_TIMEOUT_MS = "300";
   const { storage: storage2, newId: newId2 } = (init_storage(), __toCommonJS(storage_exports));
@@ -6422,12 +6494,12 @@ async function main() {
     const renamed = await apiImpl2.updateSchedulerJob({ ...job, enabled: true });
     expect(renamed.enabled, "Job kann aktiviert werden");
     expect((await apiImpl2.listSchedulerJobs()).length === 1, "Job ist \xFCber die API sichtbar");
-    const schedulerFile2 = path6.join(storage2.root, "data", "scheduler.json");
-    expect(fs6.existsSync(schedulerFile2), "scheduler.json wurde persistiert");
-    expect(JSON.parse(fs6.readFileSync(schedulerFile2, "utf-8"))[0].id === job.id, "persistierte Job-ID stimmt");
+    const schedulerFile2 = path7.join(storage2.root, "data", "scheduler.json");
+    expect(fs7.existsSync(schedulerFile2), "scheduler.json wurde persistiert");
+    expect(JSON.parse(fs7.readFileSync(schedulerFile2, "utf-8"))[0].id === job.id, "persistierte Job-ID stimmt");
     console.log("\n--- Autostart im Electron-Stub ---");
-    const unsupported = getAutostartStatus2({ getLoginItemSettings: () => ({ openAtLogin: false }), setLoginItemSettings: () => void 0 }, "linux");
-    expect(unsupported.available === false && unsupported.openAtLogin === false, "Nicht-Windows-Autostart wird sauber als nicht verf\xFCgbar gemeldet");
+    const unsupported = getAutostartStatus2({ getLoginItemSettings: () => ({ openAtLogin: false }), setLoginItemSettings: () => void 0 }, "darwin");
+    expect(unsupported.available === false && unsupported.openAtLogin === false, "Unbekannte Plattform meldet Autostart sauber als nicht verf\xFCgbar");
     const autoAfter = await apiImpl2.setAutostartEnabled(true);
     expect(autoAfter.available === true && autoAfter.openAtLogin === true, "Autostart-Aktivierung funktioniert im Windows-Stub");
     const auto = await apiImpl2.getAutostartStatus();
@@ -6506,7 +6578,7 @@ async function main() {
   } finally {
     await sessionManager2.closeAll().catch(() => void 0);
     await replica.close();
-    fs6.rmSync(root, { recursive: true, force: true });
+    fs7.rmSync(root, { recursive: true, force: true });
   }
   console.log(`
 === Ergebnis: ${passed} bestanden, ${failed} fehlgeschlagen ===`);

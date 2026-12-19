@@ -112,7 +112,9 @@ async function main(): Promise<void> {
     fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
     fs.writeFileSync(cacheFile, 'cache');
 
-    const result = migrateLegacyUserData();
+    // Die Windows-Standardmigration wird explizit als win32 angepinnt, damit
+    // die Kopier-Engine auf jedem Test-Host (auch Linux/macOS) prüfbar bleibt.
+    const result = migrateLegacyUserData({ platform: 'win32' });
     expect(result.migrated && result.reason === 'migrated', 'Migration wird ausgeführt');
     expect(path.resolve(result.sourceRoot) === path.resolve(multiPublish), 'MultiPublish wird gegenüber multifile bevorzugt');
     expect(fs.existsSync(path.join(target, USERDATA_MIGRATION_MARKER)), `Marker-Datei ${USERDATA_MIGRATION_MARKER} existiert`);
@@ -145,7 +147,7 @@ async function main(): Promise<void> {
 
     // Zweiter Lauf: Marker verhindert erneutes Kopieren.
     fs.writeFileSync(path.join(multiPublish, 'data', 'spaeter.txt'), 'nicht erneut kopieren');
-    const second = migrateLegacyUserData({ log: false });
+    const second = migrateLegacyUserData({ log: false, platform: 'win32' });
     expect(second.reason === 'already-migrated' && !second.migrated, 'Marker verhindert eine Wiederholung');
     expect(!fs.existsSync(path.join(target, 'data', 'spaeter.txt')), 'spätere Altdateien werden nicht erneut kopiert');
 
@@ -226,6 +228,23 @@ async function main(): Promise<void> {
     const sameRoot = path.join(root, 'same-root');
     const same = migrateLegacyUserData({ legacyRoot: sameRoot, targetRoot: sameRoot, log: false });
     expect(same.reason === 'same-root' && !same.attempted, 'identischer Quell- und Zielpfad wird nicht migriert');
+
+    // Plattform-Guard: Auf Linux endet die Standardmigration als sauberer
+    // no-op — obwohl über MF_TEST_APPDATA ein gefüllter MultiPublish-Bestand
+    // auffindbar wäre. Nichts wird kopiert, nicht einmal das Ziel angelegt.
+    const linuxTarget = path.join(root, 'linux-target');
+    const linuxNoop = migrateLegacyUserData({ platform: 'linux', targetRoot: linuxTarget, log: false });
+    expect(linuxNoop.reason === 'unsupported-platform' && !linuxNoop.migrated && !linuxNoop.attempted, 'Linux-Standardmigration ist ein sauberer no-op (unsupported-platform)');
+    expect(!fs.existsSync(linuxTarget), 'Linux-no-op legt nicht einmal das Zielverzeichnis an');
+    expect(!fs.existsSync(path.join(linuxTarget, USERDATA_MIGRATION_MARKER)), 'Linux-no-op schreibt keinen Marker');
+
+    // Der Guard gilt nur für die Standardkette: explizit injizierte
+    // legacyRoots (Tests/Sonderfälle) überstimmen ihn bewusst.
+    const linuxExplicitLegacy = path.join(root, 'linux-explicit-legacy');
+    const linuxExplicitTarget = path.join(root, 'linux-explicit-target');
+    writeTestSite(path.join(linuxExplicitLegacy, 'data', 'sites.json'), 'linux-explicit-site', 'Explizit injiziert');
+    const linuxExplicit = migrateLegacyUserData({ platform: 'linux', legacyRoot: linuxExplicitLegacy, targetRoot: linuxExplicitTarget, log: false });
+    expect(linuxExplicit.migrated && fs.existsSync(path.join(linuxExplicitTarget, 'data', 'sites.json')), 'explizite legacyRoots überstimmen den Plattform-Guard');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
