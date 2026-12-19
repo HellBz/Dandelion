@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "Uusi salaisuus",
   "settings.secrets.newTitle": "Luo uusi salaisuus",
   "settings.secrets.editTitle": "Muokkaa salaisuutta",
+  "settings.secrets.usageTitle": "Näin käytät salaisuuksia",
+  "settings.secrets.usageIntro": "Kaikkialla missä flowt tai ilmoitukset tukevat paikkamerkkejä — headerina, bodyssä, URL:ssä tai odotuksissa:",
   "settings.secrets.empty": "Salaisuuksia ei ole vielä luotu.",
   "settings.secrets.name": "Nimi",
   "settings.secrets.value": "Arvo",

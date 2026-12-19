@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "새 비밀",
   "settings.secrets.newTitle": "새 비밀 만들기",
   "settings.secrets.editTitle": "비밀 편집",
+  "settings.secrets.usageTitle": "비밀 사용 방법",
+  "settings.secrets.usageIntro": "플로우나 알림이 플레이스홀더를 지원하는 모든 곳 — 헤더, 본문, URL 또는 검증에서:",
   "settings.secrets.empty": "아직 생성된 비밀이 없습니다.",
   "settings.secrets.name": "이름",
   "settings.secrets.value": "값",

@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "Ny hemlighet",
   "settings.secrets.newTitle": "Skapa ny hemlighet",
   "settings.secrets.editTitle": "Redigera hemlighet",
+  "settings.secrets.usageTitle": "Så använder du hemligheter",
+  "settings.secrets.usageIntro": "Överallt där flöden eller notiser stödjer platshållare — som header, i body, i URL eller i verifieringar:",
   "settings.secrets.empty": "Inga hemligheter skapade ännu.",
   "settings.secrets.name": "Namn",
   "settings.secrets.value": "Värde",

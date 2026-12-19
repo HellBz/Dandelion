@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "Nowy sekret",
   "settings.secrets.newTitle": "Utwórz nowy sekret",
   "settings.secrets.editTitle": "Edytuj sekret",
+  "settings.secrets.usageTitle": "Jak używać sekretów",
+  "settings.secrets.usageIntro": "Wszędzie tam, gdzie przepływy lub powiadomienia obsługują placeholdery — jako nagłówek, w treści, w URL lub weryfikacji:",
   "settings.secrets.empty": "Nie utworzono jeszcze żadnych sekretów.",
   "settings.secrets.name": "Nazwa",
   "settings.secrets.value": "Wartość",

@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "Nieuw geheim",
   "settings.secrets.newTitle": "Nieuw geheim aanmaken",
   "settings.secrets.editTitle": "Geheim bewerken",
+  "settings.secrets.usageTitle": "Zo gebruik je geheimen",
+  "settings.secrets.usageIntro": "Overal waar flows of meldingen placeholders ondersteunen — als header, in de body, in de URL of in verificaties:",
   "settings.secrets.empty": "Nog geen geheimen aangemaakt.",
   "settings.secrets.name": "Naam",
   "settings.secrets.value": "Waarde",

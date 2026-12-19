@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "New secret",
   "settings.secrets.newTitle": "Create new secret",
   "settings.secrets.editTitle": "Edit secret",
+  "settings.secrets.usageTitle": "Using secrets",
+  "settings.secrets.usageIntro": "Anywhere flows or notifications support placeholders — as header, in the body, in the URL or in expectations:",
   "settings.secrets.empty": "No secrets created yet.",
   "settings.secrets.name": "Name",
   "settings.secrets.value": "Value",

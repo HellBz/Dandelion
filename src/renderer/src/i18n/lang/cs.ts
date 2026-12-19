@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "Nové tajemství",
   "settings.secrets.newTitle": "Vytvořit nové tajemství",
   "settings.secrets.editTitle": "Upravit tajemství",
+  "settings.secrets.usageTitle": "Jak používat tajemství",
+  "settings.secrets.usageIntro": "Kdekoli, kde toky nebo oznámení podporují zástupné znaky — v hlavičce, těle, URL nebo ověření:",
   "settings.secrets.empty": "Zatím nebyla vytvořena žádná tajemství.",
   "settings.secrets.name": "Název",
   "settings.secrets.value": "Hodnota",

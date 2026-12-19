@@ -1097,6 +1097,8 @@ const de = {
   "settings.secrets.new": "Neues Geheimnis",
   "settings.secrets.newTitle": "Neues Geheimnis anlegen",
   "settings.secrets.editTitle": "Geheimnis bearbeiten",
+  "settings.secrets.usageTitle": "So verwendest du Geheimnisse",
+  "settings.secrets.usageIntro": "Überall, wo Abläufe oder Benachrichtigungen Platzhalter unterstützen — als Header, im Body, in der URL oder in der Erfolgsprüfung:",
   "settings.secrets.empty": "Noch keine Geheimnisse angelegt.",
   "settings.secrets.name": "Name",
   "settings.secrets.value": "Wert",

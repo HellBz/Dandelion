@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "Nové tajomstvo",
   "settings.secrets.newTitle": "Vytvoriť nové tajomstvo",
   "settings.secrets.editTitle": "Upraviť tajomstvo",
+  "settings.secrets.usageTitle": "Ako používať tajomstvá",
+  "settings.secrets.usageIntro": "Kdekoľvek, kde toky alebo oznámenia podporujú zástupné znaky — v hlavičke, tele, URL alebo overení:",
   "settings.secrets.empty": "Zatiaľ neboli vytvorené žiadne tajomstvá.",
   "settings.secrets.name": "Názov",
   "settings.secrets.value": "Hodnota",

@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "Nuevo secreto",
   "settings.secrets.newTitle": "Crear nuevo secreto",
   "settings.secrets.editTitle": "Editar secreto",
+  "settings.secrets.usageTitle": "Cómo usar secretos",
+  "settings.secrets.usageIntro": "Dondequiera que los flujos o notificaciones admitan marcadores — como cabecera, en el cuerpo, en la URL o en la verificación:",
   "settings.secrets.empty": "Aún no hay secretos creados.",
   "settings.secrets.name": "Nombre",
   "settings.secrets.value": "Valor",

@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "Νέο μυστικό",
   "settings.secrets.newTitle": "Δημιουργία νέου μυστικού",
   "settings.secrets.editTitle": "Επεξεργασία μυστικού",
+  "settings.secrets.usageTitle": "Πώς να χρησιμοποιήσετε μυστικά",
+  "settings.secrets.usageIntro": "Οπουδήποτε οι ροές ή οι ειδοποιήσεις υποστηρίζουν placeholders — ως header, στο body, στο URL ή στην επαλήθευση:",
   "settings.secrets.empty": "Δεν έχουν δημιουργηθεί μυστικά ακόμη.",
   "settings.secrets.name": "Όνομα",
   "settings.secrets.value": "Τιμή",

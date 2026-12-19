@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "Ny hemmelighed",
   "settings.secrets.newTitle": "Opret ny hemmelighed",
   "settings.secrets.editTitle": "Rediger hemmelighed",
+  "settings.secrets.usageTitle": "Sådan bruger du hemmeligheder",
+  "settings.secrets.usageIntro": "Overalt hvor flows eller notifikationer understøtter pladsholdere — som header, i body, i URL eller i forventninger:",
   "settings.secrets.empty": "Ingen hemmeligheder oprettet endnu.",
   "settings.secrets.name": "Navn",
   "settings.secrets.value": "Værdi",

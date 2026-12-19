@@ -973,6 +973,8 @@ const messages = {
   "settings.secrets.new": "Yeni sır",
   "settings.secrets.newTitle": "Yeni sır oluştur",
   "settings.secrets.editTitle": "Sırı düzenle",
+  "settings.secrets.usageTitle": "Sırlar nasıl kullanılır",
+  "settings.secrets.usageIntro": "Akışların veya bildirimlerin yer tutucuları desteklediği her yerde — header, body, URL veya doğrulamada:",
   "settings.secrets.empty": "Henüz sır oluşturulmadı.",
   "settings.secrets.name": "Ad",
   "settings.secrets.value": "Değer",

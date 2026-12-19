@@ -781,6 +781,20 @@ function SecretsCard() {
         </div>
       )}
 
+      {/* Praxis-Beispiele: Die Verwendung ist nicht offensichtlich (Header,
+          Body, URL, expect) — die Beispiele sind bewusst Code und werden
+          daher nicht uebersetzt. */}
+      <div className="mt-16" style={{ borderTop: '1px solid var(--border)', paddingTop: '12px' }}>
+        <div className="card-meta mb-8"><strong>{t('settings.secrets.usageTitle')}</strong></div>
+        <div className="hint mb-8">{t('settings.secrets.usageIntro')}</div>
+        <div className="log-view mb-8" style={{ fontFamily: 'var(--mono)' }}>
+          <div className="log-line"># Header — Authorization: Bearer {'{{env.BOT_TOKEN}}'}</div>
+          <div className="log-line"># Body — {'{"token": "{{env.BOT_TOKEN}}"}'}</div>
+          <div className="log-line"># URL — https://api.beispiel.de/daten?key={'{{env.API_KEY}}'}</div>
+          <div className="log-line"># expect — result.token = {'{{env.BOT_TOKEN}}'}</div>
+        </div>
+      </div>
+
       {deleteTarget && (
         <ConfirmDialog
           title={t('settings.secrets.deleteTitle')}
