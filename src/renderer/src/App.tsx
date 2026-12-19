@@ -210,8 +210,8 @@ const NAV_ITEMS: { view: Route['view']; labelKey: TranslationKey; icon: NavIconC
 ];
 
 const NAV_BOTTOM: { view: Route['view']; labelKey: TranslationKey; icon: NavIconComponent }[] = [
-  { view: 'settings', labelKey: 'nav.settings', icon: SettingsIcon },
   { view: 'docs', labelKey: 'nav.docs', icon: HelpIcon },
+  { view: 'settings', labelKey: 'nav.settings', icon: SettingsIcon },
 ];
 
 export function App() {
