@@ -13,3 +13,4 @@ scripts/test-migration.js
 scripts/test-session-pages.js
 scripts/capture-test.js
 scripts/shots/
+shots/
