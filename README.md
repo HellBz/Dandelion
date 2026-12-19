@@ -40,6 +40,10 @@ The app stores login sessions per website and account, records click-and-type pr
 - Run history with status, step logs, and detected result URLs
 - User interface in 20 languages, with dark and light themes
 
+<p align="center">
+  <img src="brand/mascot-3pods.jpg" alt="Dandelion mascots spreading glowing seeds across three destinations" width="180">
+</p>
+
 ## Screenshots
 
 <!-- Real screenshots from the running app will be inserted here by the orchestrator once they have been captured from live operation. -->

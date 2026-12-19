@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Sır silinemedi: {error}",
   "nav.utility.language": "Dili değiştir",
   "nav.utility.themeMode": "Tema: {mode}",
+  "history.select.allVisible": "Görünen tüm çalıştırmaları seç",
+  "history.select.run": "“{title}” çalıştırmasını seç",
+  "history.deleteSelected.title": "Seçili çalıştırmaları sil",
+  "confirm.deleteRuns": "Seçimi ({count}) gerçekten silmek istiyor musunuz? Günlükler ve yakalanan sonuçlar kaybolur.",
+  "errors.runsDelete": "Seçim tamamen silinemedi: {error}",
 } as const;
 
 export default messages;

@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "비밀을 삭제할 수 없습니다: {error}",
   "nav.utility.language": "언어 변경",
   "nav.utility.themeMode": "테마: {mode}",
+  "history.select.allVisible": "보이는 모든 실행 선택",
+  "history.select.run": "실행 “{title}” 선택",
+  "history.deleteSelected.title": "선택한 실행 삭제",
+  "confirm.deleteRuns": "선택 항목({count})을 정말 삭제하시겠습니까? 로그와 캡처된 결과가 사라집니다.",
+  "errors.runsDelete": "선택 항목을 모두 삭제할 수 없습니다: {error}",
 } as const;
 
 export default messages;

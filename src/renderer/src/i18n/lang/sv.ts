@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Hemligheten kunde inte tas bort: {error}",
   "nav.utility.language": "Byt språk",
   "nav.utility.themeMode": "Tema: {mode}",
+  "history.select.allVisible": "Markera alla synliga körningar",
+  "history.select.run": "Markera körningen ”{title}”",
+  "history.deleteSelected.title": "Ta bort markerade körningar",
+  "confirm.deleteRuns": "Vill du verkligen ta bort markeringen ({count})? Loggarna och insamlade resultat går förlorade.",
+  "errors.runsDelete": "Markeringen kunde inte tas bort helt: {error}",
 } as const;
 
 export default messages;

@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Secret could not be deleted: {error}",
   "nav.utility.language": "更改语言",
   "nav.utility.themeMode": "主题：{mode}",
+  "history.select.allVisible": "选择所有可见的运行",
+  "history.select.run": "选择运行“{title}”",
+  "history.deleteSelected.title": "删除所选运行",
+  "confirm.deleteRuns": "确定要删除所选内容（{count}）吗？日志和捕获的结果将丢失。",
+  "errors.runsDelete": "无法完全删除所选内容：{error}",
 } as const;
 
 export default messages;

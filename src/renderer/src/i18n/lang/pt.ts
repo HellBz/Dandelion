@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Não foi possível eliminar o segredo: {error}",
   "nav.utility.language": "Mudar idioma",
   "nav.utility.themeMode": "Tema: {mode}",
+  "history.select.allVisible": "Selecionar todas as execuções visíveis",
+  "history.select.run": "Selecionar a execução «{title}»",
+  "history.deleteSelected.title": "Eliminar execuções selecionadas",
+  "confirm.deleteRuns": "Queres mesmo eliminar a seleção ({count})? Os registos e os resultados capturados perder-se-ão.",
+  "errors.runsDelete": "Não foi possível eliminar completamente a seleção: {error}",
 } as const;
 
 export default messages;

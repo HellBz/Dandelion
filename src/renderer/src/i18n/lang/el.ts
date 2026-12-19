@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Δεν ήταν δυνατή η διαγραφή του μυστικού: {error}",
   "nav.utility.language": "Αλλαγή γλώσσας",
   "nav.utility.themeMode": "Θέμα: {mode}",
+  "history.select.allVisible": "Επιλογή όλων των ορατών εκτελέσεων",
+  "history.select.run": "Επιλογή της εκτέλεσης «{title}»",
+  "history.deleteSelected.title": "Διαγραφή επιλεγμένων εκτελέσεων",
+  "confirm.deleteRuns": "Θέλετε πραγματικά να διαγράψετε την επιλογή ({count}); Τα αρχεία καταγραφής και τα καταγεγραμμένα αποτελέσματα θα χαθούν.",
+  "errors.runsDelete": "Η επιλογή δεν ήταν δυνατό να διαγραφεί πλήρως: {error}",
 } as const;
 
 export default messages;

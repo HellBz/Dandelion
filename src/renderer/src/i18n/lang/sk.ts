@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Tajomstvo sa nepodarilo vymazať: {error}",
   "nav.utility.language": "Zmeniť jazyk",
   "nav.utility.themeMode": "Motív: {mode}",
+  "history.select.allVisible": "Vybrať všetky viditeľné behy",
+  "history.select.run": "Vybrať beh „{title}“",
+  "history.deleteSelected.title": "Odstrániť vybrané behy",
+  "confirm.deleteRuns": "Naozaj chcete odstrániť výber ({count})? Protokoly a zaznamenané výsledky sa stratia.",
+  "errors.runsDelete": "Výber sa nepodarilo úplne odstrániť: {error}",
 } as const;
 
 export default messages;

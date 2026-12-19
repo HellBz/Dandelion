@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Secret could not be deleted: {error}",
   "nav.utility.language": "言語を変更",
   "nav.utility.themeMode": "テーマ：{mode}",
+  "history.select.allVisible": "表示されている実行をすべて選択",
+  "history.select.run": "実行「{title}」を選択",
+  "history.deleteSelected.title": "選択した実行を削除",
+  "confirm.deleteRuns": "選択項目（{count}）を本当に削除しますか？ログと取得済みの結果は失われます。",
+  "errors.runsDelete": "選択項目を完全に削除できませんでした: {error}",
 } as const;
 
 export default messages;

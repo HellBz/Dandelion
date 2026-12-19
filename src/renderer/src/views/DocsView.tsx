@@ -3,6 +3,8 @@ import type { ViewProps } from '../nav';
 import { Badge } from '../components';
 import { staticT as t, useI18n } from '../i18n';
 import mascotLeapingUrl from '../assets/dandelion-mascot-leaping-4pods.jpg';
+import mascotPodsUrl from '../assets/dandelion-mascot-3pods.jpg';
+import mascotSittingUrl from '../assets/dandelion-mascot-sitting.jpg';
 
 function QuickStep(props: { number: number; title: string; children: ReactNode }) {
   const { t, tp, locale } = useI18n();
@@ -85,21 +87,29 @@ export function DocsView({ nav }: ViewProps) {
         <h3 className="section-title" id="docs-quickstart">
           {t('dashboard.quickstart.title')}</h3>
         <div className="card">
-          <div className="docs-step-list">
-            <QuickStep number={1} title={t('docs.quickstart.step1.title')}>
-              {t('docs.quickstart.step1.text')}
-            </QuickStep>
-            <QuickStep number={2} title={t('docs.quickstart.step2.title')}>
-              {t('docs.quickstart.step2.text')}
-            </QuickStep>
-            <QuickStep number={3} title={t('dashboard.onboarding.flow.action')}>
-              {t('docs.quickstart.step3.text')}</QuickStep>
-            <QuickStep number={4} title={t('docs.quickstart.step4.title')}>
-              {t('docs.quickstart.step4.text')}
-            </QuickStep>
-            <QuickStep number={5} title={t('docs.quickstart.step5.title')}>
-              {t('docs.quickstart.step5.text')}
-            </QuickStep>
+          <div className="docs-mascot-split">
+            <div className="docs-step-list grow">
+              <QuickStep number={1} title={t('docs.quickstart.step1.title')}>
+                {t('docs.quickstart.step1.text')}
+              </QuickStep>
+              <QuickStep number={2} title={t('docs.quickstart.step2.title')}>
+                {t('docs.quickstart.step2.text')}
+              </QuickStep>
+              <QuickStep number={3} title={t('dashboard.onboarding.flow.action')}>
+                {t('docs.quickstart.step3.text')}</QuickStep>
+              <QuickStep number={4} title={t('docs.quickstart.step4.title')}>
+                {t('docs.quickstart.step4.text')}
+              </QuickStep>
+              <QuickStep number={5} title={t('docs.quickstart.step5.title')}>
+                {t('docs.quickstart.step5.text')}
+              </QuickStep>
+            </div>
+            <img
+              className="docs-inline-mascot"
+              src={mascotPodsUrl}
+              alt=""
+              aria-hidden="true"
+            />
           </div>
         </div>
       </section>
@@ -148,22 +158,30 @@ export function DocsView({ nav }: ViewProps) {
         <h3 className="section-title" id="docs-notes">
           {t('docs.notes.title')}</h3>
         <div className="card">
-          <div className="docs-note-list">
-            <NoteItem title={t('docs.notes.uploads.title')}>
-              {t('docs.notes.uploads.text')}</NoteItem>
-            <NoteItem title={t('docs.notes.submitPause.title')}>
-              {t('docs.notes.submitPause.text')}</NoteItem>
-            <NoteItem title={t('docs.notes.errors.title')}>
-              {t('docs.notes.errors.text')}
-            </NoteItem>
-            <NoteItem title={t('docs.notes.av.title')}>
-              {t('docs.notes.av.text')}
-            </NoteItem>
-            <NoteItem title={t('docs.notes.profiles.title')}>
-              {t('docs.notes.profiles.text')}
-            </NoteItem>
-            <NoteItem title={t('docs.notes.browser.title')}>
-              {t('docs.notes.browser.text')}</NoteItem>
+          <div className="docs-mascot-split docs-mascot-split-top">
+            <div className="docs-note-list grow">
+              <NoteItem title={t('docs.notes.uploads.title')}>
+                {t('docs.notes.uploads.text')}</NoteItem>
+              <NoteItem title={t('docs.notes.submitPause.title')}>
+                {t('docs.notes.submitPause.text')}</NoteItem>
+              <NoteItem title={t('docs.notes.errors.title')}>
+                {t('docs.notes.errors.text')}
+              </NoteItem>
+              <NoteItem title={t('docs.notes.av.title')}>
+                {t('docs.notes.av.text')}
+              </NoteItem>
+              <NoteItem title={t('docs.notes.profiles.title')}>
+                {t('docs.notes.profiles.text')}
+              </NoteItem>
+              <NoteItem title={t('docs.notes.browser.title')}>
+                {t('docs.notes.browser.text')}</NoteItem>
+            </div>
+            <img
+              className="docs-inline-mascot compact"
+              src={mascotSittingUrl}
+              alt=""
+              aria-hidden="true"
+            />
           </div>
         </div>
       </section>

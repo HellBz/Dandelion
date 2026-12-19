@@ -1116,6 +1116,11 @@ const de = {
   "errors.secretDelete": "Geheimnis konnte nicht gelöscht werden: {error}",
   "nav.utility.language": "Sprache wechseln",
   "nav.utility.themeMode": "Erscheinungsbild: {mode}",
+  "history.select.allVisible": "Alle sichtbaren Läufe auswählen",
+  "history.select.run": "Lauf „{title}“ auswählen",
+  "history.deleteSelected.title": "Ausgewählte Läufe löschen",
+  "confirm.deleteRuns": "Möchtest du die Auswahl ({count}) wirklich löschen? Die Logs und erfassten Ergebnisse gehen verloren.",
+  "errors.runsDelete": "Auswahl konnte nicht vollständig gelöscht werden: {error}",
 } as const;
 
 export default de;

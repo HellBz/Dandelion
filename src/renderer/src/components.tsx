@@ -79,7 +79,7 @@ export function ConfirmDialog(props: {
 }
 
 export function EmptyState(props: {
-  icon: string;
+  icon: React.ReactNode;
   title: string;
   text: string;
   action?: React.ReactNode;

@@ -6,10 +6,19 @@ import { APP_USER_MODEL_ID, BRAND_NAME, brandingAssetPath } from './branding';
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL;
 
-// Der Produktname steuert unter Windows auch den userData-Pfad. Er wird hier
-// bewusst zentral gesetzt, damit Entwicklungs- und gepackte Starts identisch
-// nach %APPDATA%/Dandelion zeigen.
+// Der Produktname steuert unter Windows den produktiven Standard-userData-Pfad.
 app.setName(BRAND_NAME);
+const hasExplicitUserDataDir = app.commandLine.hasSwitch('user-data-dir')
+  || process.argv.some((arg) => arg === '--user-data-dir' || arg.startsWith('--user-data-dir='));
+if (!app.isPackaged && !hasExplicitUserDataDir) {
+  // Dev- und Testinstanzen (npm run dev, electron .) dürfen Stefans produktive
+  // Daten unter %APPDATA%/Dandelion niemals vermischen. Dieser Pfad wird deshalb
+  // gesetzt, bevor Storage, Migration oder Electron selbst userData auswerten.
+  // Ein explizit übergebener --user-data-dir bleibt dagegen unangetastet, damit
+  // isolierte UI-Tests weiterhin eigene temporäre Profile benutzen können.
+  // Gepackte Installationen behalten bewusst %APPDATA%/Dandelion.
+  app.setPath('userData', path.join(app.getPath('appData'), `${BRAND_NAME}-dev`));
+}
 if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 
 // Wird in startApp mit dem echten Settings-Zugriff verdrahtet — bis dahin
@@ -61,7 +70,11 @@ async function startApp(): Promise<void> {
   // KRITISCH: Die Migration muss vor dem ersten Import/ Zugriff des Storage-
   // Moduls laufen. Deshalb werden api/storage/server hier bewusst dynamisch
   // geladen statt oben statisch zu importieren.
-  migrateLegacyUserData();
+  // Die Bestandsmigration gehört ausschließlich zur produktiven Installation.
+  // In ungepackten Dev-Instanzen würde sie sonst Altbestände aus MultiPublish
+  // in das bewusst getrennte Dandelion-dev-Profil kopieren — genau die
+  // Datenvermischung, die die Dev-Trennung verhindern soll.
+  if (app.isPackaged) migrateLegacyUserData();
 
   const [
     { registerIpc },

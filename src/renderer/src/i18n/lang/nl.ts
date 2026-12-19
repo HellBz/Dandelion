@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Geheim kon niet worden verwijderd: {error}",
   "nav.utility.language": "Taal wijzigen",
   "nav.utility.themeMode": "Thema: {mode}",
+  "history.select.allVisible": "Alle zichtbare runs selecteren",
+  "history.select.run": "Run „{title}“ selecteren",
+  "history.deleteSelected.title": "Geselecteerde runs verwijderen",
+  "confirm.deleteRuns": "Wil je de selectie ({count}) echt verwijderen? De logboeken en vastgelegde resultaten gaan verloren.",
+  "errors.runsDelete": "De selectie kon niet volledig worden verwijderd: {error}",
 } as const;
 
 export default messages;

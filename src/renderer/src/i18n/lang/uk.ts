@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Secret could not be deleted: {error}",
   "nav.utility.language": "Змінити мову",
   "nav.utility.themeMode": "Тема: {mode}",
+  "history.select.allVisible": "Вибрати всі видимі запуски",
+  "history.select.run": "Вибрати запуск «{title}»",
+  "history.deleteSelected.title": "Видалити вибрані запуски",
+  "confirm.deleteRuns": "Справді видалити вибране ({count})? Журнали й зібрані результати буде втрачено.",
+  "errors.runsDelete": "Не вдалося повністю видалити вибране: {error}",
 } as const;
 
 export default messages;

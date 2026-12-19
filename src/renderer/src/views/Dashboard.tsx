@@ -3,6 +3,7 @@ import type { Dataset, PublishRun, RunStatus, Site } from '@shared/types';
 import type { ViewProps } from '../nav';
 import { Badge, ErrorBox, Spinner } from '../components';
 import { staticT as t, useI18n, currentLocale } from '../i18n';
+import mascotSittingUrl from '../assets/dandelion-mascot-sitting.jpg';
 
 function statusBadge(status: RunStatus) {
   switch (status) {
@@ -153,15 +154,23 @@ export function Dashboard({ nav }: ViewProps) {
               style={{ borderColor: 'var(--accent)', background: 'var(--accent-dim)', padding: 20 }}
             >
               <div className="flex-between wrap gap-12 mb-16">
-                <div>
+                <div className="grow" style={{ minWidth: 240 }}>
                   <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>{t('dashboard.welcome.title')}</div>
                   <div className="muted">
                     {t('dashboard.welcome.text')}</div>
                 </div>
-                <Badge color={completedOnboardingSteps === onboardingSteps.length ? 'amber' : 'blue'}>
-                  {t('dashboard.welcome.progress', { done: completedOnboardingSteps, total: onboardingSteps.length })}
-                  {completedOnboardingSteps === onboardingSteps.length ? t('dashboard.welcome.successPending') : ''}
-                </Badge>
+                <div className="dashboard-welcome-side">
+                  <Badge color={completedOnboardingSteps === onboardingSteps.length ? 'amber' : 'blue'}>
+                    {t('dashboard.welcome.progress', { done: completedOnboardingSteps, total: onboardingSteps.length })}
+                    {completedOnboardingSteps === onboardingSteps.length ? t('dashboard.welcome.successPending') : ''}
+                  </Badge>
+                  <img
+                    className="dashboard-mascot"
+                    src={mascotSittingUrl}
+                    alt=""
+                    aria-hidden="true"
+                  />
+                </div>
               </div>
 
               <div>

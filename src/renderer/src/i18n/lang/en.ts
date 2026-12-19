@@ -1070,6 +1070,11 @@ const messages = {
   "errors.secretDelete": "Secret could not be deleted: {error}",
   "nav.utility.language": "Change language",
   "nav.utility.themeMode": "Theme: {mode}",
+  "history.select.allVisible": "Select all visible runs",
+  "history.select.run": "Select run “{title}”",
+  "history.deleteSelected.title": "Delete selected runs",
+  "confirm.deleteRuns": "Do you really want to delete the selection ({count})? The logs and captured results will be lost.",
+  "errors.runsDelete": "The selection could not be deleted completely: {error}",
 } as const;
 
 export default messages;

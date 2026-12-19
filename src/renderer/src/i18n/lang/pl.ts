@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Nie udało się usunąć sekretu: {error}",
   "nav.utility.language": "Zmień język",
   "nav.utility.themeMode": "Motyw: {mode}",
+  "history.select.allVisible": "Zaznacz wszystkie widoczne przebiegi",
+  "history.select.run": "Zaznacz przebieg „{title}”",
+  "history.deleteSelected.title": "Usuń zaznaczone przebiegi",
+  "confirm.deleteRuns": "Czy na pewno usunąć zaznaczenie ({count})? Dzienniki i zebrane wyniki zostaną utracone.",
+  "errors.runsDelete": "Nie można w pełni usunąć zaznaczenia: {error}",
 } as const;
 
 export default messages;

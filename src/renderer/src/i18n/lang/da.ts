@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Hemmeligheden kunne ikke slettes: {error}",
   "nav.utility.language": "Skift sprog",
   "nav.utility.themeMode": "Tema: {mode}",
+  "history.select.allVisible": "Vælg alle synlige kørsler",
+  "history.select.run": "Vælg kørslen ”{title}”",
+  "history.deleteSelected.title": "Slet valgte kørsler",
+  "confirm.deleteRuns": "Vil du virkelig slette markeringen ({count})? Loggene og de registrerede resultater går tabt.",
+  "errors.runsDelete": "Markeringen kunne ikke slettes helt: {error}",
 } as const;
 
 export default messages;

@@ -992,6 +992,11 @@ const messages = {
   "errors.secretDelete": "Salaisuutta ei voitu poistaa: {error}",
   "nav.utility.language": "Vaihda kieltä",
   "nav.utility.themeMode": "Teema: {mode}",
+  "history.select.allVisible": "Valitse kaikki näkyvät ajot",
+  "history.select.run": "Valitse ajo ”{title}”",
+  "history.deleteSelected.title": "Poista valitut ajot",
+  "confirm.deleteRuns": "Haluatko varmasti poistaa valinnan ({count})? Lokit ja kerätyt tulokset menetetään.",
+  "errors.runsDelete": "Valintaa ei voitu poistaa kokonaan: {error}",
 } as const;
 
 export default messages;
