@@ -92,12 +92,27 @@ body {
   padding: 18px 12px 16px;
   gap: 3px;
   box-shadow: 6px 0 22px rgba(0, 0, 0, 0.16);
+  /* Bei kleinen effektiven Fensterhoehen (DPI-Skalierung!) muss die Nav
+     scrollbar bleiben, sonst sind Einstellungen/Hilfe/Fussleiste unerreichbar. */
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(122, 180, 231, 0.35) transparent;
 }
 
-.nav-spacer { flex: 1; }
+.app-nav::-webkit-scrollbar { width: 6px; }
+.app-nav::-webkit-scrollbar-thumb { background: rgba(122, 180, 231, 0.35); border-radius: 3px; }
+.app-nav::-webkit-scrollbar-track { background: transparent; }
+
+.nav-spacer { flex: 1 1 8px; min-height: 8px; }
 
 .app-nav .brand {
   padding: 0 4px 18px;
+  flex-shrink: 0;
+}
+
+.app-nav .nav-item,
+.app-nav .nav-utility {
+  flex-shrink: 0;
 }
 .brand-wordmark {
   display: block;
